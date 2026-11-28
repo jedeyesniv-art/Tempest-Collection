@@ -589,6 +589,23 @@ emulator) work for T2K? First answer: YES for the 68K game logic - the first por
   was straightforward because yak.s is commented and the method catches everything. All game logic (run_objects,
   16.3 KB) is ~5.4x the flipper, less in practice since trees share routines (collie, fox, doscore, insertobject
   ...).
+- DIRECTION (owner, 2026-11-28): native T2K is FOR 120 Hz logic, less lag and better performance everywhere ("T2K
+  can't keep 90fps on Deck - for a 30 year old game there's a lot we can improve"). Keep studying and building; if
+  it ends up better than the emulated version, it replaces it.
+- WHERE THE TIME GOES (2026-11-28): T2K_CHIPPERF=1 makes host.cpp answer the core's perf interface (libretro env
+  28); Virtual Jaguar then times each chip and prints totals at exit (to stderr and T2K_PERF_FILE). Play state,
+  3,000 frames, fire held, this PC, per emulated frame:
+    remaster on (as played)   1.30 ms: DSP 0.42 (the Imagitec synth), GPU 0.37 + blitter 0.37 (the same time: the
+                              GPU runs ONE big blit a frame, nested), 68K 0.19, Object Processor 0.18
+    run-ahead 2               3.95 ms (everything x3)
+    original picture          4.0 ms: GPU 2.7, blitter 1.5 (the 3D the remaster replaces)
+  So the 68K game logic is only ~15% of the emulation. The costs a native T2K removes or shrinks: run-ahead's x3
+  (a native state is a RAM copy and the logic re-run is near free), the GPU's leftover per-frame blit, the OP. The
+  DSP sound synth is the largest single cost and stays until sound is solved (keep it emulated but run it once per
+  frame, not in run-ahead re-runs; or a native mod player).
+  DECK MEASUREMENT (asked of the owner): Steam launch options
+  `T2K_PERF=1 T2K_CHIPPERF=1 T2K_PERF_FILE=Z:/home/deck/t2kperf.txt %command%`, play a few minutes, quit to the
+  launcher (the chip totals are written when t2k.exe exits).
 - Next steps: (1) and (2) DONE (above). Was: a LIVE swap (--native=collie): the trap runs the port on the real memory, sets the registers / Z and
   skips the routine (traps::Install's skip + M68KHostSetReg exist; a SetCCR is needed), then check whole runs stay
   identical (RAM hash per frame vs a plain run). (2) Port a whole tree (run_flipper + flipmodes) to see how the

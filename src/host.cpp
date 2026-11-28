@@ -5,8 +5,11 @@ extern "C" void vjEepromFromSaveBuf(void);   // (core, llamasoft-jaguar)
 
 #include <cstdarg>
 #include <cstdio>
+#include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <vector>
 
 #include "libretro.h"
 
@@ -34,8 +37,55 @@ void LogCb(enum retro_log_level level, const char* fmt, ...) {
   va_end(ap);
 }
 
+// T2K_CHIPPERF=1: answer the core's performance interface (libretro env 28), so Virtual Jaguar times each chip
+// (68K slice, GPU, DSP, their parts pulled in by 68K accesses, Object Processor, blitter, audio mix - the totals
+// overlap, see the core's perf_iface.h) and prints the totals when it shuts down. Off: the core pays one branch.
+std::vector<retro_perf_counter*> g_perf;
+retro_perf_tick_t PerfTicks() {
+  return retro_perf_tick_t(
+      std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
+          .count());
+}
+retro_time_t PerfUsec() { return retro_time_t(PerfTicks() / 1000); }
+uint64_t PerfCpu() { return 0; }
+void PerfRegister(retro_perf_counter* c) {
+  c->registered = true;
+  g_perf.push_back(c);
+}
+void PerfStart(retro_perf_counter* c) {
+  c->call_cnt++;
+  c->start = PerfTicks();
+}
+void PerfStop(retro_perf_counter* c) { c->total += PerfTicks() - c->start; }
+void PerfLog() {
+  // also to T2K_PERF_FILE when set (perf.cpp's frame log goes there): one Deck session captures both
+  const char* path = std::getenv("T2K_PERF_FILE");
+  FILE* f = path ? std::fopen(path, "a") : nullptr;
+  for (FILE* out : {stderr, f}) {
+    if (!out) continue;
+    std::fprintf(out, "chip time (ms total, calls; overlapping - real 68K = m68k_slice - gpu_sync - dsp_sync):\n");
+    for (retro_perf_counter* c : g_perf)
+      std::fprintf(out, "  %-16s %10.1f ms %10llu calls\n", c->ident, double(c->total) / 1e6,
+                   (unsigned long long)c->call_cnt);
+  }
+  if (f) std::fclose(f);
+}
+
 bool EnvCb(unsigned cmd, void* data) {
   switch (cmd) {
+    case RETRO_ENVIRONMENT_GET_PERF_INTERFACE: {
+      const char* e = std::getenv("T2K_CHIPPERF");
+      if (!e || *e != '1') return false;
+      auto* cb = static_cast<retro_perf_callback*>(data);
+      cb->get_time_usec = PerfUsec;
+      cb->get_cpu_features = PerfCpu;
+      cb->get_perf_counter = PerfTicks;
+      cb->perf_register = PerfRegister;
+      cb->perf_start = PerfStart;
+      cb->perf_stop = PerfStop;
+      cb->perf_log = PerfLog;
+      return true;
+    }
     case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
       static_cast<retro_log_callback*>(data)->log = LogCb;
       return true;
