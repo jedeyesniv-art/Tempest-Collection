@@ -544,6 +544,29 @@ emulator) work for T2K? First answer: YES for the 68K game logic - the first por
   step after every one, final frames identical. LESSON: the port is faster than the 68K, so a hybrid shifts timing
   (where the main loop is at the VBL); compare game state at a point where the loop is idle, not mid-loop. A faithful
   hybrid would have to charge the routine's cycles; a fully native T2K wouldn't care.
+- TOOLS ADDED 2026-11-28 (owner's go):
+  REBUILD FROM SOURCE: mwenge's rmac fork (github.com/mwenge/rmac) + rln (tiddly.mooo.com:5000/rln/rln.git) cloned
+  and built in reference/tempest2k (git-ignored) with third_party/strawberry's gcc (`gmake CC=gcc` in each).
+  tools/t2k_build_rom.py runs his Makefile's steps and makes the cartridge itself (his utils/filefix.exe is a 16-bit
+  DOS program, which 64-bit Windows can't run; the cartridge = src/incbin/romheader.bin + the .text section of
+  t2000.abs). Unchanged source -> t2000.abs md5 44e71799... and t2k.rom = the owner's cartridge BYTE FOR BYTE. So we
+  can now assemble changed T2K source (markers, experiments) - note code added in the middle moves every later
+  address (regenerate t2k_symbols.h, or put additions at the end / in place of same-size code).
+  MANUAL: reference/jaguar/SoftRef_V10_ext.pdf (Stephen Moss's extended Jaguar Software Reference Manual, 2021,
+  107 pages, text searchable; copy of the owner's download) - the authority for the OP / blitter / GPU / DSP.
+  CALL GRAPH: tools/t2k_callgraph.py [--tree label | --who label] from yak.lst. A routine = a text label that is
+  called, listed in a table or has its address taken, plus code after an rts that other routines branch into
+  (rrts & co.). Edges: call, jump (shared tails), ref (address taken / tables: the indirect calls), mode (a routine
+  stored into a global such as routine / demo_routine / fx: listed, NOT followed - else every tree is the whole
+  game). Pitfall fixed on the way: words inside strings ("practice over" linked to the routine over).
+  NUMBERS: 559 routines, 60.7 KB of 68K code (+25 KB of tables in the text section); 103 routines (23.8 KB) name a
+  hardware register. GAME LOGIC run_objects (every object's movement, via run_vex): 16.3 KB, 193 routines, NONE
+  touch hardware. DRAWING draw_objects: 12.0 KB, 130 routines, 46 hardware (GPU / blitter - mostly replaced by our
+  remaster already). Frame (VBL) 2.2 KB / 21. run_flipper's tree 3.0 KB / 44 routines (= ~11x collie's 266 B / 6).
+  SOUND: 15 routines call the Imagitec driver's jump table ($4040-$409A); gameplay only through fox (80 B, the
+  sound-effect wrapper) - the one seam between game logic and sound. 222 entry points run through stored pointers
+  (the main loop and VBL dispatch through routine / demo_routine / mainloop_routine), so whole-game reachability
+  isn't static: read the structure from the entry trees (python -I tools/t2k_callgraph.py).
 - Next steps: (1) DONE (above). Was: a LIVE swap (--native=collie): the trap runs the port on the real memory, sets the registers / Z and
   skips the routine (traps::Install's skip + M68KHostSetReg exist; a SetCCR is needed), then check whole runs stay
   identical (RAM hash per frame vs a plain run). (2) Port a whole tree (run_flipper + flipmodes) to see how the
