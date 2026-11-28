@@ -7,8 +7,8 @@
 #include "t2k_symbols.h"
 
 namespace t2knative {
-namespace {
 using namespace t2ksym;
+// (rannum, zappit and colok1 are shared with flipper.cpp: declared in t2k_native.h)
 
 // rannum ($8100D2): d0.b = rantab[++ranptr & $FF]; a3 = rantab. d0's upper word is left alone (move / and are word
 // ops, the move.b only replaces the low byte of a word that is already 0-255).
@@ -111,8 +111,6 @@ void colok1(Cpu& c, Mem& m) {
   Cpu::setw(c.d[0], 0);                                 // clr d0 / rts: no collision
   c.z = true;
 }
-
-}  // namespace
 
 void collie(Cpu& c, Mem& m) {
   const int16_t sz = int16_t(m.r16(_sz));               // tst _sz / beq colok / bmi colok

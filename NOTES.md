@@ -567,7 +567,29 @@ emulator) work for T2K? First answer: YES for the 68K game logic - the first por
   sound-effect wrapper) - the one seam between game logic and sound. 222 entry points run through stored pointers
   (the main loop and VBL dispatch through routine / demo_routine / mainloop_routine), so whole-game reachability
   isn't static: read the structure from the entry trees (python -I tools/t2k_callgraph.py).
-- Next steps: (1) DONE (above). Was: a LIVE swap (--native=collie): the trap runs the port on the real memory, sets the registers / Z and
+- THE FLIPPER PORTED 2026-11-28 (src/t2k_native/flipper.cpp, 771 lines; run_flipper's whole tree, 3.0 KB of 68K
+  in 44 routines: rail / flipto / stopped modes, flip_set & co., clan / gotu / h2h, alienfire, fkillme -> doscore /
+  do_oneup / killme, insertobject / MoveLink; collie / zappit / rannum shared from collie.cpp). Written in one pass,
+  line for line; the only bugs found were in the harness, none in the port.
+  ORACLE REWORKED for it: the port now runs at the RETURN on the entry snapshot (Mem.base = the 2 MB RAM snapshot,
+  Mem.rom = the live cartridge window - the first try read ROM tables past the snapshot's end and crashed). SOUND:
+  fox's jsr PLAYFX2 stays emulated - traps at $810EDC / $810EE0 record each call's registers before / after and
+  the RAM the driver changed (minus the OP lists, which the display rewrites meanwhile: that caused 2 false
+  mismatches); the port's External(PLAYFX2) checks the same registers and replays the result. Calls the VBL (Frame)
+  interrupted are skipped. Coverage: each ported routine calls Cover("name"); the report lists what ran.
+  RESULT (oracle, registers + all RAM + every sound call): attract 20,000 frames, play / cheatplay / prebonus /
+  duelplay 4,000 each: 39,737 calls, ALL identical, 443 sound calls replayed. Extra life forced (score poked to
+  19,990: --poke=1:C970:0000 --poke=1:C972:0001 --poke=1:C974:0909 --poke=1:C976:0900): identical. Every path ran
+  except topulsar (a tanker's flipper turning pulsar, later levels) and the 2-player-simultaneous flip choice (no
+  such state yet).
+  LIVE (--native=run_flipper; a call that plays a sound goes back to the emulator): attract / play / cheatplay /
+  prebonus identical on every frame (~24,600 flipper updates by the port); duelplay 46 of 3,000 frames differ,
+  only run_objects' progress at the frame boundary (diag, a stack byte), final frame identical - as with collie.
+  EFFORT: the flipper (about 11x collie) took one working session including the harness changes; the port itself
+  was straightforward because yak.s is commented and the method catches everything. All game logic (run_objects,
+  16.3 KB) is ~5.4x the flipper, less in practice since trees share routines (collie, fox, doscore, insertobject
+  ...).
+- Next steps: (1) and (2) DONE (above). Was: a LIVE swap (--native=collie): the trap runs the port on the real memory, sets the registers / Z and
   skips the routine (traps::Install's skip + M68KHostSetReg exist; a SetCCR is needed), then check whole runs stay
   identical (RAM hash per frame vs a plain run). (2) Port a whole tree (run_flipper + flipmodes) to see how the
   effort scales. (3) Decide with the owner what a native T2K is FOR (T2K plays very well emulated): logic at 120 Hz

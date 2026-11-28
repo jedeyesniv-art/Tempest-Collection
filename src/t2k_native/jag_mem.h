@@ -12,22 +12,26 @@
 namespace t2knative {
 
 struct Mem {
-  const uint8_t* base = nullptr;             // jagMemSpace at entry (or a snapshot of it)
+  const uint8_t* base = nullptr;             // main RAM: jagMemSpace, or a snapshot of its first 2 MB
+  const uint8_t* rom = nullptr;              // the cartridge window: jagMemSpace (the snapshot has only RAM)
   std::map<uint32_t, uint8_t> writes;        // byte address -> value written by the port
   bool unsupported = false;                  // touched something not modelled
   uint32_t unsupported_addr = 0;
 
   static constexpr uint32_t kRamEnd = 0x200000;
+  void Unsupported(uint32_t a) {
+    if (!unsupported) unsupported = true, unsupported_addr = a;
+  }
   bool Modelled(uint32_t a, bool write) {
     if (a < kRamEnd || (!write && a >= 0x800000 && a < 0xE00000)) return true;
-    if (!unsupported) unsupported = true, unsupported_addr = a;
+    Unsupported(a);
     return false;
   }
   uint8_t r8(uint32_t a) {
     a &= 0xFFFFFF;
     if (!Modelled(a, false)) return 0;
     auto it = writes.find(a);
-    return it != writes.end() ? it->second : base[a];
+    return it != writes.end() ? it->second : a < kRamEnd ? base[a] : rom[a];
   }
   uint16_t r16(uint32_t a) { return uint16_t(r8(a) << 8 | r8(a + 1)); }
   uint32_t r32(uint32_t a) { return uint32_t(r16(a)) << 16 | r16(a + 2); }
