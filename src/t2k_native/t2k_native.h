@@ -12,6 +12,8 @@ void collie(Cpu& c, Mem& m);   // yak.s collie, $80C604
 // The oracle: t2k.exe --oracle=<routine>[,...] runs the port beside the emulated routine on every call and
 // compares registers, the Z flag and all of main RAM at the return. Prints a summary at exit.
 bool InstallOracle(const char* spec);
+// --native=<routine>: the port REPLACES the emulated routine (live; with --ramhash to compare whole runs).
+bool InstallNative(const char* spec);
 void OracleReport();
 
 }  // namespace t2knative

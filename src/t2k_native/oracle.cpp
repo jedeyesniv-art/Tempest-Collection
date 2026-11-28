@@ -22,6 +22,8 @@
 extern "C" {
 extern uint8_t jagMemSpace[];
 unsigned int M68KHostGetCCR(void);
+void M68KHostSetCCR(unsigned int v);
+void M68KHostSetReg(int n, unsigned int v);
 }
 
 namespace t2knative {
@@ -50,6 +52,8 @@ struct Stats {
 
 constexpr uint32_t kRam = Mem::kRamEnd;
 Routine* g_routine = nullptr;
+bool g_live = false;    // --native: the port replaces the routine (no comparison)
+long g_live_calls = 0, g_live_unsupported = 0;
 Pending g_p;
 Stats g_s;
 std::vector<Routine> g_routines;
@@ -59,6 +63,22 @@ Cpu ReadCpu() {
   for (int i = 0; i < 8; ++i) c.d[i] = traps::Reg(i), c.a[i] = traps::Reg(8 + i);
   c.z = (M68KHostGetCCR() & 4) != 0;
   return c;
+}
+
+// --native: run the port on the live machine, write its results back and skip the emulated routine (an rts runs
+// in its place, which pops the return address: a7 is left as at entry). Only Z is set from the port; the other
+// flags keep their entry values (every caller tests Z alone, straight after the bsr).
+bool OnEntryLive() {
+  Cpu c = ReadCpu();
+  Mem m;
+  m.base = jagMemSpace;
+  g_routine->port(c, m);
+  if (m.unsupported) { ++g_live_unsupported; return false; }   // let the emulator do this call
+  ++g_live_calls;
+  for (auto& [a, v] : m.writes) jagMemSpace[a] = v;
+  for (int i = 0; i < 15; ++i) M68KHostSetReg(i, i < 8 ? c.d[i] : c.a[i - 8]);
+  M68KHostSetCCR((M68KHostGetCCR() & ~4u) | (c.z ? 4u : 0u));
+  return true;
 }
 
 bool OnEntry() {
@@ -140,6 +160,11 @@ bool OnReturn() {
 
 }  // namespace
 
+bool InstallNative(const char* spec) {
+  g_live = true;
+  return InstallOracle(spec);
+}
+
 bool InstallOracle(const char* spec) {
   // entry word, then the return points (tools/t2k_symbols.py --callers collie: address, ROM word there)
   struct Site { uint32_t addr; uint16_t word; };
@@ -154,15 +179,21 @@ bool InstallOracle(const char* spec) {
     return false;
   }
   g_routine = &collie_r;
-  bool ok = traps::Install(collie_entry.addr, collie_entry.word, OnEntry);
-  for (const Site& s : collie_ret) ok &= traps::Install(s.addr, s.word, OnReturn);
-  std::fprintf(stderr, "oracle: %s at $%06X, %zu returns%s\n", spec, collie_entry.addr, std::size(collie_ret),
+  bool ok = traps::Install(collie_entry.addr, collie_entry.word, g_live ? OnEntryLive : OnEntry);
+  if (!g_live)
+    for (const Site& s : collie_ret) ok &= traps::Install(s.addr, s.word, OnReturn);
+  std::fprintf(stderr, "%s: %s at $%06X%s\n", g_live ? "native" : "oracle", spec, collie_entry.addr,
                ok ? "" : " - INSTALL FAILED");
   return ok;
 }
 
 void OracleReport() {
   if (!g_routine) return;
+  if (g_live) {
+    std::fprintf(stderr, "native %s: %ld calls run by the port, %ld left to the emulator (unsupported)\n",
+                 g_routine->name, g_live_calls, g_live_unsupported);
+    return;
+  }
   std::fprintf(stderr,
                "oracle %s: %ld calls checked, %ld identical; mismatches: registers %ld, Z %ld, RAM %ld; unsupported "
                "%ld; lost %ld; foreign RAM bytes (OP lists / outside data+bss, not the port's) %ld\n",

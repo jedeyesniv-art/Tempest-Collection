@@ -975,6 +975,7 @@ unsigned int M68KHostGetReg(int n) { return regs.regs[n & 15]; }
 void M68KHostSetReg(int n, unsigned int v) { regs.regs[n & 15] = v; }
 unsigned int M68KHostGetPC(void) { return m68k_getpc(); }
 unsigned int M68KHostGetCCR(void) { return (XFLG ? 16 : 0) | (NFLG ? 8 : 0) | (ZFLG ? 4 : 0) | (VFLG ? 2 : 0) | (CFLG ? 1 : 0); }
+void M68KHostSetCCR(unsigned int v) { SET_XFLG((v >> 4) & 1); SET_NFLG((v >> 3) & 1); SET_ZFLG((v >> 2) & 1); SET_VFLG((v >> 1) & 1); SET_CFLG(v & 1); }
 
 unsigned long IllegalOpcode(uint32_t opcode)
 {

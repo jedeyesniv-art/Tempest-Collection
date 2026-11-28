@@ -531,7 +531,20 @@ emulator) work for T2K? First answer: YES for the 68K game logic - the first por
   zappit inside collie (the enemies call zappit themselves first when the Superzapper runs), spike spatter
   (xle / dxle / rannum: needs spikes = later levels and solid mode).
 - Press names for tests: a = Jag A (Superzapper), b = Jag B (fire), y = Jag C (jump).
-- Next steps: (1) a LIVE swap (--native=collie): the trap runs the port on the real memory, sets the registers / Z and
+- LIVE SWAP DONE 2026-11-28 (owner: "keep studying first"): t2k.exe --native=collie - the trap runs the port on the
+  live memory, writes its results, sets d0-d7 / a0-a6 and Z (core: new M68KHostSetCCR) and skips the routine (an rts
+  runs instead, so a7 is left alone). Whole runs compared by --ramhash=file (headless: one FNV hash of main RAM per
+  frame; the game's stack below the live a7 counts as zeros - the emulated routine leaves its return addresses there,
+  the port doesn't) and --ramdump=F:file + tools/t2k_ramdiff.py (names each differing byte from the symbol map).
+  tools/t2k_native_compare.sh <routine> runs the 5 cases. Plain runs are deterministic (two runs = same hashes).
+  RESULT: attract 12,000 frames, play / cheatplay / prebonus 3,000 each: EVERY frame identical (~22,000 calls by the
+  port). duelplay: 30 of 3,000 frames differ, each time only run_objects' progress at the frame boundary (diag
+  breadcrumbs 3 vs 4, diag+12, the next-object pointer it keeps on the stack) - in head to head run_objects is still
+  running when the frame ends, and the port costs no 68K cycles, so the native run is one object further. Back in
+  step after every one, final frames identical. LESSON: the port is faster than the 68K, so a hybrid shifts timing
+  (where the main loop is at the VBL); compare game state at a point where the loop is idle, not mid-loop. A faithful
+  hybrid would have to charge the routine's cycles; a fully native T2K wouldn't care.
+- Next steps: (1) DONE (above). Was: a LIVE swap (--native=collie): the trap runs the port on the real memory, sets the registers / Z and
   skips the routine (traps::Install's skip + M68KHostSetReg exist; a SetCCR is needed), then check whole runs stay
   identical (RAM hash per frame vs a plain run). (2) Port a whole tree (run_flipper + flipmodes) to see how the
   effort scales. (3) Decide with the owner what a native T2K is FOR (T2K plays very well emulated): logic at 120 Hz

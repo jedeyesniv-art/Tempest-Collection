@@ -33,6 +33,7 @@
 #include "gpulog.h"
 #include "jagsurvey.h"
 #include "t2k_native/t2k_native.h"
+#include "t2k_native/t2k_symbols.h"
 #include "host.h"
 #include "remaster.h"
 #include "xbr.h"
@@ -41,6 +42,7 @@
 namespace {
 #include "../res/icon_rgba.h"
 }
+extern "C" unsigned int M68KHostGetReg(int n);   // 0-7 d0-d7, 8-15 a0-a7 (--ramhash: the live stack pointer)
 extern "C" uint8_t jagMemSpace[];
 extern "C" uint32_t vjOPSkipLo, vjOPSkipHi, vjOPSkip2Lo, vjOPSkip2Hi;   // core hook: an OP overlay range not drawn
 #include "menu.h"
@@ -277,7 +279,9 @@ int main(int argc, char** argv) {
   std::vector<std::pair<std::string, std::string>> sets;
   int trace0 = -1, trace1 = -1, title_at = -1, save_at = -1, load_at = -1, reset_at = -1;
   std::vector<int> menuback_at;   // --menuback=F[,F..]: B (back) in the game's menus at these frames
-  std::string save_file, load_file, gpulog_spec, survey_spec, start_state, winshot_file, oracle_spec;
+  std::string save_file, load_file, gpulog_spec, survey_spec, start_state, winshot_file, oracle_spec, native_spec,
+      ramhash_file, ramdump_file;
+  int ramdump_at = -1;
   int winshot_at = -1;
   std::string winshots_prefix;   // --winshots=F0:F1:<prefix>: every present from frame F0 to F1 -> <prefix>_<n>.bmp, quit
   int winshots_f0 = -1, winshots_f1 = -1;
@@ -370,6 +374,14 @@ int main(int argc, char** argv) {
       survey_spec = val("--survey=");
     } else if (a.rfind("--oracle=", 0) == 0) {   // native T2K study: check a ported routine (t2k_native.h)
       oracle_spec = val("--oracle=");
+    } else if (a.rfind("--native=", 0) == 0) {   // native T2K study: a ported routine replaces the emulated one
+      native_spec = val("--native=");
+    } else if (a.rfind("--ramhash=", 0) == 0) {  // headless: one hash of main RAM per frame (compare whole runs)
+      ramhash_file = val("--ramhash=");
+    } else if (a.rfind("--ramdump=", 0) == 0) {  // headless: --ramdump=F:file - main RAM after frame F, raw 2 MB
+      auto v = val("--ramdump="); auto c = v.find(':');
+      ramdump_at = std::atoi(v.substr(0, c).c_str());
+      ramdump_file = v.substr(c + 1);
     } else if (a.rfind("--gpulog=", 0) == 0) {
       gpulog_spec = val("--gpulog=");
     } else if (a.rfind("--title=", 0) == 0) {
@@ -423,6 +435,7 @@ int main(int argc, char** argv) {
   if (!remaster::Install()) std::fprintf(stderr, "remaster: install failed\n");
   remaster::SetEnabled(settings::Num("remaster", 1) != 0);
   if (!oracle_spec.empty()) t2knative::InstallOracle(oracle_spec.c_str());
+  if (!native_spec.empty()) t2knative::InstallNative(native_spec.c_str());
   if (!start_state.empty()) {   // --state=<file>: start from a save state (tests)
     std::ifstream sf(start_state, std::ios::binary);
     std::vector<uint8_t> st((std::istreambuf_iterator<char>(sf)), {});
@@ -448,6 +461,7 @@ int main(int argc, char** argv) {
   if (headless) {
     if (aspect > 0) remaster::SetView(-1e4, -1e4, 1e4, 1e4);   // the overlay crops
     std::vector<int16_t> all_audio;
+    FILE* ramhash = ramhash_file.empty() ? nullptr : std::fopen(ramhash_file.c_str(), "w");
     auto t0 = std::chrono::steady_clock::now();
     for (int f = 0; f < frames; ++f) {
       host::Input in;
@@ -484,6 +498,24 @@ int main(int argc, char** argv) {
         }
       host::RunFrame();
       t2k::AfterFrame();
+      if (ramhash) {   // FNV-1a over main RAM, 8 bytes at a time
+        // The game's stack (yak.s: 200 longs after warp_phase, up to `stack`) below the live a7 is dead: a
+        // ported routine doesn't leave the emulated one's return addresses there. Hashed as zeros.
+        const uint32_t dead_lo = t2ksym::warp_phase + 2, sp = M68KHostGetReg(15);
+        const uint32_t dead_hi = sp > dead_lo && sp <= t2ksym::stack + 4 ? sp : dead_lo;
+        uint64_t h = 1469598103934665603ull;
+        for (uint32_t i = 0; i < 0x200000; i += 8) {
+          uint64_t w;
+          std::memcpy(&w, jagMemSpace + i, 8);
+          if (i + 8 > dead_lo && i < dead_hi)
+            for (uint32_t k = 0; k < 8; ++k)
+              if (i + k >= dead_lo && i + k < dead_hi) reinterpret_cast<uint8_t*>(&w)[k] = 0;
+          h = (h ^ w) * 1099511628211ull;
+        }
+        std::fprintf(ramhash, "%d %016llX\n", f, (unsigned long long)h);
+      }
+      if (f == ramdump_at)
+        std::ofstream(ramdump_file, std::ios::binary).write(reinterpret_cast<const char*>(jagMemSpace), 0x200000);
       if (runahead > 0) {
         remaster::AfterFrame(false);
         RunAhead(runahead, in, tp);
@@ -523,6 +555,7 @@ int main(int argc, char** argv) {
                  frames / secs / host::Fps());
     if (!wav.empty()) WriteWav(wav, all_audio, uint32_t(host::SampleRate()));
     t2knative::OracleReport();
+    if (ramhash) std::fclose(ramhash);
     eeprom.SaveIfChanged();
     host::Unload();
     SDL_Quit();
