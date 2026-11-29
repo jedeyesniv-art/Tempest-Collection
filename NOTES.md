@@ -693,6 +693,15 @@ classifier (downloaded code) - ask the owner before trying again.
 6. Performance: 4K with CRT++; a low-end GPU (Steam Deck class) if that's a target.
 7. Open questions: the psycho bonus sphere invisible on the original (left to the GPU); the owner's "offset ghost
    image of the UI" (not reproduced; ceiling bonus mfudj merge 8 lines low is a candidate).
+- FIXED 2026-11-29: bonus round end (win or fail) left the mode7 ceiling / ground on screen over the failfade melt
+  (and a stale copy past 4:3 in the warp flash). The scar / ripple takeovers cleared the old capture lists but not
+  g_m7s / g_voos / g_segs / g_spheres; now one ClearDraws(scr) in remaster.cpp for clearscreen, scar and ripple.
+  Repro: owner's state logs/m7bug/slot1.state (inside the m7scr bonus). Completing it headless: NOP run_gate's two
+  `bpl mist` (--poke=1:805BCA:4E71 805BCC 805BE4 805BE6: every gate counts) -> the end at ~8750; logs/m7bug/
+  pre_end.state (frame 8400; the ROM poke isn't in the state, so in the window it fails - same melt).
+  Forced win: --poke=10: routine $E326 = viccount $806016, demo_routine $E400 = failfade $806086, pongx $E3C8 = 150
+  (logs/m7bug/win12.state). Still open: the "Excellent / 20,000 Bonus" picture (sayex) never shows in the window
+  (headless original has it over the vicbon pyramid) - pre-existing.
 - Owner's test states: logs/owner_star.state (warp starfield between levels), logs/play.state (in play, level 1),
   logs/demo6400.state (attract demo, pixel explosion at +104..+170).
 

@@ -534,6 +534,15 @@ bool PlayBuffer(uint32_t scr) {
   return !noskip && (scr == traps::Read32(kCscreen) || scr == traps::Read32(kDscreen));
 }
 
+// Everything captured for a buffer, except its full overwrites (scar, ripple): call when the buffer is overwritten
+// (clearscreen, a scar, a ripple). Every new per-buffer list belongs here: one left out is drawn again on every
+// later frame of that buffer (the bonus round's mode7 stayed over the end-of-round melt).
+void ClearDraws(uint32_t scr) {
+  g_lists[scr].clear(); g_webs[scr].clear(); g_stars[scr].clear(); g_solids[scr].clear(); g_pix[scr].clear();
+  g_rex[scr].clear(); g_flines[scr].clear(); g_texts[scr].clear(); g_planes[scr].clear(); g_polys[scr].clear();
+  g_m7s[scr].clear(); g_voos[scr].clear(); g_segs[scr].clear(); g_spheres[scr].clear();
+}
+
 bool OnGpurun() {
   CheckPending();
   uint32_t mod = traps::Reg(8);
@@ -541,9 +550,8 @@ bool OnGpurun() {
   uint32_t scr = traps::Read32(kGpuScreen);
   t2k::OnGpurun(Caller(), mod, mode);
   if (mod == kAntelope && mode == 1 && PlayBuffer(scr) && g_enabled && settings_feedback()) {
-    g_lists[scr].clear(); g_webs[scr].clear(); g_stars[scr].clear(); g_solids[scr].clear(); g_pix[scr].clear();
-    g_rex[scr].clear(); g_flines[scr].clear(); g_texts[scr].clear(); g_planes[scr].clear(); g_scars[scr].clear();
-    g_polys[scr].clear();
+    ClearDraws(scr);
+    g_scars[scr].clear();
     RippleCall c;
     c.caller = Caller();
     c.obj = traps::Reg(14);
@@ -603,8 +611,7 @@ bool OnGpurun() {
   }
   if (mod == kAntelope && mode == 2 && PlayBuffer(scr) && g_enabled && settings_feedback()) {
     // The whole buffer is overwritten: what was captured for it is gone.
-    g_lists[scr].clear(); g_webs[scr].clear(); g_stars[scr].clear(); g_solids[scr].clear(); g_pix[scr].clear();
-    g_rex[scr].clear(); g_flines[scr].clear(); g_texts[scr].clear(); g_planes[scr].clear();
+    ClearDraws(scr);
     ScarCall c;
     c.caller = Caller();
     c.obj = traps::Reg(14);
@@ -614,7 +621,6 @@ bool OnGpurun() {
     g_scars[scr] = {c};
     g_taken[scr] = g_frames;
     g_ours_bg[scr] = true;
-    g_polys[scr].clear();
     g_ripples[scr].clear();
     g_since_clear = 0;
     g_since_scar = 0;
@@ -726,22 +732,9 @@ bool OnGpurun() {
   if (mod != kLlama) return false;
   if (mode == 0) {                       // clearscreen: a new frame in this buffer
     g_since_clear = 0;
-    g_lists[scr].clear();
-    g_webs[scr].clear();
-    g_stars[scr].clear();
-    g_solids[scr].clear();
-    g_pix[scr].clear();
-    g_rex[scr].clear();
-    g_flines[scr].clear();
-    g_texts[scr].clear();
+    ClearDraws(scr);
     g_scars[scr].clear();
-    g_planes[scr].clear();
     g_ripples[scr].clear();
-    g_polys[scr].clear();
-    g_m7s[scr].clear();
-    g_voos[scr].clear();
-    g_segs[scr].clear();
-    g_spheres[scr].clear();
     g_taken[scr] = uint64_t(-1);
     g_ours_bg[scr] = true;
   }
