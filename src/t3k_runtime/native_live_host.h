@@ -10,6 +10,7 @@
 #include "native_timing_profile.h"
 #include "native_hud_layout.h"
 #include "native_aspect.h"
+#include "native_camera.h"
 #include <functional>
 #include <numeric>
 #include <cmath>
@@ -188,6 +189,7 @@ public:
         bool expanded=!original&&wide.w>w+1;
         if(collection.sceneHz&&expanded&&settings::Num("native_wide_hud",1)!=0&&native_hud_layout_scene(stepScene_.kind))
             apply_native_hud_layout(picture,(wide.w-w)*180.f/w);
+        pipeline.set_camera(camera_.update(picture,stepScene_.kind,dst,expanded?wide:dst,!original));
         pipeline.set_view(expanded?&wide:nullptr);
 
         bool ok=step_.divisions>1?pipeline.submit_simulation_picture(renderer,std::move(picture),serial,dst,step_.index,step_.divisions,error,step_.numerator,feedback):pipeline.submit_picture(renderer,std::move(picture),serial,dst,error);
@@ -355,6 +357,7 @@ private:
             if((check_&&!timed_)||SDL_GetTicksNS()>=due_)break;
             SDL_Delay(1);
         }
+        if(!check_)t3k_menu::Hotkeys(controls::Held(pad_),SDL_GetTicksNS());
         bool mouse=settings::Str("controller","auto")=="mouse";
         if(mouse!=mouseMode_){mouseMode_=mouse;suppress_=true;mouse_.clear_motion();reseed_=true;}
         SDL_SetWindowRelativeMouseMode(window_,mouseMode_&&!check_);
@@ -416,6 +419,7 @@ private:
     void toggle_fullscreen(){bool value=(SDL_GetWindowFlags(window_)&SDL_WINDOW_FULLSCREEN)==0;if(SDL_SetWindowFullscreen(window_,value))settings::Save("fullscreen",value?"1":"0");}
     bool presentationOutput_=false;
     SDL_Texture* scene_=nullptr;int sceneWidth_=0,sceneHeight_=0;float sceneAspect_=4.f/3;
+    NativeCamera camera_;
     uint32_t bindHeld_=0;double rate_=24,speedFrom_=24,speedTo_=24;uint64_t speedTime_=0,pauseStart_=0;
     NativeSceneClock virtualClock_;uint64_t authoredFrames_=0,sceneFineFrames_=0;SceneCadence pendingScene_{},stepScene_{};
     NativeTimingTrace timingTrace_{collection.timingTrace};

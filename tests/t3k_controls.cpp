@@ -17,7 +17,7 @@ int main(){
     require(t3k_menu::NuonButtons(2)==8,"east button must be native zapper");
     require(t3k_menu::NuonButtons(1<<5)==0x10,"right shoulder must be native jump");
     require(t3k_menu::NuonButtons(1<<7)==1,"default right trigger is C-right");
-    require(t3k_menu::NuonButtons(1<<4)==0x1000,"left shoulder is the NUON button (Back opens the collection menu)");
+    require(t3k_menu::NuonButtons(1<<4)==0,"left shoulder is the Camera view, no Nuon button (2026-11-29)");
     settings::Set("bind_rt","r");require(t3k_menu::NuonButtons(1<<7)==0x10,"existing right-trigger jump remap is preserved");
     settings::Set("bind_a","nuon");require(t3k_menu::NuonButtons(1)==0x1000,"NUON is remappable using the hardware bit");
     settings::Set("controller","mouse");menu::Item choice;t3k_menu::FillControllerChoice(choice);

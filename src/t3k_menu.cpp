@@ -5,6 +5,7 @@
 #include "crt_menu.h"
 #include "pads.h"
 #include "settings.h"
+#include "t3k_runtime/native_camera.h"
 #include <algorithm>
 #include "t3k_runtime/native_timing_profile.h"
 #include "t3k_runtime/native_aspect.h"
@@ -12,9 +13,10 @@
 namespace t3k_menu {
 namespace {
 
-// controls:: functions (index 0 = none) and the Nuon button each one presses.
-enum Fn { kNone, kA, kB, kCLeft, kCUp, kCDown, kCRight, kL, kR, kStart, kNuon, kFnCount };
-const uint16_t kBit[kFnCount] = {0,0x4000,0x0008,0x0004,0x0002,0x8000,0x0001,0x0020,0x0010,0x2000,0x1000};
+// controls:: functions (index 0 = none) and the Nuon button each one presses (kCamera: none, the collection's own).
+enum Fn { kNone, kA, kB, kCLeft, kCUp, kCDown, kCRight, kL, kR, kStart, kNuon, kCamera, kFnCount };
+const uint16_t kBit[kFnCount] = {0,0x4000,0x0008,0x0004,0x0002,0x8000,0x0001,0x0020,0x0010,0x2000,0x1000,0};
+const char* const kCameraNames[] = {"Standard", "Close"};
 
 }  // namespace
 
@@ -28,10 +30,11 @@ void FillControllerChoice(menu::Item& item) {
 void Install(bool from_launcher,bool profile_mode) {
   // Native NUON layout. Back / Guide / Escape open the collection menu, as in every game (owner 2026-11-25: Back did
   // nothing in play as the Nuon button; Steam owns Guide on the Deck); the Nuon button is on LB (L does nothing in
-  // play). Existing bind_* choices retain their meanings.
-  const int defaults[controls::kButtonCount] = {kA, kB, kCLeft, kCUp, kNuon, kR, kCDown, kCRight, kStart, kCDown, kCRight};
+  // play). Existing bind_* choices retain their meanings. 2026-11-29: LB = Camera view instead (owner: the Nuon
+  // button did nothing there); the Nuon button stays bindable.
+  const int defaults[controls::kButtonCount] = {kA, kB, kCLeft, kCUp, kCamera, kR, kCDown, kCRight, kStart, kCDown, kCRight};
   controls::Setup({{"a", "A / fire"}, {"b", "B / zapper"}, {"c_left", "C-left"}, {"c_up", "C-up"}, {"c_down", "C-down"},
-                   {"c_right", "C-right"}, {"l", "L"}, {"r", "R / jump"}, {"start", "Start"}, {"nuon", "Nuon button"}},
+                   {"c_right", "C-right"}, {"l", "L"}, {"r", "R / jump"}, {"start", "Start"}, {"nuon", "Nuon button"}, {"camera", "Camera view"}},
                   defaults);
 
   menu::SetAccent(1.f, 80 / 255.f, 1.f);   // the launcher's colour for this game (launcher_view.cpp kStyles)
@@ -80,6 +83,7 @@ void Install(bool from_launcher,bool profile_mode) {
   auto* aspect=p.Choice("  Aspect ratio", "native_aspect", {"4:3","16:9","21:9"}, {"4:3 (original)","16:9","21:9"});
   aspect->when=rem;aspect->refresh=[](menu::Item& item){item.def_value=tempest_native::native_aspect_choice();};
   p.Choice("    HUD layout", "native_wide_hud", {"1","0"}, {"Wide corners","Original"})->when=[] {return settings::Num("native_view",1)==1&&tempest_native::native_aspect_choice()!="4:3";};
+  p.Choice("  Camera view (LB)", "t3k_camera", {"0","1"}, {kCameraNames[0],kCameraNames[1]})->when=rem;
 
 #ifdef TEMPEST_T3K_TIMING_RESEARCH
   p.Choice("  Geometry precision", "native_precise_web", {"1", "0"}, {"Subpixel", "Original grid"});
@@ -102,6 +106,16 @@ uint16_t NuonButtons(uint32_t held) {
   for (int f = kA; f < kFnCount; ++f)
     if (controls::FnHeld(held, f)) b |= kBit[f];
   return b;
+}
+
+void Hotkeys(uint32_t held, uint64_t now) {
+  static uint32_t prev = 0;
+  const uint32_t pressed = held & ~prev;
+  prev = held;
+  if (!pressed || !controls::FnHeld(pressed, kCamera)) return;
+  const int v = (tempest_native::NativeCamera::mode() + 1) % 2;
+  settings::Save("t3k_camera", std::to_string(v));
+  menu::Toast(std::string("Camera: ") + kCameraNames[v], now);
 }
 
 }  // namespace t3k_menu

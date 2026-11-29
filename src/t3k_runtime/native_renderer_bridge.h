@@ -32,6 +32,7 @@ public:
     bool accept_without_draw(t3knative::Picture next,uint64_t serial,std::string& error){if(!initialized_||!next.complete){error="Invalid replay picture";return false;}picture_=std::move(next);serial_=serial;valid_=true;return true;}
     void restore_sequence(uint64_t serial){serial_=serial;valid_=serial!=0;}
     void set_view(const SDL_FRect* view){wide_=view!=nullptr;if(view)view_=*view;}
+    void set_camera(const t3knative::Renderer::Camera& camera){renderer_.SetCamera(camera);}
     bool redraw(SDL_Renderer*,const SDL_FRect&);
     const t3knative::Picture& picture()const{return picture_;}
 private:

@@ -1156,6 +1156,9 @@ Frogacuda's native T3K is in (CLAUDE.md "NATIVE T3K"). The owner's plan, in orde
    fully work - code in src/t3k_runtime/game, TempestSessionWarpBonus.h and around.)
 3. DONE: game speed works (ported by Frogacuda; the owner had it set too high). Default play speed now 20 (owner: "feels really good").
 4. General performance fixes.
+   CAMERA VIEW (owner 2026-11-29): Close done (NOTES.md "T3K camera view"; awaiting the owner's play test). Next: Follow
+   (~1.5x, pans with the claw, smoothed; the claw's rim point from its lane at $800DC100 + the web quads; map the
+   feedback history through the previous camera).
 5. DONE 2026-11-27: the leftover web (part of the web staying after Level 6, the whole web in bonus rounds; reported
    2026-11-26 after his stable checkpoint) - fixed by Frogacuda's R3, owner tested.
 Before release: README (Emulation++ / T3K paragraphs out of date, credit Frogacuda and link his OpenMinotaur: https://github.com/Frogacuda/OpenMinotaur - also in

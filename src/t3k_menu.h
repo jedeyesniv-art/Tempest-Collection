@@ -17,5 +17,7 @@ void FillControllerChoice(menu::Item& item);
 
 // Native hardware button mask of the functions held in `held` (controls::Held).
 uint16_t NuonButtons(uint32_t held);
+// Collection functions in play (not Nuon buttons): the Camera view button (LB by default) cycles t3k_camera, with a toast.
+void Hotkeys(uint32_t held, uint64_t now_ns);
 
 }  // namespace t3k_menu

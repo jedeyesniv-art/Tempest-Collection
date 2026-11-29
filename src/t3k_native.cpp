@@ -1625,10 +1625,25 @@ void Renderer::Draw(SDL_Renderer* ren, const Picture& pic, const std::vector<Seg
   if(drawingPaintLayer_){SDL_SetRenderDrawColorFloat(ren,0,0,0,0);SDL_RenderClear(ren);}else ClearBlack(ren);
   // Game pixel (x, y) -> texture (x sx + ox, y sy + oy): the 360 x 240 picture fills dst, the texture covers the view
   // (wider: the game's world past the 4:3 edges). gx0..gx1 / gy0..gy1: the texture's extent in game pixels.
-  const float sx = dst.w / 360.f, sy = dst.h / 240.f;
-  const float ox = dst.x - vw.x, oy = dst.y - vw.y;
-  const SDL_FRect full{ox, oy, dst.w, dst.h};   // (DrawVectors: where the 360 x 240 picture goes)
-  const float gx0 = -ox / sx, gx1 = (float(w) - ox) / sx, gy0 = -oy / sy, gy1 = (float(h) - oy) / sy;
+  // The camera (Camera view "Close"): the world drawn into a scaled / moved copy of dst - world point f at base point
+  // a, z times larger; the HUD (ops with a hudAnchor) keeps dst. Zooming the projected picture equals narrowing the
+  // field of view, and every op is redrawn at the window's resolution, so it stays sharp.
+  const Camera& cam = camera_;
+  const bool zoomed = cam.zoom != 1.f || cam.fx != cam.ax || cam.fy != cam.ay;
+  const SDL_FRect world = !zoomed ? dst : SDL_FRect{dst.x + (cam.ax - cam.fx * cam.zoom) * dst.w / 360.f,
+                                                    dst.y + (cam.ay - cam.fy * cam.zoom) * dst.h / 240.f,
+                                                    dst.w * cam.zoom, dst.h * cam.zoom};
+  float sx = 0, sy = 0, ox = 0, oy = 0, gx0 = 0, gx1 = 0, gy0 = 0, gy1 = 0;
+  SDL_FRect full{};   // (DrawVectors: where the 360 x 240 picture goes)
+  const SDL_FRect* mapped = nullptr;
+  auto mapTo = [&](const SDL_FRect& d) {
+    if (mapped == &d) return;
+    mapped = &d;
+    sx = d.w / 360.f; sy = d.h / 240.f; ox = d.x - vw.x; oy = d.y - vw.y;
+    full = {ox, oy, d.w, d.h};
+    gx0 = -ox / sx; gx1 = (float(w) - ox) / sx; gy0 = -oy / sy; gy1 = (float(h) - oy) / sy;
+  };
+  mapTo(world);
   std::vector<Seg> part;
   // A brightening zoom feedback (the warps: fade > 1) amplifies whatever the vectors leave in it every picture: the
   // original's soft, wide strokes grow into round glows, sharp thin ones into long spikes (level 3's warp became a
@@ -1639,6 +1654,7 @@ void Renderer::Draw(SDL_Renderer* ren, const Picture& pic, const std::vector<Seg
   size_t paintIndex=0;
   for (const Op& op : pic.ops) {
     if(drawingPaintLayer_&&paintIndex++==0)continue;
+    mapTo(op.hudAnchor ? dst : world);
     switch (op.kind) {
       case Op::kFill: case Op::kBlendRect: {
         const bool blend=op.kind==Op::kBlendRect;
@@ -1736,7 +1752,7 @@ void Renderer::Draw(SDL_Renderer* ren, const Picture& pic, const std::vector<Seg
           DrawVectors(ren, glow, full, false);
         }
         // the core: thin, full strength (never under ~1 window pixel)
-        const float min_r = 0.75f * 360.f / std::max(1.f, dst.w);
+        const float min_r = 0.75f * 360.f / std::max(1.f, full.w);
         for (Seg& sg : part) sg.r = std::max(sg.r * g_core, min_r);
         DrawVectors(ren, part, full, false);
         break;

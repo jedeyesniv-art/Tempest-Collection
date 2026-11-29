@@ -226,6 +226,21 @@ Runs ~4-5x real time headless. Core says 60.054 fps, 48044 Hz; picture 326x240.
 
 ## Tempest 3000 - native (Frogacuda's reconstruction, 2026-11-25 on)
 
+### T3K camera view (2026-11-29; owner: widescreen leaves much of the screen unused)
+- Setting t3k_camera (PICTURE > "Camera view (LB)"; LB in play cycles it, toast "Camera: ..."): 0 Standard, 1 Close.
+  LB was the Nuon button (did nothing in play); the Nuon button stays bindable (function "nuon").
+- How: the renderer maps game pixels to the screen per op (t3k_native.cpp Draw, mapTo): the world into dst scaled /
+  moved by Renderer::Camera, HUD ops (Op::hudAnchor, native_draw_sources.h) into the plain dst. Zooming the projected
+  picture = a narrower field of view; everything is redrawn at window resolution, so it stays sharp.
+- Close (src/t3k_runtime/native_camera.h): the web surface's quads' bounding box + 18 game px (10 cropped the claw on
+  the top rim) fitted to the screen area (the wide view) - 6 px edges, zoom 1..1.4, web centred. Only in scene kinds
+  none / settle with a web; held in death / pause; everything else eases back to 1x (time constant 0.35 s). Level 1
+  (a tall web) gets ~1.2x in 16:9. Centred text (not HUD-anchored) zooms with the world.
+- Not done: the feedback (trails) samples the previous picture through the CURRENT camera, so trails misregister
+  slightly while the camera moves (only during the ease). A Follow mode that pans constantly should map the history
+  through the previous picture's camera (kZoom uv / echo paths). Check runs: logs/cam (scratch cam_run.py: --check
+  1280x720, frames 3200-4300; frame 3300 = claw on the top rim).
+
 ### T3K native nudge assist (2026-11-27; owner: "perfect", hold 0.08 s)
 - Measured: the native game moves the claw by axis x 768/65536 lanes a tick (SimulationStep spreads it over the fine
   steps: 0.21 lanes a 120 Hz step at axis 90) and NEVER settles it on a lane (lane = floor(position $800DC100, 16.16));

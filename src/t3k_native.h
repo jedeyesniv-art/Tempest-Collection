@@ -202,8 +202,13 @@ class Renderer {
   // The previous picture was emulated: make it what the next native picture's feedback builds on (in dst; black
   // around it).
   void Seed(SDL_Renderer* ren, SDL_Texture* picture, const SDL_FRect& dst, const SDL_FRect* view = nullptr);
+  // The camera for the following draws (game pixels of the 360 x 240 picture): world point (fx, fy) drawn at (ax, ay),
+  // zoom times larger. HUD ops (Op::hudAnchor) are not moved. Default: the original view.
+  struct Camera { float zoom = 1, fx = 180, fy = 120, ax = 180, ay = 120; };
+  void SetCamera(const Camera& camera) { camera_ = camera; }
 
  private:
+  Camera camera_;
   void Resize(SDL_Renderer* ren, const SDL_FRect& dst);
   SDL_Texture* tex_[2] = {nullptr, nullptr};   // [cur_]: the last drawn picture; the other: the next one
   SDL_Texture* simulationBase_ = nullptr;
