@@ -259,9 +259,40 @@ private:
     NativeFrameMemory* mem_=nullptr;bool inPlay_=false;uint64_t playFrames_=0;
     struct Nudge{bool active=false,sweeping=false;int dir=0,lastSign=0;double cmd=0,target=0,held=0;std::array<int,4> recent{};unsigned at=0;};
     Nudge nudge_;
+    // Mouse with the pad (2026-11-29, owner: Steam Input maps the Deck / Steam Controller LEFT trackpad to the
+    // mouse - its circular wheel haptics stay - and wants the pad's stick and buttons at the same time; the "Mouse /
+    // trackball" controller drops them). In pad mode (t3k_pad_mouse 1) relative mouse X becomes lanes
+    // (kMouseLanesPerCount, the measured rate of the game's own mouse mode, x Sensitivity), sent on the left-stick
+    // axis at the game's exact rate (axis x 768/65536 lanes a tick, see the nudge above) with the remainder carried
+    // (cap 3 lanes); a frame with mouse movement in flight overrides the stick and the nudge. Mouse buttons as in
+    // mouse mode (left fire, right Nuon, middle zapper; added in events()). The game's spinner device is not used:
+    // it cannot be ORed with the pad's analog record.
+    // Test: T3K_MOUSE_SCRIPT=start,counts,frames[,period] (check runs, either mode: counts a play frame for frames
+    // frames, repeated every period frames, alternating direction), with T3K_CLAW_LOG=1.
+    static constexpr double kMouseLanesPerCount=1.0/64; // measured: exact; not yet compared with mouse mode's rate
+    double padMouse_=0,mousePending_=0;
+    double scripted_mouse()const{
+        static const char* script=std::getenv("T3K_MOUSE_SCRIPT");
+        if(!check_||!script||!inPlay_)return 0;
+        unsigned start=0,frames=0,period=0;double counts=0;
+        if(std::sscanf(script,"%u,%lf,%u,%u",&start,&counts,&frames,&period)<3||playFrames_<start)return 0;
+        uint64_t k=playFrames_-start,r=period?k/period:0;if(period)k%=period;
+        return k<frames?(r%2?-counts:counts):0;
+    }
+    bool mouse_frame(int& out){
+        double counts=padMouse_;padMouse_=0;
+        if(settings::Num("t3k_pad_mouse",1)==0){mousePending_=0;return false;}
+        if(counts==0&&mousePending_==0)return false;
+        mousePending_=(std::clamp)(mousePending_+counts*kMouseLanesPerCount,-3.0,3.0);
+        double perUnit=768.0/65536*(step_.divisions?step_.fraction():1.0),units=mousePending_/perUnit;
+        out=0;if(std::abs(units)>=20){out=int((std::clamp)(std::lround(units),-90L,90L));mousePending_-=out*perUnit;} // 20 = the game's deadzone
+        if(counts==0&&out==0){mousePending_=0;return false;} // a leftover under the deadzone: let it go, the stick is back
+        record_.words[1]=(record_.words[1]&~0xFF00U)|(uint32_t(uint8_t(int8_t(out)))<<8);
+        return true;
+    }
     void stick_frame(){
         if(!mem_)return;
-        if(!inPlay_){nudge_=Nudge{};return;}
+        if(!inPlay_){nudge_=Nudge{};padMouse_=mousePending_=0;return;}
         ++playFrames_;
         static const char* script=std::getenv("T3K_NUDGE_SCRIPT");
         if(check_&&script){unsigned start=0,period=0,len=0;int axis=0;
@@ -295,6 +326,7 @@ private:
             n.cmd+=out*perUnit;n.recent[n.at++%n.recent.size()]=out;
             record_.words[1]=(record_.words[1]&~0xFF00U)|(uint32_t(uint8_t(int8_t(out)))<<8);
         }
+        if(!mouseMode_&&mouse_frame(out))nudge_=Nudge{};
         static bool log=std::getenv("T3K_CLAW_LOG")!=nullptr;
         if(log)std::printf("claw f%llu p%llu step%u/%u raw %d sent %d pos %.4f cmd %.4f rate %.1f held %.3f\n",frames_,playFrames_,step_.index,step_.divisions,raw,out,int32_t(position)/65536.0,nudge_.cmd,rate_,nudge_.held);
     }
@@ -360,13 +392,14 @@ private:
         if(!check_)t3k_menu::Hotkeys(controls::Held(pad_),SDL_GetTicksNS());
         bool mouse=settings::Str("controller","auto")=="mouse";
         if(mouse!=mouseMode_){mouseMode_=mouse;suppress_=true;mouse_.clear_motion();reseed_=true;}
-        SDL_SetWindowRelativeMouseMode(window_,mouseMode_&&!check_);
+        double padMouse=mouseMode_?0:(std::clamp)(settings::Num("t3k_pad_mouse",1),0.0,5.0);
+        SDL_SetWindowRelativeMouseMode(window_,(mouseMode_||padMouse>0)&&!check_);
         if(mouseMode_){uint8_t previous=uint8_t(record_.words[2]>>8)&0xFE;if(!sample_sdl_mouse(mouse_,!check_,record_,settings::Num("t3k_input_gain",0.9)))return false;
             // Relative host motion already has an unambiguous direction. Seed
             // the hardware decoder's direction latch to avoid its zero-history
             // wrap quirk; gameplay still uses its original sensitivity/clamp.
             mouseDelta_=native_relative_direction(previous,uint8_t(record_.words[2]>>8));
-            if(check_){if(auto it=motion_.find(script_frame());it!=motion_.end()&&(!collection.sceneHz||step_.index==0))mouse_.add_motion(it->second);if(combatPattern_&&step_.divisions>1)mouse_.add_motion(fineFrames_%1800<900?2:-2);record_=mouse_.sample({true});mouseDelta_=native_relative_direction(previous,uint8_t(record_.words[2]>>8));}
+            if(check_){if(auto it=motion_.find(script_frame());it!=motion_.end()&&(!collection.sceneHz||step_.index==0))mouse_.add_motion(it->second);if(combatPattern_&&step_.divisions>1)mouse_.add_motion(fineFrames_%1800<900?2:-2);mouse_.add_motion(scripted_mouse());record_=mouse_.sample({true});mouseDelta_=native_relative_direction(previous,uint8_t(record_.words[2]>>8));}
             const bool* keys=SDL_GetKeyboardState(nullptr);uint32_t buttons=record_.words[1]>>16;
             if(keys[SDL_SCANCODE_RETURN])buttons|=0x2000;
             if(keys[SDL_SCANCODE_UP])buttons|=0x200;if(keys[SDL_SCANCODE_DOWN])buttons|=0x800;
@@ -381,6 +414,10 @@ private:
             input.leftY=shape_stick_axis(input.leftY,settings::Num("t3k_stick_curve",2.5),settings::Num("t3k_input_gain",0.9));
             input.connected=true;record_=native_pad_record(input);
             record_.words[1]|=keyboard.words[1]|uint32_t(t3k_menu::NuonButtons(controls::Held(pad_)))<<16;
+            float mx=0,my=0;SDL_MouseButtonFlags mb=SDL_GetRelativeMouseState(&mx,&my); // drained every frame
+            if(padMouse>0&&!check_){padMouse_+=double(mx)*padMouse;
+                record_.words[1]|=uint32_t((mb&SDL_BUTTON_LMASK?0x4000:0)|(mb&SDL_BUTTON_RMASK?0x1000:0)|(mb&SDL_BUTTON_MMASK?8:0))<<16;}
+            if(check_)padMouse_+=scripted_mouse()*padMouse;
         }
         if(check_&&combatPattern_&&(step_.divisions>1||timing_profile())&&!stepScene_.referenceHz){
             uint64_t tick=timing_profile()&&!activeTiming.highFramerate?gameplayUpdates_:fineFrames_/5;unsigned pattern=*combatPattern_;

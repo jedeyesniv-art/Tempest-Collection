@@ -254,6 +254,26 @@ Runs ~4-5x real time headless. Core says 60.054 fps, 48044 Hz; picture 326x240.
 - Test: python -I tools/t3k_nudgetest.py [--lens 3,6,9 --axis 90 --off --hold S --log] (parallel --check runs,
   T3K_NUDGE_SCRIPT + T3K_CLAW_LOG; ~40 s). Result: every flick shorter than the hold = exactly one lane, both ways.
 
+### T3K mouse with the pad (2026-11-29; owner tested, "good")
+- Idea: Deck / Steam Controller trackpads as a spinner. Steam Input hides the raw pads from games (virtual Xbox pad,
+  also under Proton). Tried first: trackpad in "Joystick" mode -> right stick, its ANGLE change = claw movement
+  (scripted test exact: 87 deg = 3.87 lanes at 16 a turn). Owner REJECTED it: Joystick mode loses the trackpad's
+  circular wheel haptics and felt weird. What he likes: left trackpad = mouse (Frogacuda's "Mouse / trackball"
+  works well) - but mouse mode drops the pad's stick / A / RB. So now: mouse AND pad together.
+- NativeLiveHost::mouse_frame (after the nudge in stick_frame, pad mode, in play): relative mouse X x t3k_pad_mouse
+  (1, 0 = off; menu CONTROLS "Mouse / trackpad with the pad") x 1/64 lane a count -> sent on the left-stick axis at
+  the game's rate (768/65536 lanes a tick x fine-step fraction), >= 20 (deadzone), <= 90, remainder carried (cap 3
+  lanes); a frame with mouse movement in flight overrides stick + nudge. Mouse buttons ORed in as in mouse mode
+  (left 0x4000 fire, right 0x1000 Nuon, middle 8 zapper). Relative mouse mode on in pad mode while it is on. The
+  game's spinner device is not used (it cannot be ORed with the pad's analog record).
+- Test: T3K_MOUSE_SCRIPT=start,counts,frames[,period] + T3K_CLAW_LOG=1 (check runs, either mode). 4 counts x 30
+  frames = 1.875 lanes exactly, both ways; a fast flick (30 x 8) = 3.75 lanes, axis held at 90 for ~12 frames.
+  Mouse mode needs --check-mouse (--check forces controller=auto). Open: mouse mode's own rate is NOT measured - in
+  --check-mouse the claw drifts ~0.14 lanes a frame without any script; compare a run with / without the script.
+- T2K has a native rotary path (yak.s readrotary / rroco; hidden "Controller Type" option unlocked by Pause on both
+  pads on the Options screen, sysflags bit 6; p1 rotary = bit 3) and the Virtual Jaguar core emulates it
+  (RETRO_DEVICE_JAG_ROTARY, mouse X); host.cpp sets plain joypad. Untried.
+
 ## Tempest 3000 - the Nuance era (HISTORY: replaced by the native T3K on 2026-11-25; kept for reference)
 
 ### Where we are (end of 2026-11-17, evening; start here next time)
