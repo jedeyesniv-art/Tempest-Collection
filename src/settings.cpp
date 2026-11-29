@@ -13,6 +13,7 @@ namespace {
 
 std::string g_path;
 std::map<std::string, std::string> g_file, g_override;
+std::map<std::string, std::string> g_defaults;   // the program's default text (what a fresh file holds)
 std::filesystem::file_time_type g_stamp{};
 
 const char* kDefaults = R"(# Tempest 2000 settings. Edit while the game runs and press F5 to reload.
@@ -72,6 +73,7 @@ void Load(const std::string& path) {
   if (!std::filesystem::exists(path)) std::ofstream(path) << kDefaults;
   Parse(kDefaults);
   auto defaults = g_file;
+  g_defaults = defaults;
   Reload();
   for (auto& [k, v] : defaults) g_file.try_emplace(k, v);  // keys missing from an older file
 }
@@ -102,6 +104,11 @@ std::string Str(const std::string& key, const std::string& def) {
   if (auto it = g_override.find(key); it != g_override.end()) return it->second;
   if (auto it = g_file.find(key); it != g_file.end()) return it->second;
   return def;
+}
+
+std::string Default(const std::string& key, const std::string& def) {
+  auto it = g_defaults.find(key);
+  return it != g_defaults.end() ? it->second : def;
 }
 
 void Set(const std::string& key, const std::string& value) { g_override[key] = value; }

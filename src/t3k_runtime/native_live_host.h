@@ -335,7 +335,7 @@ private:
                         if(event.type==SDL_EVENT_KEY_DOWN&&!event.key.repeat&&event.key.scancode==SDL_SCANCODE_F11)toggle_fullscreen();
                     }pad_=pads::Current();
                     auto nav=menu::ReadNav(pad_,SDL_GetKeyboardState(nullptr));
-                    if(waitRelease){bool held=nav.up||nav.down||nav.left||nav.right||nav.ok||nav.back||nav.cancel||controls::Held(pad_)!=0;nav={};waitRelease=held;}
+                    if(waitRelease){bool held=nav.up||nav.down||nav.left||nav.right||nav.ok||nav.back||nav.cancel||nav.reset||controls::Held(pad_)!=0;nav={};waitRelease=held;}
                     uint32_t held=controls::Held(pad_),pressed=waitRelease?0:held&~bindHeld_;bindHeld_=held;
                     for(int i=0;i<controls::kButtonCount;++i)if(pressed&(1U<<i)){nav.new_button=i;break;}
                     int action=menu::Update(nav,SDL_GetTicksNS());

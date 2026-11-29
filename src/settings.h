@@ -9,6 +9,8 @@ void Load(const std::string& path);   // missing file: written with the defaults
 bool Reload();                          // true if the file changed
 double Num(const std::string& key, double def);
 std::string Str(const std::string& key, const std::string& def);
+// The value a fresh settings file has for key (the program's default text), else def.
+std::string Default(const std::string& key, const std::string& def);
 void Set(const std::string& key, const std::string& value);  // in memory only (--set= on the command line)
 void Save(const std::string& key, const std::string& value); // in memory and written to the file (comments kept)
 

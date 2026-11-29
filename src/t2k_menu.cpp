@@ -72,6 +72,7 @@ void Install(bool from_launcher) {
   p.Choice("Unlock every start level", "cheat_levels", {"0", "1"}, {"Off", "On"});
   p.Button("Warp to a bonus round after this level", kCheatWarp);
   p.Header("");
+  p.ResetAll();
   p.Button(from_launcher ? "Return to launcher" : "Quit", menu::kQuit, true);
   menu::SetPage("TEMPEST 2000 - SETTINGS", std::move(p));
 }

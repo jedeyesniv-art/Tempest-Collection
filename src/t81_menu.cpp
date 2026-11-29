@@ -60,6 +60,7 @@ void Install(bool from_launcher) {
   p.Number("White-hot core", "hot_core", 0.0, 1.0, 0.05, "%.2f", 0.2)->when = ours;
   crt_menu::Add(p, 2, 0);   // T81: CRT+ and CRT++, off by default
   p.Header("");
+  p.ResetAll();
   p.Button(from_launcher ? "Return to launcher" : "Quit", menu::kQuit, true);
   menu::SetPage("TEMPEST (1981) - SETTINGS", std::move(p));
 }

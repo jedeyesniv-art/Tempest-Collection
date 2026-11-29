@@ -30,6 +30,8 @@ Nav g_prev;
 int g_repeat_dir = 0;      // -1 left / +1 right / -2 up / +2 down
 uint64_t g_repeat_at = 0;
 int g_capture = 0;                    // the function waiting for a button (0 = none)
+int g_reset_armed = -1;               // the ResetAll item waiting for its second A (-1 = none)
+int g_reset_done = -1;                // the ResetAll item just used ("Done" until the selection moves)
 std::string g_toast;
 uint64_t g_toast_until = 0;
 std::function<std::string()> g_slot_info;
@@ -71,6 +73,10 @@ std::string ValueText(const Item& i) {
   if (i.kind == Kind::Bind) return g_capture == i.fn ? "press a button..." : controls::ButtonsFor(i.fn);
   if (IsFullscreenItem(i) && g_window) return (SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN) ? "On" : "Off";
   if (i.slot_info && g_slot_info) return g_slot_info();
+  if (i.kind == Kind::ResetAll) {
+    const int k = int(&i - g_items.data());
+    return k == g_reset_armed ? "A again to confirm" : k == g_reset_done ? "Done" : "";
+  }
   return "";
 }
 
@@ -89,6 +95,46 @@ void Change(const Item& i, int dir) {
     std::snprintf(buf, sizeof buf, i.fmt, v);
     settings::Save(i.key, buf);
   }
+}
+
+// Defaults. A setting's default is what a fresh settings file gives it: the program's default text when it has the
+// key, else the item's own default (the value used while the key is missing).
+bool Resettable(const Item& i) { return (i.kind == Kind::Choice || i.kind == Kind::Number) && !i.key.empty(); }
+
+std::string DefaultStored(const Item& i) {
+  if (i.kind == Kind::Choice) return settings::Default(i.key, DefaultValue(i));
+  char buf[32];
+  std::snprintf(buf, sizeof buf, i.fmt, std::atof(settings::Default(i.key, std::to_string(i.def)).c_str()));
+  return buf;   // stored as Change stores it
+}
+
+// Both read as numbers (all of them): compared as numbers ("1" == "1.0").
+bool SameNumber(const std::string& a, const std::string& b) {
+  char *ea = nullptr, *eb = nullptr;
+  double x = std::strtod(a.c_str(), &ea), y = std::strtod(b.c_str(), &eb);
+  return ea != a.c_str() && eb != b.c_str() && *ea == 0 && *eb == 0 && std::fabs(x - y) < 1e-9;
+}
+
+bool IsDefault(const Item& i) {
+  if (!Resettable(i)) return true;
+  const std::string def = DefaultStored(i);
+  if (i.kind == Kind::Number)
+    return std::fabs(settings::Num(i.key, i.def) - std::atof(def.c_str())) < std::max(i.step, 1e-6) * 0.5;
+  const std::string cur = settings::Str(i.key, DefaultValue(i));
+  return cur == def || SameNumber(cur, def);
+}
+
+// The default as the menu shows it ("100%", "0.35").
+std::string DefaultName(const Item& i) {
+  const std::string def = DefaultStored(i);
+  if (i.kind == Kind::Choice)
+    for (size_t k = 0; k < i.values.size() && k < i.names.size(); ++k)
+      if (i.values[k] == def || SameNumber(i.values[k], def)) return i.names[k];
+  return def;
+}
+
+void ResetItem(const Item& i) {
+  if (Resettable(i) && !IsDefault(i)) settings::Save(i.key, DefaultStored(i));
 }
 
 void Move(const std::vector<Item>& items, int dir) {
@@ -163,6 +209,13 @@ void Page::Binds(const std::string& label) {
   items.push_back(std::move(r));
 }
 
+void Page::ResetAll() {
+  Item r;
+  r.kind = Kind::ResetAll;
+  r.label = "Reset all settings to defaults";
+  items.push_back(std::move(r));
+}
+
 void SetPage(const std::string& title, Page page) {
   g_title = title;
   g_items = std::move(page.items);
@@ -196,6 +249,7 @@ Nav ReadNav(SDL_Gamepad* pad, const bool* keys) {
     n.ok = btn(SDL_GAMEPAD_BUTTON_SOUTH);
     n.back = btn(SDL_GAMEPAD_BUTTON_EAST) || btn(SDL_GAMEPAD_BUTTON_BACK);
     n.cancel = btn(SDL_GAMEPAD_BUTTON_BACK);
+    n.reset = btn(SDL_GAMEPAD_BUTTON_NORTH);
   }
   if (keys) {
     n.up |= keys[SDL_SCANCODE_UP];
@@ -205,6 +259,7 @@ Nav ReadNav(SDL_Gamepad* pad, const bool* keys) {
     n.ok |= keys[SDL_SCANCODE_RETURN] || keys[SDL_SCANCODE_Z];
     n.back |= keys[SDL_SCANCODE_ESCAPE] || keys[SDL_SCANCODE_BACKSPACE];
     n.cancel |= keys[SDL_SCANCODE_ESCAPE];
+    n.reset |= keys[SDL_SCANCODE_DELETE];
   }
   return n;
 }
@@ -222,12 +277,20 @@ void Open(bool expand_all) {
   }
   if (!g_open) g_changed_at = SDL_GetTicksNS();
   g_open = true;
-  g_prev = Nav{true, true, true, true, true, true, true};  // ignore buttons already held
+  g_prev = Nav{true, true, true, true, true, true, true, true};  // ignore buttons already held
   g_repeat_dir = 0;
   g_capture = 0;
+  g_reset_armed = g_reset_done = -1;
   // Tests: MENU_SELECT=N starts with the selection N rows down (screenshots of a selected value).
   if (const char* e = std::getenv("MENU_SELECT"))
     for (int k = std::atoi(e); k > 0; --k) Move(g_items, 1);
+  // Tests: MENU_RESET=item resets the selected setting (Y), =all every setting (Reset all, confirmed).
+  if (const char* e = std::getenv("MENU_RESET")) {
+    for (Item& i : g_items) {
+      if (i.refresh) i.refresh(i);
+      if (std::string(e) == "all" || &i == &g_items[size_t(g_sel)]) ResetItem(i);
+    }
+  }
 }
 void Close() {
   if (g_open) g_changed_at = SDL_GetTicksNS();
@@ -255,11 +318,22 @@ int Update(const Nav& nav, uint64_t now) {
   }
 
   if (nav.back && !p.back) { Close(); return kClose; }
+  if (nav.reset && !p.reset) ResetItem(items[g_sel]);
   if (nav.ok && !p.ok) {
     const Item& it = items[g_sel];
     if (Folds(it)) { g_open_sections[g_sel] = !g_open_sections[g_sel]; return kNone; }
     if (it.kind == Kind::Bind) { g_capture = it.fn; return kNone; }
     if (it.kind == Kind::ResetBinds) { controls::ResetDefaults(); return kNone; }
+    if (it.kind == Kind::ResetAll) {
+      if (g_reset_armed != g_sel) { g_reset_armed = g_sel; g_reset_done = -1; return kNone; }
+      for (Item& i : g_items) {
+        if (i.refresh) i.refresh(i);
+        ResetItem(i);
+      }
+      g_reset_armed = -1;
+      g_reset_done = g_sel;
+      return kNone;
+    }
     if (it.kind == Kind::Button) {
       if (it.closes) Close();
       return it.action;
@@ -280,7 +354,7 @@ int Update(const Nav& nav, uint64_t now) {
   }
   if (fire) {
     const bool fresh = g_repeat_at == now + 350000000ull;   // (not a held repeat)
-    if (dir == -2 || dir == 2) Move(items, dir / 2);
+    if (dir == -2 || dir == 2) { Move(items, dir / 2); g_reset_armed = g_reset_done = -1; }
     else if (Folds(items[g_sel])) g_open_sections[g_sel] = dir > 0;   // right opens, left folds
     else if (IsFullscreenItem(items[g_sel])) { if (fresh) return kToggleFullscreen; }
     else Change(items[g_sel], dir);
@@ -381,10 +455,18 @@ void Draw(SDL_Renderer* ren, int w, int h) {
 
   // Help at the bottom (wrapped), under its own faint rule.
   const Kind sel_kind = items[g_sel].kind;
+  const Item& sel_item = items[g_sel];
   const std::string help = g_capture != 0
       ? "Press the button to bind (Back cancels). A bound button pressed again is removed."
       : sel_kind == Kind::Bind
       ? "A, then press a button to bind it to this (pressing a bound one again removes it). B / Back closes."
+      : sel_kind == Kind::ResetAll
+      ? "A, then A again: every setting on this page back to its default (buttons have their own reset). "
+        "B / Back closes."
+      : Resettable(sel_item)
+      ? (IsDefault(sel_item) ? "Left / Right change. This is the default (" + DefaultName(sel_item) + ")."
+                             : "Left / Right change. Y / Delete: back to the default (" + DefaultName(sel_item) +
+                                   "). * = changed.") + " B / Back closes."
       : "Up / Down choose. Left / Right change, or fold / open a section. A selects. B / Back closes.";
   auto help_lines = Wrap(help, cols);
   const float help_top = h - pad - float(help_lines.size()) * lh + 2 * u;
@@ -395,13 +477,13 @@ void Draw(SDL_Renderer* ren, int w, int h) {
   const float list_top = rule_y + lh * 0.9f, list_bottom = help_rule - lh * 0.5f;
 
   // Lay out the shown items: label wrapped beside a right-aligned value; a long value gets its own line.
-  struct Row { int item; std::vector<std::string> label; std::string value; bool value_below; int indent; };
+  struct Row { int item; std::vector<std::string> label; std::string value; bool value_below; int indent; bool changed; };
   std::vector<Row> rows;
   int sel_line0 = 0, sel_lines = 1, total = 0;
   for (size_t k = 0; k < items.size(); ++k) {
     const Item& it = items[k];
     if (!Shown(it)) continue;
-    Row r{int(k), {}, "", false, 0};
+    Row r{int(k), {}, "", false, 0, !IsDefault(it)};
     bool sel = int(k) == g_sel;
     // a label's own leading spaces indent it further (an option that belongs to the one above it)
     const size_t lead = std::min(it.label.find_first_not_of(' '), it.label.size());
@@ -452,6 +534,8 @@ void Draw(SDL_Renderer* ren, int w, int h) {
     float la = header || sel ? 1.f : 0.85f, lg = header ? 0.9f : sub ? 0.4f : sel ? 0.5f : 0.f;
     for (size_t k = 0; k < r.label.size(); ++k)
       if (in_view(y + k * lh)) pixfont::Text(ren, r.label[k], lx, y + k * lh + text_dy, u, lc, la, -1, lg);
+    if (r.changed && in_view(y))   // a changed setting (Y / Delete puts it back)
+      pixfont::Text(ren, "*", lx - 1.5f * cw, y + text_dy, u, g_accent, 1.f, -1, 0.6f);
     if (!r.value.empty()) {
       float vy = r.value_below ? y + r.label.size() * lh : y;
       if (in_view(vy))

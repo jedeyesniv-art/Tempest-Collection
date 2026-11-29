@@ -14,6 +14,7 @@ struct Nav {            // this frame's menu input (held state; edges are found 
   bool up = false, down = false, left = false, right = false;
   bool ok = false, back = false;
   bool cancel = false;  // Back / Esc only (B is bindable, so it can't cancel a remap)
+  bool reset = false;   // Y / Delete: the selected setting back to its default
   int new_button = -1;  // controls:: button index pressed this frame (edge), for remapping
 };
 // The common menu input: d-pad / left stick, A selects, B / Back closes; keyboard arrows, Enter / Z, Esc / Backspace.
@@ -25,7 +26,7 @@ enum Action : int {
   kGameAction = 100
 };
 
-enum class Kind { Header, Sub, Choice, Number, Button, Bind, ResetBinds };
+enum class Kind { Header, Sub, Choice, Number, Button, Bind, ResetBinds, ResetAll };
 
 struct Item {
   Kind kind = Kind::Header;
@@ -62,6 +63,9 @@ struct Page {
   // A "Buttons" fold in the current section: one row per controls:: function (A on it, then a button) and "Reset
   // buttons to defaults".
   void Binds(const std::string& label = "Buttons");
+  // "Reset all settings to defaults": A, then A again to confirm; every Choice / Number on the page (shown or not)
+  // goes back to its default. Button bindings keep their own reset.
+  void ResetAll();
 };
 
 // title: shown at the top of the panel ("TEMPEST 2000 - SETTINGS": the game big, the rest under it).

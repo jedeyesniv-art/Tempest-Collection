@@ -45,6 +45,7 @@ void Install(bool from_launcher) {
            {"Off", "2x", "4x", "8x", "16x"});
   p.Choice("Picture scaling", "picture_filter", {"smooth", "sharp"}, {"Smooth (bilinear)", "Sharp pixels"});
   p.Header("");
+  p.ResetAll();
   p.Button(from_launcher ? "Return to launcher" : "Quit", menu::kQuit, true);
   menu::SetPage("TxK - SETTINGS", std::move(p));
 }

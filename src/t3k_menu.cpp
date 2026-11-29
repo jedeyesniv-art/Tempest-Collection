@@ -92,6 +92,7 @@ void Install(bool from_launcher,bool profile_mode) {
   p.Header("CHEATS");
   p.Choice("Infinite lives", "cheat_inf_lives", {"0", "1"}, {"Off", "On"});
   p.Header("");
+  p.ResetAll();
   p.Button(from_launcher ? "Return to launcher" : "Quit", menu::kQuit, true);
   menu::SetPage("TEMPEST 3000 - SETTINGS", std::move(p));
 }

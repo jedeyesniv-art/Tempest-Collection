@@ -1202,6 +1202,7 @@ int main(int argc, char** argv) {
     p.Button("Tempest 4000: choose its program (.exe)", kPickT4K, true);
     p.Button("  Tempest 4000: use Steam's again", kSteamT4K)->when = [] { return !settings::Str("t4k_exe", "").empty(); };
     p.Header("");
+    p.ResetAll();
     p.Button("Quit the collection", menu::kQuit, true);
     menu::SetPage("TEMPEST COLLECTION - SETTINGS", std::move(p));
   }
