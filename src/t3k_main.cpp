@@ -40,6 +40,7 @@ std::string FindDisc(const std::string& given) {
       std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
       std::transform(name.begin(), name.end(), name.begin(), ::tolower);
       if (name.find("tempest") == std::string::npos && name.find("t3k") == std::string::npos) continue;
+      if (name.rfind("._", 0) == 0) continue;   // macOS metadata (AppleDouble) beside a copied file
       if (ext == ".nuz") return e.path().string();
       // a DVD .mdf (Alcohol 120%) / .img is the same 2048-byte sectors as an .iso
       if ((ext == ".iso" || ext == ".mdf" || ext == ".img") && found.empty()) found = e.path().string();

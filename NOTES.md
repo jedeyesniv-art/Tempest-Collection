@@ -166,6 +166,13 @@ owner's saves). Buttons are RetroPad names (b=Jag B, a=Jag A, y=Jag C, start=Opt
 Known-good script: press b at 400/600/800/1000 (title -> level select), then any fire at 1500 -> in game by 2200.
 Runs ~4-5x real time headless. Core says 60.054 fps, 48044 Hz; picture 326x240.
 
+### macOS "._" files beside the game files (2026-11-30; a player's Deck report: T2K red screen)
+- Log: "loaded ...game\._Tempest 2000 (World).j64" + "not the expected Tempest 2000 ROM (claw code differs)" +
+  "remaster: install failed". A Mac copying to exFAT / FAT writes an AppleDouble "._<name>" (~4 KB) beside each file;
+  the searches took the first name with "tempest" + the extension. Fix: t2k FindRom, t3k FindDisc and the launcher's
+  T2K check / FindT3kDisc skip names starting "._" (T81 needs exactly tempest.zip; TxK reads the package). Test: a
+  folder with a 4 KB "._Tempest 2000 (World).j64" listed before the real one -> the real ROM loads. Released v1.3.3.
+
 ### SG / T4K from outside Steam (2026-11-27; a player's request: T4K free from Amazon)
 - Launcher settings sg_exe / t4k_exe = the program of a copy from elsewhere; menu "GAMES FROM OUTSIDE STEAM": choose
   its program (SDL_ShowOpenFileDialog, answer via g_pick on the main loop) / use Steam's again. Order: a chosen program

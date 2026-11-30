@@ -118,6 +118,7 @@ std::string FindRom(const std::string& given, const char* title_word) {
       auto ext = e.path().extension().string();
       std::transform(name.begin(), name.end(), name.begin(), ::tolower);
       std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+      if (name.rfind("._", 0) == 0) continue;   // macOS metadata (AppleDouble) beside a copied file, not the ROM
       if ((ext == ".jag" || ext == ".j64" || ext == ".rom") && name.find(title_word) != std::string::npos)
         return e.path().string();
     }

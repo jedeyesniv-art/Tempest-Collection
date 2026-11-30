@@ -485,6 +485,7 @@ T3kDisc FindT3kDisc(const fs::path& base) {
       const std::string ext = Lower(e.path().extension().string());
       const std::string name = Lower(e.path().filename().string());
       if (name.find("tempest") == std::string::npos && name.find("t3k") == std::string::npos) continue;
+      if (name.rfind("._", 0) == 0) continue;   // macOS metadata (AppleDouble) beside a copied file
       if ((ext == ".iso" || ext == ".mdf" || ext == ".img") && (iso.empty() || ext == ".iso")) iso = e.path();
       if (ext == ".nuz") nuz = e.path();
     }
@@ -515,8 +516,9 @@ std::vector<std::string> MissingGameFiles(const std::string& id, const fs::path&
   if (id == "t2k") {
     if (any([](const fs::directory_entry& e) {
           const std::string ext = Lower(e.path().extension().string());
-          return (ext == ".jag" || ext == ".j64" || ext == ".rom") &&
-                 Lower(e.path().filename().string()).find("tempest") != std::string::npos;
+          const std::string name = Lower(e.path().filename().string());
+          return (ext == ".jag" || ext == ".j64" || ext == ".rom") && name.rfind("._", 0) != 0 &&
+                 name.find("tempest") != std::string::npos;
         }))
       return {};
     return {"Needs the Tempest 2000 cartridge image (.jag or .j64,",
