@@ -7,7 +7,10 @@
 namespace txk_menu {
 
 // TxK's own menu actions.
-enum Action { kRestart = menu::kGameAction };
+enum Action { kRestart = menu::kGameAction, kPlayerName };
+
+// The high-score name (setting player_name) when none is set.
+constexpr const char* kDefaultPlayerName = "Player";
 
 // Registers the controls functions (the Vita's buttons) and the menu page.
 // from_launcher: the last item says "Return to launcher".

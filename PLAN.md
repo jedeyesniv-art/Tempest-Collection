@@ -972,6 +972,18 @@ Steps
 4. Audio, input (Vita sticks map to the pad's sticks; touch / rear touch / motion: check what TxK uses), our Back
    menu, settings in userdata\, packaging (tools\package.ps1: game + firmware in dist\ only, never published).
 5. Then TxK QoL ideas from the owner.
+
+### TxK tilt / gyro: PARKED (2026-11-30, owner: "I don't like the compromises")
+- A player's report: the Vita's TxK had gyro control. TxK imports sceMotionStartSampling / sceMotionGetState; its
+  only tilt text is the bonus round's "USE LEFT STICK OR TILT TO STEER" (the stick does the same).
+- Possible: the Vita3K core already reads libretro's sensor interface (libretro_input.cpp: accelerometer + gyro);
+  lr_host.cpp would answer RETRO_ENVIRONMENT_GET_SENSOR_INTERFACE from SDL3 gamepad sensors, plus a menu toggle and
+  a calibration check (measure what TxK takes as level).
+- Why parked: only works for pads the game sees directly (DualSense / DS4 / Switch Pro with Steam Input off).
+  With Steam Input the game gets a virtual Xbox pad without sensors - expected on the Deck's own controls (not
+  checked on a Deck); Steam's motion API needs Steamworks + a real app ID (our shortcut has none). No-code
+  workaround for players: Steam Input "Gyro to Joystick" on the left stick (best behind a hold / touch, the
+  stick also moves the claw).
 Fallback if the core won't build or is unstable on Windows: ship standalone Vita3K (official prebuilt) in portable
 mode with a launcher (game copied into ux0/app/PCSB00494, run by title id, fullscreen).
 

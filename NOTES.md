@@ -520,6 +520,35 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   lr::SetTouch answers one pointer; txk.exe sends the left mouse button mapped onto the drawn picture (touches arrive
   as mouse: SDL's touch-to-mouse, and Proton on the Deck), not while our menu is open. Headless --touch=F:x,y[:len]
   (0..1 on the picture). Verified: a tap on HIGH SCORES in TxK Options opens it. Deck touch untested.
+- Menu CONTROLS > "Button prompts" (2026-11-30, a player's request): Xbox (A B X Y, default) or PlayStation (original)
+  = the game's own texts (Cross / Circle symbols, SELECT, L / R) for a PlayStation pad; the buttons stay where they are
+  (Select = LB, L / R = LT / RT). Applies at once: PatchPrompts keeps each text's original bytes and PromptsChanged
+  writes them back (back to Xbox = rewrite again from the next try). Test switch --setopt=F:button_prompts=... Verified
+  headless: 36 of 36 texts put back, rewritten again after switching back; a start in PlayStation mode shows
+  "PRESS SELECT FOR OPTIONS". (Mind: a menu item after p.Binds() lands inside its folded "Buttons" section.)
+
+### TxK player name on the high scores (2026-11-30; a player's report: the board says "last-logged")
+- "last-logged" is TxK's own placeholder (eboot data, beside the default names): the game has no name entry; its only
+  name source is sceNpManagerGetNpId (the PSN ID; NID search of eboot.bin: no sceAppUtilSystemParam / IME imports).
+  It asks for it only when the NP service-state callback says ONLINE (3). Vita3K said SIGNED_OUT, or SIGNED_IN with
+  vita3k_psn_signed_in, so never. Found with a probe in the core (log every GetNpId; ONLINE on an env switch).
+- Core (branch llamasoft-vita): VITA3K_NP_ONLINE=1 (process environment, like VITA3K_AUTO_OK_DIALOG) -> signed in
+  reports ONLINE (sceNpCheckCallback + sceNpGetServiceState); export llama_vita_set_user_name renames the running
+  account (libretro_accounts_set_running_name: kept until libretro_accounts_start, applied after account_name.txt;
+  saved in ux0 user.xml + system\vita3k\account_name.txt); GetNpId logs the name it gives.
+- txk.exe: vita3k_psn_signed_in=enabled + VITA3K_NP_ONLINE=1 by default; setting player_name (default "Player") sent
+  after the core loads (SetPlayerName) and again from the menu: GAME > "Player name (high scores)" = the shared menu's
+  new Text item (menu.h Page::Text: pad Up / Down letters, Left / Right move, Y deletes, keyboard typing through
+  menu::HandleEvent; A / Enter saves, B / Esc cancels; test hook MENU_EDIT=N). The game reads the name at boot:
+  "Restart the game" applies a new one (verified: GetNpId again after --reset).
+- Where it shows: Options > HIGH SCORES, "My Score" tab: "10. <name> has no score" (the online rank placeholder,
+  sceNpScore* unimplemented) and the local Top 10 entries. Saves (gilesdata.bin) keep one record per board:
+  "SCOREL0", "last-logged", ..., then rank / name / score. A game's score is saved only after Game Over is
+  dismissed with a button. Verified (logs\names\ud_final2): Pure Top 10 "1. Tester 4600". With "online" the game
+  played, saved and its "Y goes online" view (empty global board) backs out normally. Scores saved before keep
+  "last-logged".
+- Test switch txk.exe --poke=F:<addr>:<hex> (guest memory write). Scripted play to Game Over:
+  scratchpad play.py pattern (Start 950, Cross 1150-1600, Cross + stick sweeps from 1700, stop ~2900, buttons after).
 
 ### TxK point sprites (2026-11-24; core commit "Point sprites at the game's size")
 - Owner: particles tiny at higher resolutions. Real cause: Vita3K's GL renderer never enabled GL_PROGRAM_POINT_SIZE

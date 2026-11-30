@@ -26,7 +26,7 @@ enum Action : int {
   kGameAction = 100
 };
 
-enum class Kind { Header, Sub, Choice, Number, Button, Bind, ResetBinds, ResetAll };
+enum class Kind { Header, Sub, Choice, Number, Button, Bind, ResetBinds, ResetAll, Text };
 
 struct Item {
   Kind kind = Kind::Header;
@@ -35,10 +35,10 @@ struct Item {
   std::vector<std::string> values;      // Choice: stored values (the first = the value when the key is missing)
   std::vector<std::string> names;       // Choice: shown names
   std::string def_value;                // Choice: the value when the key is missing ("" = values[0])
-  double lo = 0, hi = 0, step = 0;      // Number
+  double lo = 0, hi = 0, step = 0;      // Number (Text: hi = the most characters)
   double def = 0;                       // Number: the value when the setting is missing
   const char* fmt = "%.2f";
-  int action = kNone;                    // Button
+  int action = kNone;                    // Button; Text: returned by Update when a new text is saved
   bool closes = false;                  // Button: the menu closes when it is chosen
   bool slot_info = false;               // Button: shows the SetSlotInfo text as its value
   int fn = 0;                           // Bind: controls:: function
@@ -60,6 +60,10 @@ struct Page {
   Item* Number(const std::string& label, const std::string& key, double lo, double hi, double step, const char* fmt,
                double def);
   Item* Button(const std::string& label, int action, bool closes = false);
+  // A short text (a player name): A opens the entry - Up / Down change the character, Left / Right move, Y deletes,
+  // or type on a keyboard; A / Enter saves it under `key` (Update then returns `action`), B / Esc cancels. Letters,
+  // digits, space and - . ! & _ only, at most max_chars.
+  Item* Text(const std::string& label, const std::string& key, const std::string& def, int max_chars, int action);
   // A "Buttons" fold in the current section: one row per controls:: function (A on it, then a button) and "Reset
   // buttons to defaults".
   void Binds(const std::string& label = "Buttons");
@@ -81,6 +85,8 @@ bool Shown();
 void Open(bool expand_all = false);   // expand_all: every section open (tests)
 void Close();
 int Update(const Nav& nav, uint64_t now_ns);   // an Action (or a game's own id)
+// Keyboard typing for an open text entry (Text items): hand every SDL event to it; true = used.
+bool HandleEvent(const SDL_Event& e);
 void Draw(SDL_Renderer* ren, int out_w, int out_h);
 // Text shown next to the slot_info items for the current slot ("empty", "8 Nov 22:14").
 void SetSlotInfo(std::function<std::string()> f);

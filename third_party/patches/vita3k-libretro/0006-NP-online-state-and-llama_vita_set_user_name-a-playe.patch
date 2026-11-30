@@ -1,0 +1,156 @@
+From 65b7bf0fa75d3b2b49c05aadea4080dd194070e3 Mon Sep 17 00:00:00 2001
+From: John <326213404+jedeyesniv-art@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 19:56:08 +0000
+Subject: [PATCH] NP online state and llama_vita_set_user_name: a player name
+ for TxK's high scores
+
+TxK has no name entry: it takes the PSN ID (sceNpManagerGetNpId) when the NP service
+state is ONLINE, else its boards say "last-logged". VITA3K_NP_ONLINE=1 (process
+environment) makes a signed-in state report ONLINE (sceNpCheckCallback and
+sceNpGetServiceState). The export llama_vita_set_user_name renames the running
+account (kept until the accounts start, then applied after account_name.txt).
+GetNpId logs the name it gives.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ vita3k/libretro/libretro_accounts.cpp        | 15 +++++++++++
+ vita3k/libretro/libretro_accounts.h          |  5 ++++
+ vita3k/libretro/libretro_vita3k.cpp          | 10 ++++++++
+ vita3k/modules/SceNpManager/SceNpManager.cpp | 26 ++++++++++++++++++--
+ 4 files changed, 54 insertions(+), 2 deletions(-)
+
+diff --git a/vita3k/libretro/libretro_accounts.cpp b/vita3k/libretro/libretro_accounts.cpp
+index 91091f3..4d343a2 100644
+--- a/vita3k/libretro/libretro_accounts.cpp
++++ b/vita3k/libretro/libretro_accounts.cpp
+@@ -37,6 +37,7 @@ static std::function<void(const std::string &, const std::string &)> s_set;
+ 
+ // The user the running game was started as: Remove Account does not offer it
+ static std::string s_running_id;
++static std::string s_pending_name;   // llamasoft-vita: from libretro_accounts_set_running_name before the start
+ 
+ static constexpr const char *ACTIVE_KEY = "vita3k_account_active";
+ static constexpr const char *CREATE_KEY = "vita3k_account_create";
+@@ -196,6 +197,10 @@ void libretro_accounts_start(EmuEnvState &emuenv) {
+     app::activate_user(emuenv, id);
+     emuenv.cfg.user_id = id;
+     s_running_id = id;
++    if (!s_pending_name.empty()) {
++        libretro_accounts_rename(emuenv, id, s_pending_name);
++        s_pending_name.clear();
++    }
+     LOG_INFO("Account {} ({}) active", id, emuenv.io.user_name);
+ 
+     write_names_file(emuenv);
+@@ -252,6 +257,16 @@ bool libretro_accounts_take_rename_request(const EmuEnvState &emuenv, std::strin
+     return true;
+ }
+ 
++bool libretro_accounts_set_running_name(EmuEnvState *emuenv, const std::string &name) {
++    if (name.empty())
++        return false;
++    if (!emuenv || s_running_id.empty()) {
++        s_pending_name = name;
++        return true;
++    }
++    return libretro_accounts_rename(*emuenv, s_running_id, name);
++}
++
+ bool libretro_accounts_rename(EmuEnvState &emuenv, const std::string &id, const std::string &name) {
+     auto it = emuenv.app.user_list.users.find(id);
+     if (it == emuenv.app.user_list.users.end())
+diff --git a/vita3k/libretro/libretro_accounts.h b/vita3k/libretro/libretro_accounts.h
+index 5d35ad1..a8afeb6 100644
+--- a/vita3k/libretro/libretro_accounts.h
++++ b/vita3k/libretro/libretro_accounts.h
+@@ -55,3 +55,8 @@ bool libretro_accounts_take_rename_request(const EmuEnvState &emuenv, std::strin
+ // and account_name.txt and the options written again. False when the account
+ // is gone.
+ bool libretro_accounts_rename(EmuEnvState &emuenv, const std::string &id, const std::string &name);
++
++// llamasoft-vita: the running game's account renamed by the frontend (llama_vita_set_user_name). Before the game's
++// start (libretro_accounts_start) the name is kept and given to the account chosen there, after account_name.txt.
++// False when there is no name or the account is gone.
++bool libretro_accounts_set_running_name(EmuEnvState *emuenv, const std::string &name);
+diff --git a/vita3k/libretro/libretro_vita3k.cpp b/vita3k/libretro/libretro_vita3k.cpp
+index 4ffc480..14d926f 100644
+--- a/vita3k/libretro/libretro_vita3k.cpp
++++ b/vita3k/libretro/libretro_vita3k.cpp
+@@ -4036,6 +4036,16 @@ extern "C" RETRO_API size_t llama_vita_write(uint32_t addr, const void *in, size
+     return done;
+ }
+ 
++// llamasoft-vita: llama_vita_set_user_name renames the running game's account (saved in its user.xml and
++// account_name.txt, up to 16 characters) - the name a game gets from sceNpManagerGetNpId / the system's user name
++// from now on (TxK: its high-score name, read when the game starts). Returns 1 on success.
++// Before the game's start it is kept and given to the account the game starts with.
++extern "C" RETRO_API int llama_vita_set_user_name(const char *name) {
++    if (!name || !*name)
++        return 0;
++    return libretro_accounts_set_running_name(libretro.emuenv.get(), name) ? 1 : 0;
++}
++
+ // The next allocated guest range at or after from (page granular): its start, *len = its length; 0 = none.
+ extern "C" RETRO_API uint32_t llama_vita_next_range(uint32_t from, uint32_t *len) {
+     if (!libretro.emuenv || !len)
+diff --git a/vita3k/modules/SceNpManager/SceNpManager.cpp b/vita3k/modules/SceNpManager/SceNpManager.cpp
+index e9a884d..e863edd 100644
+--- a/vita3k/modules/SceNpManager/SceNpManager.cpp
++++ b/vita3k/modules/SceNpManager/SceNpManager.cpp
+@@ -27,6 +27,27 @@
+ #include <np/functions.h>
+ 
+ #include <util/tracy.h>
++
++#ifdef _WIN32
++#include <windows.h>
++#endif
++// llamasoft-vita: VITA3K_NP_ONLINE=1 (read from the live process environment, as VITA3K_AUTO_OK_DIALOG) - while
++// signed in, report the service state ONLINE instead of SIGNED_IN. TxK asks for the NP ID (the account name, its
++// high-score name) only when ONLINE; otherwise its tables say "last-logged".
++static SceNpServiceState np_state(const EmuEnvState &emuenv) {
++    if (!emuenv.cfg.current_config.psn_signed_in)
++        return SCE_NP_SERVICE_STATE_SIGNED_OUT;
++    static const bool online = [] {
++#ifdef _WIN32
++        char buf[8] = {};
++        return GetEnvironmentVariableA("VITA3K_NP_ONLINE", buf, sizeof(buf)) > 0 && buf[0] == '1';
++#else
++        const char *v = getenv("VITA3K_NP_ONLINE");
++        return v && v[0] == '1';
++#endif
++    }();
++    return online ? SCE_NP_SERVICE_STATE_ONLINE : SCE_NP_SERVICE_STATE_SIGNED_IN;
++}
+ TRACY_MODULE_NAME(SceNpManager);
+ 
+ enum SceNpErrorCode : uint32_t {
+@@ -70,7 +91,7 @@ EXPORT(int, sceNpCheckCallback) {
+     TRACY_FUNC(sceNpCheckCallback);
+ 
+     const ThreadStatePtr thread = emuenv.kernel.get_thread(thread_id);
+-    const SceNpServiceState state = emuenv.cfg.current_config.psn_signed_in ? SCE_NP_SERVICE_STATE_SIGNED_IN : SCE_NP_SERVICE_STATE_SIGNED_OUT;
++    const SceNpServiceState state = np_state(emuenv);
+     for (auto &[_, np_callback] : emuenv.np.cbs) {
+         thread->run_callback(np_callback.pc, { static_cast<uint32_t>(state), 0, np_callback.data });
+     }
+@@ -80,7 +101,7 @@ EXPORT(int, sceNpCheckCallback) {
+ 
+ EXPORT(int, sceNpGetServiceState, SceNpServiceState *state) {
+     TRACY_FUNC(sceNpGetServiceState, state);
+-    *state = emuenv.cfg.current_config.psn_signed_in ? SCE_NP_SERVICE_STATE_SIGNED_IN : SCE_NP_SERVICE_STATE_SIGNED_OUT;
++    *state = np_state(emuenv);
+ 
+     return STUBBED("Stub");
+ }
+@@ -125,6 +146,7 @@ EXPORT(int, sceNpManagerGetContentRatingFlag, SceInt *isRestricted, SceInt *age)
+ 
+ EXPORT(int, sceNpManagerGetNpId, np::SceNpId *id) {
+     TRACY_FUNC(sceNpManagerGetNpId, id);
++    LOG_INFO("sceNpManagerGetNpId: {}", emuenv.io.user_name);
+     if (emuenv.io.user_name.length() > SCE_NP_ONLINEID_MAX_LENGTH) {
+         LOG_ERROR("Your online ID has over 16 characters, try again with shorter name");
+         return SCE_NP_MANAGER_ERROR_ID_NOT_AVAIL;
+-- 
+2.55.0.windows.5
+
