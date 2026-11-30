@@ -68,7 +68,9 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
 ## Where we are (2026-11-29)
-- 2026-11-29: **v1.3.2 released** (latest; v1.3.1 earlier the same day): T3K Camera view "Close" (LB; NOTES.md "T3K camera
+- 2026-11-30: **v1.3.3 released** (latest): skips macOS "._" files beside the game files (a player's Deck: T2K red
+  screen; NOTES.md "macOS ._ files") + T3K mouse / trackpad with the pad; play folder refreshed. Wait for his report.
+- 2026-11-29: **v1.3.2 released** (v1.3.1 earlier the same day): T3K Camera view "Close" (LB; NOTES.md "T3K camera
   view"), owner: "love it"; play folder refreshed. Next camera step: Follow (PLAN.md "Native T3K: next").
 - 2026-11-28: **v1.3.0 released** (native T3K on main, pushed). Native T3K = Frogacuda's reconstruction (initial 2026-11-25,
   stable checkpoint 2026-11-26, final revision R3 2026-11-27; as received = local branches frog-stable / frog-r3). R3
