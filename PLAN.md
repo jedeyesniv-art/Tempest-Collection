@@ -987,6 +987,75 @@ Steps
 Fallback if the core won't build or is unstable on Windows: ship standalone Vita3K (official prebuilt) in portable
 mode with a launcher (game copied into ux0/app/PCSB00494, run by title id, fullscreen).
 
+## VLM-1 Mode plan (owner 2026-12-01: instead of Neon - "period accurate, like T3K is")
+Idea: Jeff Minter's Virtual Light Machine (VLM-1, the Jaguar CD's built-in light synth, 1994) as a live background in
+Tempest 2000, reacting to T2K's own music. Same machine, same year: every pixel genuine Jaguar. T2K never had a CD
+version, so the pairing is invented, but nothing in it is anachronistic. Replaces the Neon Mode plan below as the
+preferred route (Neon stays as a possible later alternative style).
+
+### The base: the Lightsynth Collection's vlm.exe (C:\Lightsynth, its CLAUDE.md "Virtual Light Machine (vlm.exe)")
+Already solved there (read those notes before starting; copy, keep the shared files alike):
+- No Jaguar CD BIOS needed: src/vlm_cart.cpp takes the VLM core out of mwenge's VirtualLightMachine.jag (github.com/
+  mwenge/vlm releases, built from the published VLM source; MD5 0c29604b...: cdboot1.s's copy loop, 110508 bytes) and
+  builds a cartridge in memory - header + a stub at $802000 that copies the core to $192000 and jumps to vlm.s "audio"
+  ($19203E, the audio-reactive mode).
+- Music in: core hook vjHostLineIn (jerry.c, the slave branch of JERRYI2SCallback, 44.1 kHz) - samples where the CD
+  audio arrived (I2S slave, SMODE $14); the host keeps <= 3 frames queued (~735 pairs a frame). The core's own audio
+  output is dropped.
+- DSP patch (vlm_cart.cpp): $F1BC5A "jr eq" D4A2 -> "jr always" D4A0 (else the "data track" flag, only cleared by the
+  CD subcode reader, mutes every sample: a black picture).
+- Effects (src/vlm_fx.cpp): bank / effect written as the VLM's keypad code does (imatrix $1AF068, skid $1AF05E,
+  action $1AE524 = gm $196814, only while action is 0); 90 effects named (kNames); chance picks banks 1-8 only and
+  skips the near-black ones (vlm_fx::Dark: 3-1, 6-1, 2-3, 1-9, 6-6, 7-8); bank 10 overlays the Jaguar logo.
+- Speed: 2.7 ms a frame headless (risc_idle_skip on with the gpu.c G_CTRL fix; vjHostPlainBlitFast for plain
+  phrase-aligned 16bpp blits, bit-identical on all 90 effects; VJ_PLAIN16_VERIFY=1 checks). Not measured on a Deck.
+- Silence = a black picture (the VLM draws from the music).
+
+### Architecture
+- Two Virtual Jaguar instances can't share one process (the core is global state) -> a HELPER PROCESS: vlm.exe (or a
+  trimmed copy built here) with a background mode: no window, no pads; reads music + control from shared memory,
+  writes each frame (326 x 240) to shared memory. NOT window capture (Lightsynth's Lightshow uses
+  Windows.Graphics.Capture: fails under Proton - the Deck matters). Same shape as the Neon plan's helper below.
+- t2k.exe: starts / stops the helper (with T2K; restarted if it dies; mode off = never started), feeds T2K's own mixed
+  audio (not the PC loopback: T2K's soundtrack only, no other apps) into a shared ring, reads the newest VLM frame
+  into a texture.
+- Where it shows (as the Neon plan decided for Neon): replaces the starfield in play, on the level select and through
+  the warp between levels; bonus rounds keep their own look (first version). The remaster composes with black
+  see-through already: VLM layer under the web / objects / HUD. A brightness slider (readability is part of the fun,
+  but offer it). Upscaled with the pixel look; CRT++ over everything as now.
+- Per level: an effect each level from banks 1-8 minus the dark ones (e.g. one bank per 16-level web colour group, the
+  effect stepping each level; curate later), changed at the warp. Optionally VLM's envelope triggers (Jaguar A / B /
+  C) pulsed by game events (a kill, the Superzapper, a death).
+- The VLM file: game\VirtualLightMachine.jag supplied by the player (a free download), never in git or a release, like
+  the games; missing -> the menu item explains where to get it. Licences: the helper is GPL-3 with Virtual Jaguar
+  (already true of t2k.exe).
+
+### Steps
+1. Bring-up in this repo: port vjHostLineIn (+ the plain-blit fast path, optional) into third_party/virtualjaguar
+   (both are documented in Lightsynth's third_party/virtualjaguar/LLAMASOFT-NOTES.txt); build Lightsynth's vlm
+   cartridge + fx code here as vlm_helper.exe (headless first, a .wav as music, --shot) - the picture must match
+   Lightsynth's vlm.exe for the same input.
+2. Shared-memory transport: frame ring (triple buffer, sequence numbers), audio ring, control block (effect, bank,
+   brightness, triggers, quit). Helper exits when t2k.exe goes away.
+3. T2K side: setting vlm_mode (Off default / On), the layer drawn in the remaster where the starfield would be (play,
+   level select, warp), crossfade at the effect change. Original mode (native=1) untouched.
+4. Per-level effect map + menu (VLM mode, brightness, maybe "effect per level / fixed / random").
+5. Measure: desktop and the owner's Deck (frame time of both processes; T2K's 60 lock must hold). Fallbacks if the
+   Deck is short: VLM at 30 Hz, risc_idle_skip, a lower helper priority.
+6. Smoke test + packaging (the helper exe, licences; the .jag never packaged).
+
+### Open questions
+- How it looks under the web in play: the VLM is full-screen and bright; may need dimming / a vignette (owner to judge).
+- Bank 9 is near black in Lightsynth (real VLM or emulation unknown) - excluded until known.
+- T2K's music is a tracker module played by the DSP at its own rate: resample to 44.1 kHz for the line-in (Lightsynth's
+  music::PullStereo already resamples).
+
+### Related bonus (T3K): VLM-2 backgrounds
+Lightsynth also has a NATIVE VLM-2 (the Nuon's light synth, T3K's era; src/vlm2_*, "all 152 effects native, every frame
+exact", GPU HD replay). Native code, no emulator: could run inside t3k.exe as a period-correct background option.
+Catch: VLM-2 comes from the Samsung N501 firmware; its rule there is "never in git or a release: the firmware, anything
+made from it" - it would load from the player's own firmware file, as Lightsynth does. Separate decision, after VLM-1.
+
 ## Neon Mode plan (2026-11-13; after TxK: owner wants TxK set up and a working combined build first)
 Owner's idea: Neon, Minter's Xbox 360 Blades light synth (our port: C:\Completed Projects\Xblades, CLAUDE.md there
 has the API and the pad map), as a live background in Tempest 2000. Neon descends from the VLM in the Jaguar CD.
@@ -1377,7 +1446,8 @@ features unless they are rebuilt.
 6. T3K CHEATS (maybe): infinite lives DONE 2026-11-17 (menu CHEATS, setting cheat_inf_lives; $800BAC7C 1 / 2 -> 3, only
    while the web is on screen; idle-claw test: game over by field 5400 without, still playing at 11700 with); god mode not found yet; max level candidates
    untested. See CLAUDE.md "T3K menu cleanup, save states".
-7. NEON MODE (big maybe, much later): plan below ("Neon Mode plan").
+7. NEON MODE (big maybe, much later): plan below ("Neon Mode plan"). 2026-12-01: owner prefers VLM-1 MODE instead
+   (period accurate; "VLM-1 Mode plan" above Neon's, built on the Lightsynth Collection's vlm.exe).
 8. T3K RUN-AHEAD (owner 2026-11-18: "see if viable"; optional, off for low-powered devices). MEASURED (desktop, headless
    --gate=2 from play_f2900, test switch T3K_RA_SIM=N[:F0] in t3k_main.cpp; N = -1 real fields only):
    - Lag to remove: d-pad press -> first changed picture 5 fields (83 ms) inside the game; the Step stick mode 7 fields
