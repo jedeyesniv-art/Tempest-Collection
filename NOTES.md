@@ -808,6 +808,23 @@ classifier (downloaded code) - ask the owner before trying again.
   compare with --set=crt=0 (CRT++, the T2K default, adds a blue glow / bleed that looked like a difference).
   The gate-pass bonus words in the round (xbon -> draw_mpixex, already ours) were checked too: present
   (logs/vic/round125.state, +8..+32).
+- AUDIT 2026-12-01 (before a release; owner: "we've picked up a few by luck"). Tool: RM_AUDIT=<file> (remaster.cpp)
+  logs every distinct gpurun (caller, module, mode, target buffer, OURS / GPU, HIDDEN = a play buffer the window
+  doesn't show because our feedback replaced it - FeedbackLately) and every 68K blit into a play buffer (caller = the
+  return address: the PC is in WaitBlit). Runs: tools/t2k_audit_states.ps1 (every T2K state 3000 frames, boot attract
+  40000, both m7 wins via the run_gate pokes), tools/t2k_audit_routes.ps1 (from logs/modesel.state: Traditional, Plus +
+  AI droid, Duel, all firing; play.state + pause), then tools/t2k_audit_report.py and t2k_audit_sites.py (every
+  `jsr gpurun` in the source: reached or NEVER). Routes: menus ignore input until ~frame 200; confirm = b.
+  RESULT - nothing else invisible: HIDDEN + GPU is only the psycho bonus sphere (wwear $806276, deliberate, see above),
+  llama mode 0 clears and the 68K's clrscreen blits (nrstlvl, h2hover). Left to the GPU but visible (original
+  resolution, in the emulated picture), all Duel: the shots (draw_h2hshot -> cringbull / gringbull, camel mode 3
+  crex $807994, ~7000 calls in 8000 frames), the claws' rez-in rings (draw_h2hclaw rezza, horse mode 1 pring2 $80FB10)
+  and death sphere (horse mode 2 psphere $80FABC), the H2H power-up explosion (pprexloop, horse mode 1 $8077E4); plus
+  text into screen3 (the overlay, by design). Live but never reached: glocube (Beastly congratulations: antelope scar,
+  generic takeover), draw_adroid / nohorra (ox fline, generic), nomo (ox starseg, generic), clearfeed (scar), ringbull
+  (an enemy-bullet variant: camel mode 4 rex NOT in RexCaller -> GPU), paustuff (stoat, generic text). The rest of the
+  NEVER sites are marked unused in the source (polydemo*, rxdemo, sthiing, stunl, text_o_draw / todr1, pyrfb, feedback,
+  sner, scapa).
 - Owner's test states: logs/owner_star.state (warp starfield between levels), logs/play.state (in play, level 1),
   logs/demo6400.state (attract demo, pixel explosion at +104..+170).
 

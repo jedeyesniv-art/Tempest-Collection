@@ -548,7 +548,72 @@ void ClearDraws(uint32_t scr) {
   g_m7s[scr].clear(); g_voos[scr].clear(); g_segs[scr].clear(); g_spheres[scr].clear();
 }
 
-bool OnGpurun() {
+// Audit (RM_AUDIT=<file>, 2026-12-01): every distinct GPU call (caller, module, mode, target, taken over or left to
+// the GPU, and whether that play buffer was hidden from the window by our feedback at the time), and every 68K blit
+// into a play buffer. A GPU draw / 68K blit left in a hidden buffer is never seen in the window (the bonus round's
+// "Excellent" was one). Written at exit: one line per key, with its first frame and count.
+extern "C" {
+extern void (*vjHostBlit)(uint32_t cmd, uint32_t who);
+const uint8_t* vjBlitterRam(void);
+unsigned int M68KHostGetPC(void);
+}
+struct AuditKey {
+  char kind; uint32_t caller, mod, mode, buf; bool taken, hidden;
+  bool operator<(const AuditKey& o) const {
+    return std::tie(kind, caller, mod, mode, buf, taken, hidden) < std::tie(o.kind, o.caller, o.mod, o.mode, o.buf, o.taken, o.hidden);
+  }
+};
+struct AuditSeen { uint64_t first = 0, count = 0; };
+std::map<AuditKey, AuditSeen>* g_audit = nullptr;
+const char* g_audit_path = nullptr;
+uint32_t AuditBuf(uint32_t a) {   // play buffers / screen3 by name, else the address itself
+  a &= 0xFFFFFF;
+  if (a >= 0x100000 && a < 0x134800) return 1;
+  if (a >= 0x134800 && a < 0x169000) return 2;
+  if (a >= 0x50000 && a < 0x50000 + 384 * 2 * 280) return 3;
+  return a;
+}
+void AuditNote(const AuditKey& k) {
+  auto& e = (*g_audit)[k];
+  if (!e.count) e.first = g_frames;
+  ++e.count;
+}
+void AuditWrite() {
+  if (!g_audit) return;
+  FILE* f = std::fopen(g_audit_path, "w");
+  if (!f) return;
+  const char* bufs[] = {"", "cscreenA", "cscreenB", "screen3"};
+  for (auto& [k, e] : *g_audit) {
+    char b[16];
+    if (k.buf <= 3) std::snprintf(b, sizeof b, "%s", bufs[k.buf]); else std::snprintf(b, sizeof b, "%06X", k.buf);
+    std::fprintf(f, "%c %06X mod=%06X mode=%u buf=%s %s%s first=%llu n=%llu\n", k.kind, k.caller, k.mod, k.mode, b,
+                 k.taken ? "OURS" : "GPU", k.hidden ? " HIDDEN" : "", (unsigned long long)e.first,
+                 (unsigned long long)e.count);
+  }
+  std::fclose(f);
+}
+bool AuditPlayHidden(uint32_t buf) { return (buf == 1 || buf == 2) && remaster::FeedbackLately(); }
+void AuditBlit(uint32_t, uint32_t who) {
+  if (who != 6) return;   // 68K-started blits only (the GPU's are inside a logged gpurun)
+  const uint8_t* b = vjBlitterRam();
+  uint32_t a1 = uint32_t(b[0]) << 24 | b[1] << 16 | b[2] << 8 | b[3];
+  uint32_t buf = AuditBuf(a1);
+  if (buf != 1 && buf != 2) return;
+  // caller: the return address on the stack (the PC is in WaitBlit, called right after the blit starts)
+  AuditNote({'B', traps::Read32(traps::Reg(15)) & 0xFFFFFF, 0, M68KHostGetPC() & 0xFFFFFF, buf, false, AuditPlayHidden(buf)});
+}
+void AuditInit() {
+  static bool done = false;
+  if (done) return;
+  done = true;
+  g_audit_path = std::getenv("RM_AUDIT");
+  if (!g_audit_path) return;
+  g_audit = new std::map<AuditKey, AuditSeen>();
+  std::atexit(AuditWrite);
+  if (!vjHostBlit) vjHostBlit = AuditBlit;
+}
+
+bool OnGpurunInner() {
   CheckPending();
   uint32_t mod = traps::Reg(8);
   uint32_t mode = traps::Read32(kGpuMode);
@@ -753,6 +818,17 @@ bool OnGpurun() {
   return false;
 }
 
+
+bool OnGpurun() {
+  AuditInit();
+  if (!g_audit) return OnGpurunInner();
+  uint32_t mod = traps::Reg(8), mode = traps::Read32(kGpuMode), scr = traps::Read32(kGpuScreen), caller = Caller();
+  uint32_t buf = AuditBuf(scr);
+  bool hidden = AuditPlayHidden(buf);   // (before the call: a takeover in it decides the next frames)
+  bool taken = OnGpurunInner();
+  AuditNote({'G', caller, mod, mode, buf, taken, hidden});
+  return taken;
+}
 
 // goat vect3d with the matrix unit (mmult: a row of 16-bit elements . the vector packed as 16-bit x, y, z):
 // object matrix from the angles (in_buf+40 a, +44 b, +48 c; laid out as view_otm), then R = (otm_2 . R) >> 7 by
