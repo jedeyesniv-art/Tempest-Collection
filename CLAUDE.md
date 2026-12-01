@@ -67,8 +67,12 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
 - Packaging: tools\package_collection.ps1 [-SkipBuild] -> dist\TempestCollection (the full play folder, never publish);
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
-## Where we are (2026-11-29)
-- 2026-11-30: **v1.3.3 released** (latest): skips macOS "._" files beside the game files (a player's Deck: T2K red
+## Where we are (2026-12-01)
+- 2026-12-01: **v1.4.0 released** (latest): T3K save states at 120 Hz (archive v2; NOTES.md "T3K save states at 120
+  Hz"), remembered furthest level + Start level setting, Invulnerable cheat, the bonus round ending at once fixed; T2K
+  bonus round "Excellent" shown, enemy spawn dots setting, renderer audit (NOTES.md "AUDIT 2026-12-01"); TxK button
+  prompts toggle + player name. Play folder refreshed + cleaned (no .bak left). Next big idea: VLM-1 mode (PLAN.md).
+- 2026-11-30: **v1.3.3 released**: skips macOS "._" files beside the game files (a player's Deck: T2K red
   screen; NOTES.md "macOS ._ files") + T3K mouse / trackpad with the pad; play folder refreshed. Wait for his report.
 - 2026-11-29: **v1.3.2 released** (v1.3.1 earlier the same day): T3K Camera view "Close" (LB; NOTES.md "T3K camera
   view"), owner: "love it"; play folder refreshed. Next camera step: Follow (PLAN.md "Native T3K: next").

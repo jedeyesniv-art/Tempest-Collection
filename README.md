@@ -140,7 +140,9 @@ shows the exact line to paste when it is missing.
   2.5) and sensitivity (default 0.9). Nudge assist: a tap of the stick moves exactly one lane, a hold sweeps.
   Mouse / trackball is another controller choice: left click fires, right click jumps, middle click zaps.
 - Aspect ratio: 4:3 (original), 16:9 or 21:9, with the HUD placed in the corners.
-- High scores, volume, resolution, vector style and the CRT settings. Save states are not available yet.
+- High scores, volume, resolution, vector style and the CRT settings; five save-state slots (at every framerate).
+- Remembers the furthest level you have reached between sessions; Game > Start level unlocks a level as its password
+  would. Cheats: infinite lives and Invulnerable (the game's own CHUPACABRA cheat).
 - The disc compression tool (`.nuz`: the music re-encoded as Ogg Vorbis, the rest untouched).
 
 **Space Giraffe** (Steam)
@@ -149,7 +151,9 @@ shows the exact line to paste when it is missing.
   down in the launcher) picked for you, and a stick deadzone so the menus no longer jump.
 
 **TxK**
-- Vita3K. The game's button prompts are rewritten for an Xbox pad (Cross -> A and so on; Select -> LB).
+- Vita3K. The game's button prompts are rewritten for an Xbox pad (Cross -> A and so on; Select -> LB), or kept as
+  the original PlayStation ones (Controls > Button prompts).
+- Your player name on the high-score boards (Game > Player name) instead of the game's "last-logged".
 - The touchscreen (Supertapper) is the mouse / touch screen.
 - Internal resolution option (keep 1x on the Steam Deck); sharp pixel scaling and 16x texture filtering by default.
 
