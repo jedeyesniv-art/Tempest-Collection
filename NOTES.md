@@ -281,6 +281,29 @@ Runs ~4-5x real time headless. Core says 60.054 fps, 48044 Hz; picture 326x240.
   pads on the Options screen, sysflags bit 6; p1 rotary = bit 3) and the Virtual Jaguar core emulates it
   (RETRO_DEVICE_JAG_ROTARY, mouse X); host.cpp sets plain joypad. Untried.
 
+### T3K bonus round ending at once (2026-12-01)
+- FIXED: a bonus round (warp game, TempestSessionWarpSkip.h) sometimes ended at once with 0 points.
+  The course event word 0x800B4D70 (0xFE missed gate / 0xFF finished) is written back by the bonus preparation
+  (0x201008B0) on the frames after the round's loop ends and was never cleared at the next round's start, so the
+  first sample read the stale end event. Now cleared in the round's setup. Measured with --check-warp running two
+  rounds back to back (temporary edit): after round 1 event=FE; round 2 lasted 741 pictures (fail animation only)
+  before the fix, 4,101 (played to a real miss) after.
+
+### T3K level progress + start level (2026-12-01)
+- The game saves nothing. The highest level the setup screen / level selector reach is the C-main register c[3]
+  (CollectionDriverState::c[3]; boot 14 = "level 15"). A password raises it to 16 + 2 x its index (table of 58 name
+  pointers at $801136EC: index 6 "ychen" -> 28 = level 29; index 56 -> 128 = level 129; index 57 "chupacabra" toggles
+  flag 32 in $801133A8, likely the invulnerability cheat, and unlocks nothing); the end of a game raises it to
+  (level - 1) & ~1 (80020BFC; session.context[9] = 0-based level). The setup labels (8001A5F4) print c[3] + 1 and
+  the password for it, and our port refuses c[3] > 127 - so the level-129 password probably stops the game (untested).
+- t3k_main.cpp keepProgress(): userdata\t3k_progress.txt (furthest_level=<shown>) records the highest c[3], or what
+  the game in progress will credit (so quitting mid-game keeps it); at the main menu / setup c[3] = max(c[3],
+  remembered (setting t3k_keep_progress), setting t3k_start_level - 1) = exactly what typing that password does.
+  Settings: "Remember furthest level" On/Off, "Start level (as its password)" Default / 17, 19 .. 127. A chosen start
+  level is then also remembered (as a typed password would be). Applied before the phase checkpoint (save states).
+- Scripted runs leave it alone; T3K_CHECK_PROGRESS=1 lets a --check run use it and prints "Native progress: ...".
+  Tested: file 29 -> maximum 29 at setup; --set=t3k_start_level=41 -> 41, file rewritten 41.
+
 ## Tempest 3000 - the Nuance era (HISTORY: replaced by the native T3K on 2026-11-25; kept for reference)
 
 ### Where we are (end of 2026-11-17, evening; start here next time)
@@ -773,12 +796,6 @@ classifier (downloaded code) - ask the owner before trying again.
   Forced win: --poke=10: routine $E326 = viccount $806016, demo_routine $E400 = failfade $806086, pongx $E3C8 = 150
   (logs/m7bug/win12.state). Still open: the "Excellent / 20,000 Bonus" picture (sayex) never shows in the window
   (headless original has it over the vicbon pyramid) - pre-existing.
-- FIXED 2026-12-01 (T3K): a bonus round (warp game, TempestSessionWarpSkip.h) sometimes ended at once with 0 points.
-  The course event word 0x800B4D70 (0xFE missed gate / 0xFF finished) is written back by the bonus preparation
-  (0x201008B0) on the frames after the round's loop ends and was never cleared at the next round's start, so the
-  first sample read the stale end event. Now cleared in the round's setup. Measured with --check-warp running two
-  rounds back to back (temporary edit): after round 1 event=FE; round 2 lasted 741 pictures (fail animation only)
-  before the fix, 4,101 (played to a real miss) after.
 - Owner's test states: logs/owner_star.state (warp starfield between levels), logs/play.state (in play, level 1),
   logs/demo6400.state (attract demo, pixel explosion at +104..+170).
 

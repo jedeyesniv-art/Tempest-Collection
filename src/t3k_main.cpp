@@ -158,6 +158,30 @@ int run(const char* image,const std::string& scenario){bool check=!scenario.empt
             if(!good)std::fprintf(stderr,"Tool error: %s\n",flow.failure().c_str());status=good?0:1;
         }else{
         auto state=initial_collection_driver(stack);bool ok=true,replayingPhase=false;
+        // Level progress (owner 2026-12-01). The game keeps the highest level the start-level choice / level selector
+        // may reach in the C-main register c[3] (boot 14 = "level 15"; a password raises it to 16 + 2 x its index,
+        // a finished session to the level reached) and saves nothing. Keep the furthest one in
+        // userdata\t3k_progress.txt and raise c[3] at the main menu / game setup to max(it, the "Start level" setting),
+        // exactly what entering that level's password does (the setup screen then shows its password). Never above
+        // 127: the setup labels (8001A5F4) refuse 128 (the last level password's value). Scripted runs leave it alone
+        // (T3K_CHECK_PROGRESS=1 lets a --check run use it, for testing).
+        const fs::path progressPath=collection.userdata/"t3k_progress.txt";const bool noProgress=check&&!std::getenv("T3K_CHECK_PROGRESS");
+        uint32_t furthest=14;
+        if(!noProgress){if(FILE* f=std::fopen(progressPath.string().c_str(),"r")){unsigned shown=0;if(std::fscanf(f,"furthest_level=%u",&shown)==1&&shown>=15&&shown<=128)furthest=shown-1;std::fclose(f);}}
+        auto keepProgress=[&]{
+            if(noProgress)return;
+            uint32_t have=state.c[3];
+            // In a game: what its end will credit (80020BFC: (level - 1) & ~1), so quitting mid-game keeps it too.
+            if(state.phase==CollectionPhase::sessionStep&&state.session.phase!=GameSessionPhase::finished){uint32_t reached=(state.session.context[9]-1)&~1U;if(int32_t(reached)>int32_t(have))have=reached;}
+            if(int32_t(have)>int32_t(furthest)&&have<=127){furthest=have;
+                std::error_code ec;fs::create_directories(collection.userdata,ec);
+                if(FILE* f=std::fopen(progressPath.string().c_str(),"w")){std::fprintf(f,"furthest_level=%u\n",furthest+1);std::fclose(f);}}
+            if(state.phase!=CollectionPhase::selection&&state.phase!=CollectionPhase::setup)return;
+            uint32_t want=settings::Num("t3k_keep_progress",1)!=0?furthest:14;
+            int chosen=int(settings::Num("t3k_start_level",0));if(chosen>=15&&chosen<=128)want=(std::max)(want,uint32_t(chosen-1));
+            if(int32_t(want)>int32_t(state.c[3])&&want<=127)state.c[3]=want;
+            if(check)std::printf("Native progress: phase %u, maximum level %u, furthest saved %u\n",unsigned(state.phase),state.c[3]+1,furthest+1);
+        };
         NativeContinuation phaseCheckpoint;
         std::optional<NativeContinuation> loaded;
         const uint64_t identity=state_checksum(program);
@@ -222,6 +246,7 @@ int run(const char* image,const std::string& scenario){bool check=!scenario.empt
                 }
                 if(profiling::enabled()){profiling::phase=unsigned(state.phase);profiling::session=unsigned(state.session.phase);}
                 auto simulationBefore=flow.simulation_frames();
+                if(!replayingPhase)keepProgress();
                 if(!replayingPhase){
                     profiling::Scope profile(profiling::phase_checkpoint);
                     phaseCheckpoint={};phaseCheckpoint.driver=state;phaseCheckpoint.callerLast=calls.last;phaseCheckpoint.sessions=calls.sessions;

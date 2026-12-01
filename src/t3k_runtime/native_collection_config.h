@@ -58,6 +58,8 @@ controller = auto
 t3k_stick_curve = 2.5
 t3k_input_gain = 0.9
 cheat_inf_lives = 0
+t3k_keep_progress = 1
+t3k_start_level = 0
 )");
     settings::Load((collection.userdata/"t3k_settings.txt").string());
     // Retire the old modality key once, preserving users who selected mouse.
