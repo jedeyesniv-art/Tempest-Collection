@@ -773,6 +773,12 @@ classifier (downloaded code) - ask the owner before trying again.
   Forced win: --poke=10: routine $E326 = viccount $806016, demo_routine $E400 = failfade $806086, pongx $E3C8 = 150
   (logs/m7bug/win12.state). Still open: the "Excellent / 20,000 Bonus" picture (sayex) never shows in the window
   (headless original has it over the vicbon pyramid) - pre-existing.
+- FIXED 2026-12-01 (T3K): a bonus round (warp game, TempestSessionWarpSkip.h) sometimes ended at once with 0 points.
+  The course event word 0x800B4D70 (0xFE missed gate / 0xFF finished) is written back by the bonus preparation
+  (0x201008B0) on the frames after the round's loop ends and was never cleared at the next round's start, so the
+  first sample read the stale end event. Now cleared in the round's setup. Measured with --check-warp running two
+  rounds back to back (temporary edit): after round 1 event=FE; round 2 lasted 741 pictures (fail animation only)
+  before the fix, 4,101 (played to a real miss) after.
 - Owner's test states: logs/owner_star.state (warp starfield between levels), logs/play.state (in play, level 1),
   logs/demo6400.state (attract demo, pixel explosion at +104..+170).
 

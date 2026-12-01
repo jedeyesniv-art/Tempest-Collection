@@ -17,7 +17,10 @@ inline bool run_session_warp_skip(CommandMemory& m,const OpeningAnimationInput& 
     if(!m.read32(0x800B2AEC+(c[16]&7)*16,value)||!write(0x800BA674,value)||!m.read32(0x8010F890+(index+2)*4,last)||!m.read32(0x8010F890+(index+1)*4,first))return false;
     c[0]=uint32_t(int32_t(last-first)>>2);if(int32_t(c[0])>65536)return false;
     for(c[2]=0;int32_t(c[2])<int32_t(c[0]);++c[2])if(!m.read32(first+c[2]*4,value)||!write(0x8010F570+c[2]*4,value))return false;
-    const std::array<std::array<uint32_t,2>,6> setup{{{0x800B4D60,0xFFFFFFFF},{0x800B4D74,0xFFFC0000},{0x800B4D6C,(group<<11)+0x1000},{0x800B4D68,0},{0x800B4D7C,0},{0x800B4C58,0}}};
+    // 0x800B4D70 is the course's event word (gate passed / 0xFE missed / 0xFF finished). The bonus picture keeps
+    // writing it on the frames after the loop ends, and the original never clears it, so a stale 0xFE / 0xFF ended
+    // the NEXT bonus round on its first sample with 0 points (owner report 2026-12-01). Start every round clean.
+    const std::array<std::array<uint32_t,2>,7> setup{{{0x800B4D60,0xFFFFFFFF},{0x800B4D74,0xFFFC0000},{0x800B4D6C,(group<<11)+0x1000},{0x800B4D68,0},{0x800B4D7C,0},{0x800B4C58,0},{0x800B4D70,0}}};
     for(auto pair:setup)if(!write(pair[0],pair[1]))return false;for(unsigned i=8;i<16;++i)if(!write(0x800B4D60+i*4,0))return false;
     if(!m.read32(0x800DC240,c[15])||!write(0x800DC240,0))return false;c[0]=c[2]=c[1]=c[9]=c[4]=c[3]=0;c[5]=group<<6;c[16]=16;c[17]=0x800B4D60;
     if(!services.transition({0x3C00,0x10808000,0x11600,0,10},c))return false;c[17]=0x80017014;
