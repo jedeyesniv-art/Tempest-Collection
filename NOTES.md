@@ -798,8 +798,16 @@ classifier (downloaded code) - ask the owner before trying again.
   `bpl mist` (--poke=1:805BCA:4E71 805BCC 805BE4 805BE6: every gate counts) -> the end at ~8750; logs/m7bug/
   pre_end.state (frame 8400; the ROM poke isn't in the state, so in the window it fails - same melt).
   Forced win: --poke=10: routine $E326 = viccount $806016, demo_routine $E400 = failfade $806086, pongx $E3C8 = 150
-  (logs/m7bug/win12.state). Still open: the "Excellent / 20,000 Bonus" picture (sayex) never shows in the window
-  (headless original has it over the vicbon pyramid) - pre-existing.
+  (logs/m7bug/win12.state).
+- FIXED 2026-12-01: the bonus round's end "Excellent / 20,000 Bonus" (vicbon -> bobo -> yh, camel rex, caller $807152,
+  yh's only caller) was left to the GPU, drawing into a buffer whose background is our scar feedback (versiondraw), so
+  the window never showed it. Now a captured rex (RexCaller) while remaster_feedback is on (off: the GPU's, as before),
+  its dots NOT grown by remaster_particle_size: the spread dot matrix through the feedback IS the "particle words"
+  look (grown dots made solid letters). Repro: headless from logs/m7bug/pre_end.state with the 4 run_gate pokes,
+  --savestate=500 -> logs/vic/vic500.state (in vicbon), then window --winshot 30 / 150 / 250 vs --set=native=1;
+  compare with --set=crt=0 (CRT++, the T2K default, adds a blue glow / bleed that looked like a difference).
+  The gate-pass bonus words in the round (xbon -> draw_mpixex, already ours) were checked too: present
+  (logs/vic/round125.state, +8..+32).
 - Owner's test states: logs/owner_star.state (warp starfield between levels), logs/play.state (in play, level 1),
   logs/demo6400.state (attract demo, pixel explosion at +104..+170).
 

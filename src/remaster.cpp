@@ -419,8 +419,11 @@ int32_t SDiv(int32_t n, uint32_t d) {
 
 // The draw_vex object routines that use rex (shots, pixel explosions, Excellent, one-up). Others (the title's
 // rexfb, the level-select text) draw over backgrounds we don't capture and stay with the GPU.
+bool settings_feedback();
 bool RexCaller(uint32_t c) {
-  if (c == 0x807294 || c == 0x803CAA || c == 0x807104) return true;   // title rexfb, Game Over, credits yak
+  // title rexfb, Game Over, credits yak; yh $807152 (only vicbon's: the bonus round's "Excellent / 20,000 Bonus" over
+  // the pyramid, drawn into a buffer whose background is our scar feedback - left to the GPU it was never seen)
+  if (c == 0x807294 || c == 0x803CAA || c == 0x807104 || c == 0x807152) return true;
   return (c >= 0x8072CA && c < 0x8073DA) || (c >= 0x8074D4 && c < 0x807544) || (c >= 0x807806 && c < 0x80791C);
 }
 
@@ -428,6 +431,7 @@ bool CaptureRex() {
   RexCall r;
   r.caller = Caller();
   if (!RexCaller(r.caller)) return false;
+  if (r.caller == 0x807152 && !settings_feedback()) return false;   // GPU feedback (effects off): the GPU's own, as before
   r.obj = traps::Reg(14);
   for (int i = 0; i < 11; ++i) r.in[i] = In(i);
   r.cy = (S32(0xF03FD0) >> 5) & 1 ? 0x8C0000 : 0x780000;
@@ -957,13 +961,16 @@ void BuildRex(const RexCall& r, std::vector<Rect>& out) {
   double x0 = (dstx - ((wsx + axs) >> 1)) / 65536.0, y0 = (dsty - ((hsy + ays) >> 1)) / 65536.0;
   double ix = scalex / 65536.0, iy = sheary / 65536.0, jx = shearx / 65536.0, jy = scaley / 65536.0;
   float w = float(std::min(std::fabs(ix), 1.0)), h = float(std::min(std::fabs(jy), 1.0));
+  // vicbon's "Excellent" (yh): its spread dot matrix IS the look (the particle words through the feedback); grown dots
+  // made it solid letters.
+  const bool grow = r.caller != 0x807152;
   for (int j = 0; j < r.h; ++j)
     for (int i = 0; i < r.w; ++i) {
       uint16_t p = r.px[size_t(j) * r.w + i];
       if (!p) continue;
       double x = x0 + i * ix + j * jx, y = y0 + i * iy + j * jy;
       if (!InView(x, y, 384, 280)) continue;   // the GPU's a1 clip
-      out.push_back({float(x), float(y), w, h, CRY16ToRGB32[p] & 0xFFFFFF});
+      out.push_back({float(x), float(y), w, h, CRY16ToRGB32[p] & 0xFFFFFF, grow});
     }
 }
 
