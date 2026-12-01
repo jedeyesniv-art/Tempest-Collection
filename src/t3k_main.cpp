@@ -183,24 +183,24 @@ int run(const char* image,const std::string& scenario){bool check=!scenario.empt
             if(check)std::printf("Native progress: phase %u, maximum level %u, furthest saved %u\n",unsigned(state.phase),state.c[3]+1,furthest+1);
         };
         NativeContinuation phaseCheckpoint;
-        std::optional<NativeContinuation> loaded;
+        std::optional<NativeContinuation> loaded;uint64_t loadStarted=0;
         const uint64_t identity=state_checksum(program);
         auto statePath=[&]{int slot=(std::clamp)(int(settings::Num("state_slot",1)),1,5);return collection.userdata/"states"/("t3k_slot"+std::to_string(slot)+".native-state");};
         menu::SetSlotInfo([&]{std::error_code ec;return fs::exists(statePath(),ec)?"Native state":"Empty native slot";});
         host.stateAction=[&](int action){
-            if(collection.logicHz!=24){menu::Toast("Save/load is unavailable with scene timing enabled",SDL_GetTicksNS());return;}
             std::string why;
             if(action==menu::kSaveState){
                 auto saved=phaseCheckpoint;
+                if(saved.flow.scenesOpen){menu::Toast("Cannot save here - try again in a moment",SDL_GetTicksNS());return;}
                 if(!memory.checkpoint(saved.memory)||!host.checkpoint(saved.currentHost)||!pipeline.capture_presentation(renderer,saved.presentation,why)){menu::Toast(why.empty()?"Cannot checkpoint this native boundary":why,SDL_GetTicksNS());return;}
                 saved.events=host.journal.events;saved.expectedMemory=native_memory_checksum(memory);saved.expectedServices=native_services_checksum(audio,compute,media,stream,flow);
                 StateWriter writer;StateEncode encode{writer};encode(saved);
                 if(!write_native_state(statePath(),writer.bytes,identity,why)){menu::Toast(why,SDL_GetTicksNS());return;}
-                std::fprintf(stderr,"Native state saved at frame %llu phase %u session %u\n",host.frames(),unsigned(state.phase),unsigned(state.session.phase));
+                std::fprintf(stderr,"Native state saved at frame %llu phase %u session %u (phase began at frame %llu: %zu journal events)\n",host.frames(),unsigned(state.phase),unsigned(state.session.phase),(unsigned long long)saved.host.frames,saved.events.size());
                 menu::Toast("Native state saved",SDL_GetTicksNS());
             }else{
-                std::vector<uint8_t> payload;if(!read_native_state(statePath(),payload,identity,why)){menu::Toast(why,SDL_GetTicksNS());return;}
-                NativeContinuation saved;StateReader reader{payload};StateDecode decode{reader};decode(saved);
+                std::vector<uint8_t> payload;uint32_t version=0;if(!read_native_state(statePath(),payload,identity,why,&version)){menu::Toast(why,SDL_GetTicksNS());return;}
+                NativeContinuation saved;StateReader reader{payload};reader.version=version;StateDecode decode{reader};decode(saved);saved.version=version;
                 bool valid=reader.finished()&&uint32_t(saved.driver.phase)<=uint32_t(CollectionPhase::finished)&&uint32_t(saved.driver.session.phase)<=uint32_t(GameSessionPhase::finished);
                 for(const auto& bank:saved.memory)valid&=bank.size()==0x800000;
                 for(const auto& event:saved.events)valid&=uint32_t(event.kind)<=uint32_t(NativeServiceKind::scores);
@@ -213,12 +213,12 @@ int run(const char* image,const std::string& scenario){bool check=!scenario.empt
             if(!loaded)throw std::runtime_error("Missing native continuation");
             std::string why;
             if(native_memory_checksum(memory)!=loaded->expectedMemory)throw std::runtime_error("Native continuation RAM did not reproduce exactly");
-            if(native_services_checksum(audio,compute,media,stream,flow)!=loaded->expectedServices)throw std::runtime_error("Native continuation services did not reproduce exactly");
+            if(native_services_checksum(audio,compute,media,stream,flow,loaded->version)!=loaded->expectedServices)throw std::runtime_error("Native continuation services did not reproduce exactly");
             if(!pipeline.restore_presentation(renderer,loaded->presentation,why)||!host.restore(loaded->currentHost))throw std::runtime_error(why.empty()?"Cannot restore native host":why);
             t3knative::FeedbackState verify;
             if(!pipeline.capture_feedback(renderer,verify,why)||verify.width!=loaded->presentation.feedback.width||verify.height!=loaded->presentation.feedback.height||verify.format!=loaded->presentation.feedback.format||verify.pixels!=loaded->presentation.feedback.pixels)throw std::runtime_error("Native feedback image did not restore exactly");
             host.resume_live();menu::Close();t3kscores::Restart();loaded.reset();
-            std::fprintf(stderr,"Native continuation resumed exactly at frame %llu\n",host.frames());
+            std::fprintf(stderr,"Native continuation resumed exactly at frame %llu (load %.0f ms)\n",host.frames(),(SDL_GetTicksNS()-loadStarted)/1e6);
         };
         NativeSimulationTiming simulationTiming(memory);bool fineTiming=false;
         while(ok&&!host.quit()&&state.phase!=CollectionPhase::finished){
@@ -252,6 +252,7 @@ int run(const char* image,const std::string& scenario){bool check=!scenario.empt
                     phaseCheckpoint={};phaseCheckpoint.driver=state;phaseCheckpoint.callerLast=calls.last;phaseCheckpoint.sessions=calls.sessions;
                     auto local=compute.local_data();std::copy(local.begin(),local.end(),phaseCheckpoint.preparation.begin());
                     if(!audio.checkpoint(phaseCheckpoint.audio)||!media.checkpoint(phaseCheckpoint.media)||!stream.checkpoint(phaseCheckpoint.stream)||!flow.checkpoint(phaseCheckpoint.flow)||!host.checkpoint(phaseCheckpoint.host)||!memory.begin_checkpoint())throw std::runtime_error("Native phase cannot checkpoint its services");
+                    phaseCheckpoint.fineTiming=fineTiming;if(!simulationTiming.save(phaseCheckpoint.simulation))throw std::runtime_error("Native phase cannot checkpoint its simulation timing");
                     host.journal.begin_phase();
                 }
                 replayingPhase=false;auto phase=state.phase;
@@ -259,14 +260,20 @@ int run(const char* image,const std::string& scenario){bool check=!scenario.empt
                 if(fineTiming&&flow.simulation_frames()!=simulationBefore&&!simulationTiming.advance())throw std::runtime_error("Cannot advance native simulation phase");
                 if(check&&ok&&phase==CollectionPhase::continuation){status=0;break;}
             }catch(NativeLoad& load){
-                loaded=std::move(load.saved);auto& saved=*loaded;
-                if(!memory.restore(saved.memory)||!compute.restore_worker_data(saved.preparation)||!audio.restore(saved.audio)||!media.restore(saved.media)||!stream.restore(saved.stream)||!flow.restore(saved.flow)||!host.restore(saved.host)||!memory.begin_checkpoint())throw std::runtime_error("Native continuation service restore failed");
+                loadStarted=SDL_GetTicksNS();loaded=std::move(load.saved);auto& saved=*loaded;
+                {const char* failed=!memory.restore(saved.memory)?"memory":!compute.restore_worker_data(saved.preparation)?"preparation":!audio.restore(saved.audio)?"audio":!media.restore(saved.media)?"media":
+                    !stream.restore(saved.stream)?"stream":!flow.restore(saved.flow)?"flow":!host.restore(saved.host)?"host":!memory.begin_checkpoint()?"memory checkpoint":nullptr;
+                 if(failed)throw std::runtime_error(std::string("Native continuation service restore failed (")+failed+")");}
+                // 120 Hz: the session's simulation timing as it was at the phase checkpoint, attached to the flow if on.
+                if(!simulationTiming.load(saved.simulation))throw std::runtime_error("Native continuation simulation timing restore failed");
+                fineTiming=saved.fineTiming;flow.attach_timing(fineTiming?&simulationTiming:nullptr);
                 state=saved.driver;calls.last=saved.callerLast;calls.sessions=saved.sessions;
                 phaseCheckpoint=saved;phaseCheckpoint.memory={};phaseCheckpoint.events.clear();phaseCheckpoint.presentation={};
                 pipeline.restore_sequence(saved.flow.serial);host.journal.replay(saved.events);replayingPhase=true;
             }
         }
         menu::SetSlotInfo({});
+        if(check)std::printf("Native final memory %016llX at %llu pictures\n",(unsigned long long)native_memory_checksum(memory),(unsigned long long)host.frames());
         if(ok&&state.phase==CollectionPhase::finished)status=0;
         if(host.quit())status=host.failed()?1:0;if(host.failed())std::fprintf(stderr,"Live device error: %s\n",SDL_GetError());if(!ok&&!host.quit())std::fprintf(stderr,"Native flow stopped at frame %llu: %s / %s\n",host.frames(),flow.failure().c_str(),audio.failure().c_str());
         }

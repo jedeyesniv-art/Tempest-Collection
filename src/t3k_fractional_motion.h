@@ -21,6 +21,7 @@ class FractionalMovement {
     uint32_t contact_=0;
     static uint32_t magnitude(uint32_t value){return int32_t(value)<0?0U-value:value;}
 public:
+    template<class A> friend void state_fields(A& a,FractionalMovement& v){a(v.origin_,v.previous_,v.phase_,v.divisions_,v.cutoffPhase_,v.progress_,v.finalVelocity_,v.logarithm_,v.valid_,v.contact_);}
     void reset(){valid_=false;cutoffPhase_=0;contact_=0;}
     bool advance(const MovementInput& input,unsigned divisions,MovementOutput& out){
         if(!divisions||divisions>65536||((input.flags>>8)&15)>5)return false;
@@ -92,6 +93,7 @@ class FractionalApproach {
     int direction_=0;
     unsigned divisions_=0;
 public:
+    template<class A> friend void state_fields(A& a,FractionalApproach& v){a(v.remainder_,v.direction_,v.divisions_);}
     bool advance(ObjectValue& value,uint32_t target,bool paused,unsigned divisions) {
         if(!divisions || divisions>65536)return false;
         if(divisions==1){value=approach_parameter(value,target,paused);remainder_=0;direction_=0;return true;}
@@ -172,6 +174,11 @@ class FractionalObjectValues {
     struct State{FractionalMovement movement;FractionalApproach approach;ObjectValue last{};bool seen=false;};
     std::vector<State> states_;
 public:
+    template<class A> friend void state_fields(A& a,FractionalObjectValues& v){
+        uint32_t count=uint32_t(v.states_.size());a(count);
+        if constexpr(A::reading){if(!a.stream.valid||count>65536){a.stream.valid=false;return;}v.states_.resize(count);}
+        for(auto& s:v.states_)a(s.movement,s.approach,s.last,s.seen);
+    }
     void reset(){states_.clear();}
     bool update(const ObjectUpdateInput& input,unsigned divisions,ObjectUpdateOutput& output){
         if(!divisions||divisions>65536)return false;

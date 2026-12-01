@@ -281,6 +281,28 @@ Runs ~4-5x real time headless. Core says 60.054 fps, 48044 Hz; picture 326x240.
   pads on the Options screen, sysflags bit 6; p1 rotary = bit 3) and the Virtual Jaguar core emulates it
   (RETRO_DEVICE_JAG_ROTARY, mouse X); host.cpp sets plain joypad. Untried.
 
+### T3K save states at 120 Hz (2026-12-01; owner asked 2026-11-27 "can we add them back?")
+- Frogacuda's native states (phase checkpoint + the phase's input / clock journal, replayed muted and verified) only
+  worked in the 24 Hz mode. Archive version 2 (native_state_archive.h kNativeStateVersion; v1 still read) adds what
+  the 120 Hz mode keeps outside RAM: NativeLiveHost::Checkpoint gets the virtual clock, authored / scene-fine / fine /
+  gameplay counters, step, step and pending scene (its rate check was 15-60: 120 refused - "restore failed (host)");
+  NativeMenuFlow::Checkpoint gets the jump remainders, the background scene timing, simulationFrames (and a
+  not-archived scenesOpen: a save is refused if a scene timing was open at the phase checkpoint); NativeContinuation
+  gets fineTiming + t3k_main's simulationTiming (NativeSimulationTiming::Saved: step, NativeFractionalValues incl. each
+  object's FractionalMovement / Approach, contacts, fire edge). Load: restore it, flow.attach_timing (not
+  configure_timing: that resets the jump). The services checksum of a v1 state is computed in the v1 layout
+  (StateWriter::version) - else "services did not reproduce exactly".
+- Test: tools/t3k_state_pair.ps1 (plain vs save + later load, end RAM must MATCH). 120 Hz: menus (3000), play (4500,
+  5000, 5500, 6000), after a death (7000), level start (8200) all MATCH; a fresh process loads; a live window run
+  (real clocks) loads; 24 Hz v2 MATCH, a v1 state from the old build loads. Test hooks (check runs): T3K_HASH_EVERY=N
+  (RAM checksum every N pictures), T3K_DUMP_AT=N:prefix (the four banks), "Native final memory" at the end.
+  Two harness artifacts found on the way, both intended behaviour in real play: input is suppressed after a load until
+  every button is up (now skipped in check runs: scripted fire is always held), and the high-score keeper writes the
+  saved table back after a load (--set=keep_high_scores=0 for comparisons).
+- Load time = the phase's replay: in play a phase is one picture (40 ms a load); menus / attract / the level clear
+  (which holds the whole bonus round) replay from their start: 2000 pictures of attract = 0.77 s here (a late bonus
+  round save maybe ~4 s, the Deck slower). State files ~43 MB.
+
 ### T3K bonus round ending at once (2026-12-01)
 - FIXED: a bonus round (warp game, TempestSessionWarpSkip.h) sometimes ended at once with 0 points.
   The course event word 0x800B4D70 (0xFE missed gate / 0xFF finished) is written back by the bonus preparation

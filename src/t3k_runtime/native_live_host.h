@@ -41,18 +41,24 @@ public:
         int32_t mouseDelta=0;
         bool sampled=false,mouseMode=false,reseed=false,naming=false;
         double rate=24,speedFrom=24,speedTo=24;uint64_t reservedPresentationElapsed=0,reservedPresentationDuration=0; // legacy archive slots
+        // version 2: the 120 Hz host continuation (virtual clock, step / scene, update counters)
+        NativeSceneClock clock;uint64_t authoredFrames=0,sceneFineFrames=0,fineFrames=0,gameplayUpdates=0;
+        SimulationStep step{};SceneCadence stepScene{},pendingScene{};
     };
     NativeServiceJournal journal;
     std::function<void()> resumeContinuation;
     std::function<void(int)> stateAction;
     bool checkpoint(Checkpoint& out)const{
         if(active_)return false;
-        out={frames_,(pauseStart_?pauseStart_:SDL_GetTicksNS())-epoch_,record_,mouse_.checkpoint(),pending_,mouseDelta_,sampled_,mouseMode_,reseed_,naming_,rate_,speedFrom_,speedTo_,0,0};return true;
+        out={frames_,(pauseStart_?pauseStart_:SDL_GetTicksNS())-epoch_,record_,mouse_.checkpoint(),pending_,mouseDelta_,sampled_,mouseMode_,reseed_,naming_,rate_,speedFrom_,speedTo_,0,0,
+             virtualClock_,authoredFrames_,sceneFineFrames_,fineFrames_,gameplayUpdates_,step_,stepScene_,pendingScene_};return true;
     }
     bool restore(const Checkpoint& in){
-        if(active_||in.rate<15||in.rate>60||!std::isfinite(in.speedFrom)||!std::isfinite(in.speedTo)||!mouse_.restore(in.mouse))return false;
+        if(active_||!(in.rate>0)||in.rate>1000||!std::isfinite(in.speedFrom)||!std::isfinite(in.speedTo)||!mouse_.restore(in.mouse))return false;
         nudge_=Nudge{};frames_=in.frames;record_=in.record;pending_=in.pending;mouseDelta_=in.mouseDelta;sampled_=in.sampled;mouseMode_=in.mouseMode;reseed_=in.reseed;naming_=in.naming;
-        rateFrom_=rateFrames_=displayFrames_=0;pauseStart_=0;rate_=in.rate;speedFrom_=in.speedFrom;speedTo_=in.speedTo;epoch_=SDL_GetTicksNS()-in.elapsed;due_=speedTime_=SDL_GetTicksNS();failed_=quit_=false;
+        rateFrom_=rateFrames_=displayFrames_=0;pauseStart_=0;rate_=in.rate;speedFrom_=in.speedFrom;speedTo_=in.speedTo;epoch_=SDL_GetTicksNS()-in.elapsed;
+        virtualClock_=in.clock;authoredFrames_=in.authoredFrames;sceneFineFrames_=in.sceneFineFrames;fineFrames_=in.fineFrames;gameplayUpdates_=in.gameplayUpdates;
+        step_=in.step;stepScene_=in.stepScene;pendingScene_=in.pendingScene;due_=speedTime_=SDL_GetTicksNS();failed_=quit_=false;
         return true;
     }
     void resume_live(){SDL_ResumeAudioStreamDevice(device_);sampled_=false;suppress_=true;mouse_.clear_motion();SDL_ClearAudioStream(device_);}
@@ -204,6 +210,14 @@ public:
         crt::DrawPicture(renderer,scene_,output,360,240);return true;
     }
     void published_picture(const t3knative::Picture& picture,NativeFrameMemory& memory,bool gameplay)override{
+        // Test: T3K_HASH_EVERY=N prints a RAM checksum every N pictures (check runs; save-state continuity).
+        if(check_&&!journal.replaying()){static const unsigned every=[]{auto* v=std::getenv("T3K_HASH_EVERY");return v?unsigned(std::strtoul(v,nullptr,10)):0u;}();
+            if(every&&frames_%every==0){uint64_t h=14695981039346656037ULL;for(unsigned i=0;i<4;++i)for(auto b:memory.bank(NativeFrameMemory::Bank(i))){h^=b;h*=1099511628211ULL;}
+                std::printf("HASH %llu %016llX step %u/%u fine %llu\n",(unsigned long long)frames_,(unsigned long long)h,step_.index,step_.divisions,(unsigned long long)fineFrames_);}
+            // T3K_DUMP_AT=N:prefix writes the four RAM banks at picture N (the last time it is published wins)
+            static const auto dumpAt=[]{auto* v=std::getenv("T3K_DUMP_AT");return v?std::string(v):std::string();}();
+            if(!dumpAt.empty()&&frames_==std::strtoull(dumpAt.c_str(),nullptr,10)){auto prefix=dumpAt.substr(dumpAt.find(':')+1);
+                for(unsigned i=0;i<4;++i){auto bank=memory.bank(NativeFrameMemory::Bank(i));if(FILE* f=std::fopen((prefix+std::to_string(i)+".bin").c_str(),"wb")){std::fwrite(bank.data(),1,bank.size(),f);std::fclose(f);}}}}
         if(profiling::enabled()){auto& p=profiling::data;p.segments=unsigned(picture.segs.size());p.blobs=unsigned(picture.blobs.size());p.glyphs=unsigned(picture.glyphs.size());p.ops=unsigned(picture.ops.size());auto bank=memory.bank(NativeFrameMemory::system);auto* lives=bank.data()+0xBAC7C;profiling::lives=uint32_t(lives[0])<<24|uint32_t(lives[1])<<16|uint32_t(lives[2])<<8|lives[3];}
         if(!journal.replaying()){
             auto trace=stepScene_;if(timing_profile()&&!trace.referenceHz){trace=activeTiming.cadence(SceneTimingKind::none,true);}
@@ -437,6 +451,7 @@ private:
         if(auto it=scheduled_.find(script_frame());it!=scheduled_.end())record_.words[1]|=uint32_t(it->second)<<16;
         if(auto it=axes_.find(script_frame());it!=axes_.end())record_.words[1]=(record_.words[1]&~0xFF00U)|(uint32_t(uint8_t(it->second))<<8);
         if(check_&&naming_&&script_frame()%4==1)record_.words[1]|=0x40000000;
+        if(suppress_&&check_)suppress_=false;   // scripted input is not a held physical button (and save/load continuity tests need it)
         if(suppress_){bool held=(record_.words[1]>>16)!=0;record_.words[1]=0;mouseDelta_=0;suppress_=held;}
         return true;
     }

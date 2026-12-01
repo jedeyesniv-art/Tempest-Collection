@@ -57,9 +57,9 @@ void Install(bool from_launcher,bool profile_mode) {
   p.Number("Menu speed (pictures/s)", "menu_speed", 15, 60, 1, "%.0f", 30)->when=originalCadence;
   p.Choice("Warp between levels", "warp_speed", {"60", "0"}, {"60/s (original)", "Play speed"})->when=originalCadence;
   p.Number("  Speed change (s)", "warp_ramp", 0, 2, 0.1, "%.1f", 0.5)->when=originalCadence;
-  p.Choice("Save slot", "state_slot", {"1", "2", "3", "4", "5"}, {"1", "2", "3", "4", "5"})->when=originalCadence;
-  auto* save=p.Button("  Save state", menu::kSaveState);save->slot_info=true;save->when=originalCadence;
-  auto* load=p.Button("  Load state", menu::kLoadState, true);load->slot_info=true;load->when=originalCadence;
+  p.Choice("Save slot", "state_slot", {"1", "2", "3", "4", "5"}, {"1", "2", "3", "4", "5"});
+  auto* save=p.Button("  Save state", menu::kSaveState);save->slot_info=true;
+  auto* load=p.Button("  Load state", menu::kLoadState, true);load->slot_info=true;
   p.Header("CONTROLS");
   p.Choice("Controller", "controller", {"auto", "mouse"}, {"Any gamepad (last used)", "Mouse / trackball"})->refresh = FillControllerChoice;
   p.Number("Stick response curve", "t3k_stick_curve", 1, 5, 0.1, "%.1f", 2.5)->when=[] { return settings::Str("controller","auto")!="mouse"; };

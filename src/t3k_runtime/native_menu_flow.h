@@ -192,16 +192,26 @@ public:
         uint64_t serial=0,jobs=0,callbacks=0;
         std::array<uint32_t,20> incoming{},preparedContext{};
         bool prepared=false,gameplay=false;
+        // version 2: 120 Hz continuation (jump remainders, the background scene timing)
+        NativeJumpDynamics jump;bool background=false;NativeSimulationTiming::Saved backgroundState;uint64_t simulationFrames=0;
+        bool scenesOpen=false;   // (not archived) a scene timing was open: its remainders are C++ locals - no save here
     };
     bool checkpoint(Checkpoint& out)const{
         if(executor_||memory_.in_transaction())return false;
-        out={serial_,jobs_,callbacks_,incoming_,preparedContext_,prepared_,gameplay_};return true;
+        out={serial_,jobs_,callbacks_,incoming_,preparedContext_,prepared_,gameplay_,jumpDynamics_,backgroundTiming_!=nullptr,{},simulationFrames_,!scenes_.empty()};
+        return !backgroundTiming_||backgroundTiming_->save(out.backgroundState);
     }
     bool restore(const Checkpoint& in){
         if(executor_||memory_.in_transaction()||!integration_.restore_sequence(in.serial))return false;
         serial_=in.serial;jobs_=in.jobs;callbacks_=in.callbacks;incoming_=in.incoming;preparedContext_=in.preparedContext;
-        prepared_=in.prepared;gameplay_=in.gameplay;presented_=false;failure_.clear();return true;
+        prepared_=in.prepared;gameplay_=in.gameplay;presented_=false;failure_.clear();
+        jumpDynamics_=in.jump;simulationFrames_=in.simulationFrames;scenes_.clear();frameTiming_=nullptr;
+        if(!in.background)backgroundTiming_.reset();
+        else{if(!backgroundTiming_)backgroundTiming_=std::make_unique<NativeSimulationTiming>(memory_);if(!backgroundTiming_->load(in.backgroundState))return false;}
+        return true;
     }
+    // After a restore: the session's own timing (t3k_main owns it), without configure_timing's jump reset.
+    void attach_timing(NativeSimulationTiming* timing){timing_=timing;}
     uint64_t frames()const{return serial_;}
     uint64_t preparation_jobs()const{return jobs_;}
     uint64_t callbacks()const{return callbacks_;}

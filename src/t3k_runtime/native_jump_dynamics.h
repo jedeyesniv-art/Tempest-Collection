@@ -10,6 +10,7 @@ class NativeJumpDynamics {
     unsigned divisions_=0;
     static uint32_t magnitude(uint32_t v){return int32_t(v)<0?0U-v:v;}
 public:
+    template<class A> friend void state_fields(A& a,NativeJumpDynamics& v){a(v.accelerationRemainder_,v.positionRemainder_,v.fuelRemainder_,v.divisions_);}
     void reset(){accelerationRemainder_=positionRemainder_=fuelRemainder_=0;divisions_=0;}
     bool advance(NativeJumpState& state,bool held,uint32_t capacity,unsigned divisions,bool& thrust){
         if(!divisions||divisions>65536)return false;

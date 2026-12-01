@@ -14,6 +14,11 @@ class NativeSimulationTiming final:public ObjectValueServices,public CallbackTim
     mutable bool spentFire_=false;
 public:
     explicit NativeSimulationTiming(CommandMemory& memory):memory_(memory){}
+    // Save-state continuation (2026-12-01): everything but the memory binding, taken between frames.
+    struct Saved{NativeFractionalValues values;SimulationStep step{5,0};std::map<uint32_t,uint32_t> contacts;bool previousFire=false,heldFire=false,pressedFire=false,spentFire=false;};
+    bool save(Saved& out)const{if(active_)return false;out={values_,step_,contacts_,previousFire_,heldFire_,pressedFire_,spentFire_};return true;}
+    bool load(const Saved& in){if(active_||!in.step.valid())return false;values_=in.values;step_=in.step;contacts_=in.contacts;current_.clear();savedContacts_.clear();
+        previousFire_=in.previousFire;heldFire_=in.heldFire;pressedFire_=in.pressedFire;spentFire_=in.spentFire;return true;}
     bool reset(unsigned divisions=5,unsigned numerator=1){if(active_||!divisions||divisions>65536||!numerator||numerator>divisions||!values_.set_divisions(divisions,numerator))return false;step_={divisions,0,numerator};contacts_.clear();current_.clear();previousFire_=heldFire_=pressedFire_=false;return true;}
     SimulationStep simulation_step()const override{return step_;}
     bool advance(){if(active_)return false;step_.index=(step_.index+step_.numerator)%step_.divisions;return true;}

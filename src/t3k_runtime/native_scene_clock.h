@@ -14,5 +14,6 @@ public:
     uint64_t events(unsigned hz)const{return count(ticks_,hz);}
     uint64_t next_events(unsigned rate,unsigned hz)const{return !rate||rate>240?events(hz):count(next(rate),hz);}
     uint64_t ticks()const{return ticks_;}
+    template<class A> friend void state_fields(A& a,NativeSceneClock& v){a(v.ticks_,v.remainder_);}
 };
 }

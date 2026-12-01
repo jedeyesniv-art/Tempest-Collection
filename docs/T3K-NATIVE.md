@@ -123,6 +123,17 @@ Writes use a temporary file and atomic replacement. The maximum archive is
 intended for this native format version, not portable across arbitrary future
 reconstruction changes.
 
+Archive version 2 (2026-12-01, Tempest Collection) adds the 120 Hz continuation,
+so states work with scene timing too: the host's virtual clock, step / scene and
+update counters; the session's simulation timing at the phase checkpoint (step
+index, per-object fractional motion, contact memory, fire edge); the flow's jump
+remainders and background scene timing. Version 1 files still load (their
+service checksum is recomputed in the version 1 layout). A save is refused only
+if a scene timing was open at the phase checkpoint (its remainders are C++
+locals). Verified with `tools/t3k_state_pair.ps1`: a scripted run with a save and
+a later load ends with RAM identical to the same run without them (120 Hz: saves
+in menus, play, after a death and at a level start; 24 Hz too).
+
 ## Validation
 
 The integration is built against the collection's current renderer, retaining its

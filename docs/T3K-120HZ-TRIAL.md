@@ -77,9 +77,9 @@ outside this optimization work and is off in the performance tests.
   are omitted.
 - Menus, opening/death/level transitions and the complete warp minigame retain
   their existing scheduler. This first trial does not make every scene 120 Hz.
-- Save/load is unavailable in the 120 Hz trial because fractional dynamics and
-  partial feedback intervals need a versioned continuation format. Original
-  native states remain available in the 24 Hz mode and are untouched.
+- Save/load was unavailable in the 120 Hz trial because fractional dynamics and
+  partial feedback intervals needed a versioned continuation format. Done
+  2026-12-01: archive version 2 (T3K-NATIVE.md "Native states").
 - The trial deliberately separates presentation from simulation; SDL VSync is
   disabled in 120 Hz mode so a 60 Hz display cannot cap input/logic at 60 Hz.
   Intermediate drawing is omitted if the host falls behind. A CPU unable to

@@ -9,6 +9,13 @@ class NativeFractionalValues final:public ObjectValueServices {
     std::map<uint32_t,Object> objects_,before_;
     unsigned divisions_=5,numerator_=1;bool active_=false;
 public:
+    // Archive: only between frames (not active), so before_ is empty.
+    template<class A> friend void state_fields(A& a,NativeFractionalValues& v){
+        a(v.divisions_,v.numerator_);uint32_t count=uint32_t(v.objects_.size());a(count);
+        if constexpr(A::reading){if(!a.stream.valid||count>65536){a.stream.valid=false;return;}v.objects_.clear();
+            for(uint32_t i=0;i<count&&a.stream.valid;++i){uint32_t key=0;Object o;a(key,o.base,o.values);v.objects_[key]=std::move(o);}}
+        else for(auto& [key,o]:v.objects_){uint32_t k=key;a(k,o.base,o.values);}
+    }
     bool set_divisions(unsigned count,unsigned numerator=1){if(active_||!count||count>65536||!numerator||numerator>count)return false;divisions_=count;numerator_=numerator;objects_.clear();return true;}
     bool clear(){if(active_)return false;objects_.clear();return true;}
     bool begin_values()override{if(active_)return false;before_=objects_;active_=true;return true;}

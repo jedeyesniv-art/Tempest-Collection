@@ -13,10 +13,12 @@
 #include <windows.h>
 #endif
 namespace tempest_native {
+// Archive versions: 1 = original-cadence states; 2 (2026-12-01) adds the 120 Hz host / timing continuation.
+constexpr uint32_t kNativeStateVersion=2;
 // A pointer-free, little-endian archive. Reads are bounded before allocating;
 // no object representation, native pointer, or compiler padding goes on disk.
 struct StateWriter {
-    std::vector<uint8_t> bytes;
+    std::vector<uint8_t> bytes;uint32_t version=kNativeStateVersion;   // (a checksum of an older state encodes its layout)
     void u32(uint32_t v){for(unsigned i=0;i<4;++i)bytes.push_back(uint8_t(v>>(i*8)));}
     void u64(uint64_t v){u32(uint32_t(v));u32(uint32_t(v>>32));}
     void flag(bool v){u32(v?1:0);}
@@ -24,7 +26,7 @@ struct StateWriter {
     void text(const std::string& v){data({reinterpret_cast<const uint8_t*>(v.data()),v.size()});}
 };
 struct StateReader {
-    std::span<const uint8_t> bytes;size_t at=0;bool valid=true;
+    std::span<const uint8_t> bytes;size_t at=0;bool valid=true;uint32_t version=kNativeStateVersion;
     uint32_t u32(){if(!valid||at>bytes.size()||bytes.size()-at<4){valid=false;return 0;}uint32_t v=0;for(unsigned i=0;i<4;++i)v|=uint32_t(bytes[at++])<<(i*8);return v;}
     uint64_t u64(){uint64_t low=u32(),high=u32();return low|(high<<32);}
     bool flag(){auto v=u32();if(v>1)valid=false;return v==1;}
@@ -35,7 +37,7 @@ struct StateReader {
 inline uint64_t state_checksum(std::span<const uint8_t> bytes){uint64_t hash=14695981039346656037ULL;for(auto v:bytes){hash^=v;hash*=1099511628211ULL;}return hash;}
 inline bool write_native_state(const std::filesystem::path& path,std::span<const uint8_t> payload,uint64_t gameIdentity,std::string& error){
     if(payload.size()>256ULL*1024*1024){error="Native state exceeds the supported size";return false;}
-    StateWriter header;header.u64(0x3154534B33545054ULL);header.u32(1);header.u32(40);header.u64(gameIdentity);header.u64(payload.size());header.u64(state_checksum(payload));
+    StateWriter header;header.u64(0x3154534B33545054ULL);header.u32(kNativeStateVersion);header.u32(40);header.u64(gameIdentity);header.u64(payload.size());header.u64(state_checksum(payload));
     std::error_code ec;std::filesystem::create_directories(path.parent_path(),ec);if(ec){error="Cannot create native state folder";return false;}
     auto tmp=path;tmp+=L".tmp";
     {std::ofstream out(tmp,std::ios::binary|std::ios::trunc);if(!out){error="Cannot create native state";return false;}
@@ -47,15 +49,15 @@ inline bool write_native_state(const std::filesystem::path& path,std::span<const
 #endif
     error.clear();return true;
 }
-inline bool read_native_state(const std::filesystem::path& path,std::vector<uint8_t>& payload,uint64_t gameIdentity,std::string& error){
+inline bool read_native_state(const std::filesystem::path& path,std::vector<uint8_t>& payload,uint64_t gameIdentity,std::string& error,uint32_t* versionOut=nullptr){
     constexpr uint64_t maximum=256ULL*1024*1024;
     std::ifstream in(path,std::ios::binary|std::ios::ate);if(!in){error="Native slot is empty or unreadable";return false;}
     auto size=in.tellg();if(size<40||uint64_t(size)>maximum+40){error="Invalid native state size";return false;}
     in.seekg(0);std::vector<uint8_t> header(40);in.read(reinterpret_cast<char*>(header.data()),40);StateReader r{header};
     auto magic=r.u64();auto version=r.u32();auto headerBytes=r.u32();auto identity=r.u64();auto count=r.u64();auto checksum=r.u64();
-    if(!in||magic!=0x3154534B33545054ULL||version!=1||headerBytes!=40||identity!=gameIdentity||count!=uint64_t(size)-40){error="Native state is incompatible with this game or version";return false;}
+    if(!in||magic!=0x3154534B33545054ULL||(version<1||version>kNativeStateVersion)||headerBytes!=40||identity!=gameIdentity||count!=uint64_t(size)-40){error="Native state is incompatible with this game or version";return false;}
     std::vector<uint8_t> next(size_t(count),uint8_t{});in.read(reinterpret_cast<char*>(next.data()),next.size());
     if(!in||state_checksum(next)!=checksum){error="Native state is truncated or damaged";return false;}
-    payload=std::move(next);error.clear();return true;
+    payload=std::move(next);if(versionOut)*versionOut=version;error.clear();return true;
 }
 }
