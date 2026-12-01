@@ -529,6 +529,7 @@ bool settings_feedback() { return g_feedback; }
 float g_width = 1.5f;   // line width in game pixels (setting remaster_line_width)
 // Effects (SetEffects): bolt core width in game px (0 = the original thin line), glow on / off, particle size scale.
 float g_bolt_width = 2.0f, g_particle = 1.5f, g_shot_glow = 0.25f, g_shot_size = 0.5f;
+float g_spawn_size = 1.3f;   // SetSpawnSize: the spawn markers (draw_pel) only, x their 2/3-of-a-particle size
 float g_pup_floor = 0.7f, g_pup_glow = 1.0f;   // SetPowerUps: power-up ring minimum brightness (0-1), glow strength
 bool g_bolt_glow = true;
 
@@ -914,10 +915,11 @@ void BuildPix(const PixCall& c, std::vector<Dot>& out) {
     if (!InView(x, y, 382, 278)) return;
     // draw_pel: an enemy still far off (the spawn markers), one 2x2 pixel at any depth in the original. Ours grow
     // with perspective as it comes in: 200 / z (z ~ 600 when it appears, ~ 200 at the far rim where the enemy
-    // appears), up to 2/3 of a particle there (owner 2026-11-09: full size read as too big from far away).
+    // appears), up to 2/3 of a particle there (owner 2026-11-09: full size read as too big from far away), x
+    // remaster_spawn_size (owner 2026-12-01: a little too small; its own setting, so other particles keep theirs).
     float grow = float(std::clamp(200.0 / z, 0.3, 1.0));
     out.push_back({float(x + 0.5), float(y + 0.5), CRY16ToRGB32[((c.in[3] & 0xFF) << 8) | i] & 0xFFFFFF,
-                   2.f * (2.f / 3.f) * grow});
+                   2.f * (2.f / 3.f) * grow * g_spawn_size});
     return;
   }
   int count = c.in[0];
@@ -1635,6 +1637,7 @@ void SetLineWidth(float w) { g_width = w; }
 bool g_hard_pixels = false;   // SetHardPixels: particles as the original's square pixels (inside the feedback)
 void SetHardPixels(bool on) { g_hard_pixels = on; }
 
+void SetSpawnSize(float s) { g_spawn_size = std::clamp(s, 0.25f, 4.f); }
 void SetPowerUps(float floor, float glow) {
   g_pup_floor = std::clamp(floor, 0.f, 1.f);
   g_pup_glow = std::clamp(glow, 0.f, 3.f);

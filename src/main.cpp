@@ -976,6 +976,7 @@ int main(int argc, char** argv) {
                              float(settings::Num("remaster_shot_size", 0.5)));
         remaster::SetPowerUps(float(settings::Num("remaster_pup_floor", 0.7)),
                               float(settings::Num("remaster_pup_glow", 1.0)));
+        remaster::SetSpawnSize(float(settings::Num("remaster_spawn_size", 1.3)));
         // Blend between the last two frames by how far real time is into the current frame's slot (the frame
         // due at next - frame_ns was just emulated). Paused / menu: the latest frame. The time is the loop's start
         // (blend_now: just after the last present returned, on the display's refresh grid), not the clock at the
