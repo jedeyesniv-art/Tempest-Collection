@@ -303,6 +303,10 @@ Runs ~4-5x real time headless. Core says 60.054 fps, 48044 Hz; picture 326x240.
   level is then also remembered (as a typed password would be). Applied before the phase checkpoint (save states).
 - Scripted runs leave it alone; T3K_CHECK_PROGRESS=1 lets a --check run use it and prints "Native progress: ...".
   Tested: file 29 -> maximum 29 at setup; --set=t3k_start_level=41 -> 41, file rewritten 41.
+- Cheat "Invulnerable (CHUPACABRA)" (cheat_invulnerable, native_live_host.h): the password's flag 32 of $801133A8;
+  each level start sets $800BA358 = 0 with it (else 0x121), we also set that at once in play. Kept set while on,
+  cleared once when switched off (so the typed password still works with the setting off). Tested --check-combat
+  level 13, TEMPEST_CHECK_PATTERN=1 (no fire), 3000 updates: off = all 3 lives lost, on = none lost.
 
 ## Tempest 3000 - the Nuance era (HISTORY: replaced by the native T3K on 2026-11-25; kept for reference)
 

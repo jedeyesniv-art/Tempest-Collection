@@ -58,6 +58,7 @@ controller = auto
 t3k_stick_curve = 2.5
 t3k_input_gain = 0.9
 cheat_inf_lives = 0
+cheat_invulnerable = 0
 t3k_keep_progress = 1
 t3k_start_level = 0
 )");

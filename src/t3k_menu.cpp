@@ -103,6 +103,7 @@ void Install(bool from_launcher,bool profile_mode) {
   crt_menu::Add(p, 1, 0);   // T3K: CRT+ only, off by default
   p.Header("CHEATS");
   p.Choice("Infinite lives", "cheat_inf_lives", {"0", "1"}, {"Off", "On"});
+  p.Choice("Invulnerable (CHUPACABRA)", "cheat_invulnerable", {"0", "1"}, {"Off", "On"});
   p.Header("");
   p.ResetAll();
   p.Button(from_launcher ? "Return to launcher" : "Quit", menu::kQuit, true);

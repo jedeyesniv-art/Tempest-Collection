@@ -228,6 +228,14 @@ public:
         double step=timing_profile()?240:step_.divisions>1?120:seconds>0?(std::max)(std::abs(speedTo_-speedFrom_),1.0)*(now-speedTime_)*1e-9/seconds:60;
         if(rate_<speedTo_)rate_=(std::min)(speedTo_,rate_+step);else rate_=(std::max)(speedTo_,rate_-step);
         speedTime_=now;
+        // Invulnerability = the game's own CHUPACABRA password cheat: flag 32 of $801133A8, which each level start turns
+        // into $800BA358 = 0 (else 0x121; TempestSession.h). Kept set while on (a loaded state may lack it), cleared
+        // once when switched off (a typed password still works with the setting off); in play $800BA358 follows at once.
+        if(!journal.replaying()){bool want=settings::Num("cheat_invulnerable",0)!=0;
+            if(want||invulnerable_){uint32_t flags,armed;
+                if(memory.read32(0x801133A8,flags)&&bool(flags&32)!=want)memory.write32(0x801133A8,want?flags|32:flags&~32U);
+                if(web&&memory.read32(0x800BA358,armed)&&(want?armed==0x121:armed==0))memory.write32(0x800BA358,want?0:0x121);}
+            invulnerable_=want;}
         if(!journal.replaying()&&web&&settings::Num("cheat_inf_lives",0)!=0){uint32_t lives;if(memory.read32(0x800BAC7C,lives)&&(lives==1||lives==2))memory.write32(0x800BAC7C,3);}
         // Scores are the only inherited helper that writes through a RAM view.
         // Protect both writable regions with the native phase journal first.
@@ -457,6 +465,7 @@ private:
     bool presentationOutput_=false;
     SDL_Texture* scene_=nullptr;int sceneWidth_=0,sceneHeight_=0;float sceneAspect_=4.f/3;
     NativeCamera camera_;
+    bool invulnerable_=false;
     uint32_t bindHeld_=0;double rate_=24,speedFrom_=24,speedTo_=24;uint64_t speedTime_=0,pauseStart_=0;
     NativeSceneClock virtualClock_;uint64_t authoredFrames_=0,sceneFineFrames_=0;SceneCadence pendingScene_{},stepScene_{};
     NativeTimingTrace timingTrace_{collection.timingTrace};
