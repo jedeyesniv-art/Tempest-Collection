@@ -151,9 +151,10 @@ shows the exact line to paste when it is missing.
   down in the launcher) picked for you, and a stick deadzone so the menus no longer jump.
 
 **TxK**
-- Vita3K. The game's button prompts are rewritten for an Xbox pad (Cross -> A and so on; Select -> LB), or kept as
-  the original PlayStation ones (Controls > Button prompts).
-- Your player name on the high-score boards (Game > Player name) instead of the game's "last-logged".
+- Vita3K. The game's button prompts name the buttons of your pad, and follow your remapping: Xbox (Cross -> A and
+  so on; Select -> LB, L / R -> LT / RT) or PlayStation (Select -> L1, L / R -> L2 / R2; Controls > Button prompts).
+- Your player name on the high-score boards (Game > Player name) instead of the game's "last-logged"; your earlier
+  scores take a new name with you.
 - The touchscreen (Supertapper) is the mouse / touch screen.
 - Internal resolution option (keep 1x on the Steam Deck); sharp pixel scaling and 16x texture filtering by default.
 

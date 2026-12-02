@@ -68,11 +68,11 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
 ## Where we are (2026-12-02)
-- 2026-12-02: TxK fixes from a player's v1.4.0 report (NOTES.md "TxK prompts follow the bindings; junk score rows"):
-  prompts follow bindings + PlayStation names L1 / L2 / R2, core patch 0007 (no junk ranking rows), save repair +
-  rename on name change, no default name. Committed, play folder refreshed (txk.exe + vita3k_libretro.dll, .bak kept).
-  Not released yet (v1.4.1 when the owner asks).
-- 2026-12-01: **v1.4.0 released** (latest): T3K save states at 120 Hz (archive v2; NOTES.md "T3K save states at 120
+- 2026-12-02: **v1.4.1 released** (latest): TxK fixes from a player's v1.4.0 report (NOTES.md "TxK prompts follow
+  the bindings; junk score rows"): prompts follow bindings + PlayStation names L1 / L2 / R2, core patch 0007 (no junk
+  ranking rows), save repair + rename on name change, no default name. Play folder refreshed (txk.exe +
+  vita3k_libretro.dll, .bak kept). Wait for the player's report.
+- 2026-12-01: **v1.4.0 released**: T3K save states at 120 Hz (archive v2; NOTES.md "T3K save states at 120
   Hz"), remembered furthest level + Start level setting, Invulnerable cheat, the bonus round ending at once fixed; T2K
   bonus round "Excellent" shown, enemy spawn dots setting, renderer audit (NOTES.md "AUDIT 2026-12-01"); TxK button
   prompts toggle + player name. Play folder refreshed + cleaned (no .bak left). Next big idea: VLM-1 mode (PLAN.md).
