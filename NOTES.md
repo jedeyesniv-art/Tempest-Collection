@@ -576,6 +576,31 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   headless: 36 of 36 texts put back, rewritten again after switching back; a start in PlayStation mode shows
   "PRESS SELECT FOR OPTIONS". (Mind: a menu item after p.Binds() lands inside its folded "Buttons" section.)
 
+### TxK prompts follow the bindings; junk score rows; renames (2026-12-02; a player's report on v1.4.0)
+- Report (DS4, PlayStation prompts): "Options = X, options on L1, the L / R prompts unclear, L1 / R1 don't work".
+  As designed (Share = our menu, Options = Start, Select on L1, L / R on L2 / R2), but PlayStation mode showed the
+  Vita's SELECT / L / R. Now PatchPrompts names the pad button each Vita button is bound to (txk_menu::PadButtonFor):
+  Xbox A B X Y LB RB LT RT, PlayStation the face symbols + L1 / R1 / L2 / R2 (title font: '&' / words); an unbound
+  Vita button keeps its symbol. PromptKey (mode + bindings) changing puts the originals back and patches at the next
+  frame (g_patch_now). Test switch --setopt=F:bind_<button>=<fn>. Verified: Xbox 32 texts, PlayStation 8 texts
+  ("L2 button, Pure, R2 button", "PRESS L1 FOR OPTIONS"), bind_rb=r -> R1, mid-run switches put back 36 / 11.
+- Report: "a new Classic entry under my name with a ridiculously high score; my Pure score is named 'Player'".
+  1) Online, TxK calls sceNpScoreGetRankingByNpId at boot; the core's UNIMPLEMENTED stub returned 0 without writing
+  the result, and the game copied its uninitialised buffer into the boards (saved after a Game Over): measured from a
+  clean pre-1.4 save, every board got "10. <name> -16770248" (shown "has no score"); the smoke save had "1. Player
+  1006632960" on all three. Core fix (patch 0007): the score server calls (rankings, board info, game data, record)
+  return SCE_NP_COMMUNITY_SERVER_ERROR_SERVICE_UNAVAILABLE -> no rows written; local saving still works (Game Over
+  with 2200 saved as "3. Tester"). 2) The game renames only "last-logged" rows to the PSN name at boot, so v1.4.0's
+  first boot (default "Player") fixed old scores as "Player" for good.
+- Board format (gilesdata.bin, same in guest memory): "TXKDATA\0", then Classic / Pure / Survival at 8 + n * 0x134:
+  "SCOREL0\0", 20-byte PSN ID, 10 rows of 0x1c {s32 score, u32 rank, SceNpOnlineId (16 chars, NUL, 3 spare)}.
+- txk.exe SyncBoards (before the core loads and before every restart): FixBoards drops rows with no name or a score
+  < 0 or >= 100,000,000 (junk: floats / pointers), moves the rest up, renumbers; when player_name differs from
+  high_score_name (missing = "Player", v1.4.0's default) renames those rows; first change backs the save up to
+  userdata\txk_scores_backup\. Default player_name is now empty = not "online" (VITA3K_NP_ONLINE=0): boards say
+  "last-logged" as before v1.4.0; the menu shows "Not set". Verified on a copy of the play-folder save: junk rows gone,
+  Pure "1. Tester 359950 / 2. Tester 23050". Tools: scratchpad rows.py (decode boards from a save or --memdump).
+
 ### TxK player name on the high scores (2026-11-30; a player's report: the board says "last-logged")
 - "last-logged" is TxK's own placeholder (eboot data, beside the default names): the game has no name entry; its only
   name source is sceNpManagerGetNpId (the PSN ID; NID search of eboot.bin: no sceAppUtilSystemParam / IME imports).

@@ -10,7 +10,7 @@
 //   --opt=key=value                       a core option (vita3k_...) for this run
 //   --wav=<file.wav>                      dump the audio
 //   --userdata=<dir>                      save folder (default userdata next to the program)
-//   --setopt=F:key=value                  change a core option at frame F (headless; tests); also button_prompts=
+//   --setopt=F:key=value                  change a core option at frame F (headless; tests); also button_prompts= / bind_<button>=
 //                                         xbox / playstation (the menu's Button prompts, saved like the menu does)
 //   --reset=F                             restart the game at frame F (headless; tests)
 //   --from-launcher                       started by tempest.exe (the menu's last item says "Return to launcher")
@@ -25,13 +25,13 @@
 //                                         p>o reads the pointer at p, plus offset o; p>o0-o1 every word o0..o1.
 //                                         TxK claw: 810E6850>24 (position, float)
 // Settings (userdata\txk_settings.txt): fullscreen, vsync, player_name (high scores), and any vita3k_* key is handed
-// to the core as an option. Signed in to PSN and "online" by default (SetPlayerName).
+// to the core as an option. Signed in to PSN, and "online" once a player name is set (SetPlayerName, SyncBoards).
 // Firmware: vita_firmware\PSVUPDAT.PUP (system) and PSP2UPDAT.PUP (fonts) are linked into system\vita3k\ as
 // firmware.pup / font.pup, the names the core tells the parts apart by.
 // Pad (Xbox, remappable in the menu): A = Cross, B = Circle, X = Square, Y = Triangle, LB = Select, LT / RT = L / R
 // (hold the claw / jump), Start = Start; fixed: d-pad, sticks, Back = settings menu (the game pauses while it is open).
-// The game's prompts are rewritten to match (PatchPrompts): SELECT -> LB, its button symbols -> A / B / X / Y / LT / RT;
-// menu "Button prompts: PlayStation (original)" keeps the game's own.
+// The game's prompts are rewritten to name the pad buttons (PatchPrompts): SELECT -> LB, its button symbols -> A / B /
+// X / Y / LT / RT; menu "Button prompts: PlayStation" -> L1, the face symbols, L2 / R2. Both follow remapping.
 // Keys: arrows, Z = Cross, X = Circle, A = Square, S = Triangle, Q / W = L / R, Enter = Start, Tab = Select,
 // F11 fullscreen, Esc = settings menu.
 #include <SDL3/SDL.h>
@@ -73,8 +73,8 @@ vsync = 1
 # always shows "Network features are disabled" at start, and it wants a tap on the touch screen. Empty = show it.
 auto_ok_dialog = Network features are disabled
 # Your name on the high-score boards (up to 16 characters; the menu's Player name changes it). TxK takes it as the
-# PSN name when it starts.
-player_name = Player
+# PSN name when it starts. Empty = none: the boards say "last-logged".
+player_name =
 
 # --- Core options (Vita3K): any vita3k_* key here is handed to the core; missing ones use the core's defaults ---
 # Internal resolution: 1 = the Vita's 960x544, 2 = 1920x1088, 3 = 2880x1632, 4 = 3840x2176 (applies when the game
@@ -101,35 +101,59 @@ using ReadFn = size_t (*)(uint32_t, void*, size_t);
 using WriteFn = size_t (*)(uint32_t, const void*, size_t);
 using RangeFn = uint32_t (*)(uint32_t, uint32_t*);
 
-// The game's button prompts, rewritten for our pad layout (txk_menu.cpp). The texts sit in the game's data (eboot.bin,
-// loaded as is) and are overwritten in guest memory, each with a replacement no longer than it, zero-padded:
-// - SELECT -> LB in the three prompts that name it (title options, level select mode, pause quit), and level select's
-//   "& BUTTON STARTS" ('&' is the Cross symbol of the title font) -> A: exact strings, found by their bytes and
-//   terminators.
-// - The Vita button symbols of its menu font, in every text that says "button": 0x84 Cross -> A, 0x85 Circle -> B,
-//   0x82 Triangle -> Y, 0x83 Square -> X, 0x88 / 0x89 L / R -> LT / RT (the d-pad arrows 0x80 0x81 0x86 0x87 stay).
-//   Where "LT" / "RT" make a text longer, a colour code (~9xxx) is dropped from it to make room.
-// Tried every 120 frames until done (at most 30 tries); again after a restart of the game (g_restarts).
-// Menu "Button prompts" (setting button_prompts): "xbox" (default) rewrites them; "playstation" keeps the game's own
-// texts - switching to it puts back the bytes every write replaced (g_prompt_originals), so it applies at once.
+// The game's button prompts, rewritten to name the pad buttons the Vita's are on (txk_menu.cpp; remappable). The
+// texts sit in the game's data (eboot.bin, loaded as is) and are overwritten in guest memory, each with a replacement
+// no longer than it, zero-padded:
+// - SELECT in the three prompts that name it (title options, level select mode, pause quit), and level select's
+//   "& BUTTON STARTS" ('&' is the Cross symbol of the title font): exact strings, found by their bytes and terminators.
+// - The Vita button symbols of its menu font, in every text that says "button": 0x84 Cross, 0x85 Circle, 0x82
+//   Triangle, 0x83 Square, 0x88 / 0x89 L / R (the d-pad arrows 0x80 0x81 0x86 0x87 stay). Where a name makes a text
+//   longer, a colour code (~9xxx) is dropped from it to make room.
+// Menu "Button prompts" (setting button_prompts): Xbox names (A B X Y LB RB LT RT ...), or PlayStation ones: the face
+// symbols for the face buttons and L1 / R1 / L2 / R2 (the Vita's SELECT, L and R are on L1, L2 and R2 by default; a
+// DualShock / DualSense has no SELECT). A Vita button on no pad button keeps its own symbol.
+// Tried every 120 frames until done (at most 30 tries); again after a restart of the game (g_restarts). A change of
+// the mode or of the bindings (PromptKey) puts back the bytes every write replaced (g_prompt_originals) and patches
+// again from the next try.
 int g_restarts = 0;
+bool g_patch_now = false;   // PromptsChanged: try at the next frame, not the next 120th
 std::vector<std::pair<uint32_t, std::string>> g_prompt_originals;   // (guest address, the bytes before our write)
 
 bool XboxPrompts() { return settings::Str("button_prompts", "xbox") != "playstation"; }
 
-// A text with the button symbols named for the Xbox pad, fitted into `room` bytes; empty if it can't be.
-std::string XboxGlyphs(const std::string& s, size_t room) {
+// The prompt name of the pad button the Vita button fn is on (title font: no symbols but its Cross, '&'); "" if on none.
+std::string PromptName(int fn, bool title_font) {
+  static const char* xbox[controls::kButtonCount] = {"A", "B", "X", "Y", "LB", "RB", "LT", "RT", "START", "LS", "RS"};
+  static const char* ps[controls::kButtonCount] = {"\x84", "\x85", "\x83", "\x82", "L1", "R1", "L2", "R2", "START", "L3", "R3"};
+  static const char* ps_title[controls::kButtonCount] = {"&", "CIRCLE", "SQUARE", "TRIANGLE", "L1", "R1", "L2", "R2",
+                                                         "START", "L3", "R3"};
+  const int b = txk_menu::PadButtonFor(fn);
+  if (b < 0) return "";
+  return XboxPrompts() ? xbox[b] : title_font ? ps_title[b] : ps[b];
+}
+
+// What the prompts say: the mode and where each Vita button is (a change patches them again).
+std::string PromptKey() {
+  std::string k = XboxPrompts() ? "x" : "p";
+  for (int f = txk_menu::kCross; f < txk_menu::kFnCount; ++f) k += char('a' + txk_menu::PadButtonFor(f) + 1);
+  return k;
+}
+
+// A text with the menu font's button symbols named for the pad, fitted into `room` bytes; empty if it can't be.
+std::string NameGlyphs(const std::string& s, size_t room) {
   std::string out;
   for (char ch : s) {
+    int fn = txk_menu::kNone;
     switch (static_cast<uint8_t>(ch)) {
-      case 0x82: out += 'Y'; break;
-      case 0x83: out += 'X'; break;
-      case 0x84: out += 'A'; break;
-      case 0x85: out += 'B'; break;
-      case 0x88: out += "LT"; break;
-      case 0x89: out += "RT"; break;
-      default: out += ch;
+      case 0x82: fn = txk_menu::kTriangle; break;
+      case 0x83: fn = txk_menu::kSquare; break;
+      case 0x84: fn = txk_menu::kCross; break;
+      case 0x85: fn = txk_menu::kCircle; break;
+      case 0x88: fn = txk_menu::kL; break;
+      case 0x89: fn = txk_menu::kR; break;
     }
+    const std::string name = fn != txk_menu::kNone ? PromptName(fn, false) : "";
+    out += name.empty() ? std::string(1, ch) : name;
   }
   while (out.size() > room) {   // drop the last colour code
     size_t at = std::string::npos;
@@ -142,13 +166,14 @@ std::string XboxGlyphs(const std::string& s, size_t room) {
 }
 
 void PatchPrompts(int frame) {
-  struct Patch { std::string from, to; bool done = false; };
+  // An exact text: head + the Vita button's name + tail; `word` is the game's own (SELECT, or the title font's '&').
+  struct Patch { const char* head; const char* word; const char* tail; int fn; bool done = false; };
   static std::vector<Patch> patches = {
-      {"_?PRESS ~7779SELECT_? FOR OPTIONS", "_?PRESS ~7779LB_? FOR OPTIONS"},
-      {"~9999PRESS SELECT TO CHANGE MODE", "~9999PRESS LB TO CHANGE MODE"},
-      {"~9909PRESS _1START ~9909TO RESUME OR _3SELECT ~9909TO QUIT", "~9909PRESS _1START ~9909TO RESUME OR _3LB ~9909TO QUIT"},
+      {"_?PRESS ~7779", "SELECT", "_? FOR OPTIONS", txk_menu::kSelect},
+      {"~9999PRESS ", "SELECT", " TO CHANGE MODE", txk_menu::kSelect},
+      {"~9909PRESS _1START ~9909TO RESUME OR _3", "SELECT", " ~9909TO QUIT", txk_menu::kSelect},
       // Level select, in the title font: '&' is its Cross symbol (elsewhere '&' is an ampersand, so only here).
-      {"_1DIRECTIONAL BUTTONS SELECT LEVEL   ~7779&  _1BUTTON STARTS", "_1DIRECTIONAL BUTTONS SELECT LEVEL   ~7779A  _1BUTTON STARTS"},
+      {"_1DIRECTIONAL BUTTONS SELECT LEVEL   ~7779", "&", "  _1BUTTON STARTS", txk_menu::kCross},
   };
   static bool glyphs_done = false;
   static int tries = 0, epoch = 0;
@@ -159,7 +184,8 @@ void PatchPrompts(int frame) {
     for (auto& p : patches) p.done = false;
     g_prompt_originals.clear();   // (a restart reloads the game's own texts)
   }
-  if (!XboxPrompts() || tries >= 30 || frame % 120 != 119) return;
+  if (tries >= 30 || (frame % 120 != 119 && !g_patch_now)) return;
+  g_patch_now = false;
   bool all = glyphs_done;
   for (auto& p : patches) all &= p.done;
   if (all) return;
@@ -180,16 +206,21 @@ void PatchPrompts(int frame) {
     bool found_here = false;
     for (auto& p : patches) {
       if (p.done) continue;
-      const std::string want = std::string(1, '\0') + p.from + '\0';   // whole string: terminator before and after
+      const std::string from = std::string(p.head) + p.word + p.tail;
+      const std::string want = std::string(1, '\0') + from + '\0';   // whole string: terminator before and after
       auto it = std::search(buf.begin(), buf.end(), want.begin(), want.end(), eq);
       if (it == buf.end()) continue;
-      const uint32_t addr = at + uint32_t(it - buf.begin()) + 1;
-      std::string out = p.to;
-      out.resize(p.from.size(), '\0');
-      g_prompt_originals.push_back({addr, p.from});
-      p.done = wr(addr, out.data(), out.size()) == out.size();
       found_here = true;
-      std::fprintf(stderr, "prompts: %s at %08X: %.40s\n", p.done ? "rewritten" : "write failed", addr, p.to.c_str());
+      p.done = true;
+      const uint32_t addr = at + uint32_t(it - buf.begin()) + 1;
+      const std::string name = PromptName(p.fn, true);
+      std::string out = std::string(p.head) + name + p.tail;
+      if (name.empty() || name == p.word) continue;   // (says it already)
+      if (out.size() > from.size()) { std::fprintf(stderr, "prompts: no room for %s at %08X\n", name.c_str(), addr); continue; }
+      out.resize(from.size(), '\0');
+      g_prompt_originals.push_back({addr, from});
+      const bool ok = wr(addr, out.data(), out.size()) == out.size();
+      std::fprintf(stderr, "prompts: %s at %08X: %.48s\n", ok ? "rewritten" : "write failed", addr, out.c_str());
     }
     // The symbols: in the range that holds the game's texts (where the SELECT prompts are), once.
     if (glyphs_done || !found_here) continue;
@@ -208,37 +239,123 @@ void PatchPrompts(int frame) {
         if (!(u == '\n' || (u >= 0x20 && u < 0x7F) || (u >= 0x80 && u <= 0x89))) is_text = false;
       }
       if (!is_text) continue;
-      std::string out = XboxGlyphs(text, text.size());
+      std::string out = NameGlyphs(text, text.size());
       if (out.empty()) { std::fprintf(stderr, "prompts: no room in a text at %08zX\n", at + s); continue; }
+      if (out == text) continue;
       out.resize(text.size(), '\0');
       g_prompt_originals.push_back({at + uint32_t(s), text});
       if (wr(at + uint32_t(s), out.data(), out.size()) == out.size()) ++glyph_texts;
     }
-    std::fprintf(stderr, "prompts: button symbols named in %d texts\n", glyph_texts);
+    std::fprintf(stderr, "prompts: button symbols named in %d texts (%s)\n", glyph_texts,
+                 XboxPrompts() ? "Xbox" : "PlayStation");
   }
 }
 
-// The menu's "Button prompts" changed: back to the game's own texts, or (Xbox) rewritten again from the next try.
+// The menu's "Button prompts" or a binding changed: the game's own texts back, rewritten again from the next try.
 void PromptsChanged() {
-  if (XboxPrompts()) { ++g_restarts; return; }   // (only resets PatchPrompts' state; the game's texts are as loaded)
   auto wr = reinterpret_cast<WriteFn>(lr::CoreProc("llama_vita_write"));
   int n = 0;
   for (auto& [addr, bytes] : g_prompt_originals)
     if (wr && wr(addr, bytes.data(), bytes.size()) == bytes.size()) ++n;
-  std::fprintf(stderr, "prompts: %d of %zu texts put back (PlayStation prompts)\n", n, g_prompt_originals.size());
+  std::fprintf(stderr, "prompts: %d of %zu texts put back (%s prompts next)\n", n, g_prompt_originals.size(),
+               XboxPrompts() ? "Xbox" : "PlayStation");
   g_prompt_originals.clear();
+  ++g_restarts;   // (resets PatchPrompts' state)
+  g_patch_now = true;
 }
 
 // The player's name for TxK's high scores. The game takes it from the PSN ID (sceNpManagerGetNpId) when it starts,
-// only while "online" (VITA3K_NP_ONLINE, set before the core loads) - else its tables say "last-logged". The core
-// renames its account (our branch: llama_vita_set_user_name; kept until the account starts, then saved).
+// only while "online" (VITA3K_NP_ONLINE, SyncBoards) - else its tables say "last-logged". The core renames its account
+// (our branch: llama_vita_set_user_name; kept until the account starts, then saved). No name: nothing to set.
 bool SetPlayerName() {
   using SetNameFn = int (*)(const char*);
   auto set = reinterpret_cast<SetNameFn>(lr::CoreProc("llama_vita_set_user_name"));
   const std::string name = settings::Str("player_name", txk_menu::kDefaultPlayerName);
+  if (name.empty()) { std::fprintf(stderr, "player name: none (offline: the boards say last-logged)\n"); return true; }
   const bool ok = set && set(name.c_str());
   std::fprintf(stderr, "player name: %s%s\n", name.c_str(), ok ? "" : " (the core can't set it)");
   return ok;
+}
+
+// TxK's high-score boards in its save, ux0\user\<n>\savedata\<title>\gilesdata.bin: "TXKDATA\0", then Classic, Pure,
+// Survival, each "SCOREL0\0", a 20-byte PSN ID, 10 rows of {s32 score, u32 rank, SceNpOnlineId name (16 characters, a
+// terminator, 3 spare)}; the game reads them when it starts and writes them after a Game Over.
+constexpr size_t kBoardsAt = 8, kBoardSize = 0x134, kRowsAt = 0x1c, kRowSize = 0x1c, kRows = 10;
+
+// The three boards at b (3 * kBoardSize bytes), repaired, and the rows named `from` renamed `to` (from empty: none).
+// Repaired: rows whose score can't be real are dropped - before v1.4.1 the core answered TxK's online ranking request
+// (sceNpScoreGetRankingByNpId) with a success that wrote nothing, and the game put its uninitialised result buffer into
+// the boards: rows such as "10. <name> has no score" (a negative score) or "1. <name> 1006632960". Real scores are
+// positive and far below 100 million. The rows left move up and are numbered again. Returns whether b changed.
+bool FixBoards(uint8_t* b, const std::string& from, const std::string& to) {
+  bool changed = false;
+  for (int n = 0; n < 3; ++n) {
+    uint8_t* board = b + n * kBoardSize;
+    if (std::memcmp(board, "SCOREL0", 8) != 0) continue;
+    std::vector<uint8_t> rows(kRows * kRowSize, 0);
+    size_t kept = 0;
+    for (size_t r = 0; r < kRows; ++r) {
+      uint8_t* row = board + kRowsAt + r * kRowSize;
+      int32_t score;
+      std::memcpy(&score, row, 4);
+      const std::string name(reinterpret_cast<const char*>(row + 8), strnlen(reinterpret_cast<const char*>(row + 8), 16));
+      if (name.empty() || score < 0 || score >= 100000000) continue;
+      uint8_t* out = rows.data() + kept * kRowSize;
+      std::memcpy(out, row, kRowSize);
+      const uint32_t rank = uint32_t(++kept);
+      std::memcpy(out + 4, &rank, 4);
+      if (!from.empty() && name == from) {
+        std::memset(out + 8, 0, 17);
+        std::memcpy(out + 8, to.data(), std::min<size_t>(to.size(), 16));
+      }
+    }
+    if (std::memcmp(board + kRowsAt, rows.data(), rows.size()) != 0) {
+      std::memcpy(board + kRowsAt, rows.data(), rows.size());
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+// Before the game (re)starts, the boards in the save: repaired (FixBoards), and when the name changed since they were
+// last given one (setting high_score_name; "Player", v1.4.0's default, when missing), the player's rows renamed - the
+// game itself renames only "last-logged" rows, so a score made under an earlier name kept it. A first change keeps
+// the save as it was in userdata\txk_scores_backup\. Also "online" (VITA3K_NP_ONLINE, read by the core when the game
+// asks) only with a name.
+void SyncBoards(const fs::path& udir) {
+  const std::string name = settings::Str("player_name", txk_menu::kDefaultPlayerName);
+  const std::string boards_name = settings::Str("high_score_name", "Player");
+  const bool rename = !name.empty() && name != boards_name;
+  std::error_code ec;
+  for (const auto& user : fs::directory_iterator(udir / "vita3k" / "ux0" / "user", ec)) {
+    std::error_code ec2;
+    for (const auto& title : fs::directory_iterator(user.path() / "savedata", ec2)) {
+      const fs::path save = title.path() / "gilesdata.bin";
+      std::ifstream in(save, std::ios::binary);
+      if (!in) continue;
+      std::vector<uint8_t> d((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+      in.close();
+      if (d.size() < kBoardsAt + 3 * kBoardSize || std::memcmp(d.data(), "TXKDATA", 8) != 0) continue;
+      if (!FixBoards(d.data() + kBoardsAt, rename ? boards_name : "", name)) continue;
+      const fs::path backup = udir / "txk_scores_backup" / (user.path().filename().string() + "_" +
+                                                            title.path().filename().string() + "_gilesdata.bin");
+      if (!fs::exists(backup)) {
+        fs::create_directories(backup.parent_path(), ec2);
+        fs::copy_file(save, backup, ec2);
+      }
+      const fs::path tmp = save.string() + ".new";
+      {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(d.data()), std::streamsize(d.size()));
+        if (!out) { std::fprintf(stderr, "high scores: can't write %s\n", tmp.string().c_str()); continue; }
+      }
+      fs::rename(tmp, save, ec2);
+      std::fprintf(stderr, "high scores: %s %s%s\n", ec2 ? "could not update" : "updated", save.string().c_str(),
+                   rename ? (" (\"" + boards_name + "\" -> \"" + name + "\")").c_str() : "");
+    }
+  }
+  if (rename) settings::Save("high_score_name", name);
+  SetEnvironmentVariableA("VITA3K_NP_ONLINE", name.empty() ? "0" : "1");
 }
 
 bool DumpGuest(const std::string& path) {
@@ -533,7 +650,7 @@ int main(int argc, char** argv) {
   // (read by the core's sceMsgDialogInit, our branch llamasoft-vita). The process environment, before the DLL loads:
   // the core has its own C runtime, which copies the environment when it starts (_putenv would only reach ours).
   SetEnvironmentVariableA("VITA3K_AUTO_OK_DIALOG", settings::Str("auto_ok_dialog", "").c_str());
-  SetEnvironmentVariableA("VITA3K_NP_ONLINE", "1");   // (our branch: the NP service state says ONLINE when signed in)
+  SyncBoards(udir);   // (and VITA3K_NP_ONLINE: our branch's NP service state says ONLINE when signed in)
 
   std::string err;
   if (!lr::Load((base / "vita3k_libretro.dll").string(), game, system_dir.string(), udir.string(), &err)) {
@@ -574,10 +691,13 @@ int main(int argc, char** argv) {
       }
       for (auto& o : setopts)
         if (o.frame != f) continue;
-        else if (o.key == "button_prompts") { settings::Save(o.key, o.value); PromptsChanged(); }   // (the menu's)
+        else if (o.key == "button_prompts" || o.key.rfind("bind_", 0) == 0) {   // (the menu's)
+          settings::Save(o.key, o.value);
+          PromptsChanged();
+        }
         else lr::SetOption(o.key, o.value);
       for (int r : resets)
-        if (r == f) { lr::Reset(); ++g_restarts; }
+        if (r == f) { SyncBoards(udir); lr::Reset(); ++g_restarts; }
       for (auto& pk : pokes)
         if (pk.frame == f)
           if (auto wr = reinterpret_cast<WriteFn>(lr::CoreProc("llama_vita_write")))
@@ -700,22 +820,26 @@ int main(int argc, char** argv) {
         for (int b = 0; b < controls::kButtonCount; ++b)
           if (pressed >> b & 1) { nav.new_button = b; break; }
         const std::string res_before = settings::Str("vita3k_resolution_multiplier", "1");
-        const bool xbox_before = XboxPrompts();
+        const std::string prompts_before = PromptKey();
         switch (menu::Update(nav, now)) {
           case menu::kQuit: running = false; break;
           case menu::kToggleFullscreen: set_fullscreen(!(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN)); break;
           case txk_menu::kRestart:
+            SyncBoards(udir);
             lr::Reset();
             ++g_restarts;   // (the prompts are rewritten again)
             menu::Toast("Restarting the game", now);
             break;
           case txk_menu::kPlayerName:
-            menu::Toast(SetPlayerName() ? "Name saved: restart the game to use it" : "The name could not be set", now);
+            menu::Toast(!SetPlayerName() ? "The name could not be set"
+                        : settings::Str("player_name", "").empty() ? "Name cleared: restart the game to apply it"
+                                                                   : "Name saved: restart the game to use it",
+                        now);
             break;
           default: break;
         }
         apply_core_options();
-        if (XboxPrompts() != xbox_before) PromptsChanged();
+        if (PromptKey() != prompts_before) PromptsChanged();
         if (settings::Str("vita3k_resolution_multiplier", "1") != res_before)
           menu::Toast("Resolution: restart the game to apply", now);
         next = now;   // paused: no catching up afterwards
