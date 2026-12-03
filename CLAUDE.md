@@ -67,8 +67,12 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
 - Packaging: tools\package_collection.ps1 [-SkipBuild] -> dist\TempestCollection (the full play folder, never publish);
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
-## Where we are (2026-12-02)
-- 2026-12-02: **v1.4.1 released** (latest): TxK fixes from a player's v1.4.0 report (NOTES.md "TxK prompts follow
+## Where we are (2026-12-03)
+- 2026-12-03: **v1.4.2 released** (latest): TxK performance (surface sync off, GPU present, --perf; NOTES.md "TxK
+  performance"), no shader notice, Vulkan held; arcade Tempest spinner direction; T3K pad buttons in Mouse mode,
+  Aspect ratio Auto (default) + 16:10; held-button lag report not reproduced (T3K_HOLD_BUTTONS). Play folder
+  refreshed (5 exes, .2026-12-03.bak).
+- 2026-12-02: **v1.4.1 released**: TxK fixes from a player's v1.4.0 report (NOTES.md "TxK prompts follow
   the bindings; junk score rows"): prompts follow bindings + PlayStation names L1 / L2 / R2, core patch 0007 (no junk
   ranking rows), save repair + rename on name change, no default name. Play folder refreshed (txk.exe +
   vita3k_libretro.dll, .bak kept). Wait for the player's report.
