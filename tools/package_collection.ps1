@@ -356,6 +356,13 @@ STEAM DECK (desktop mode, then play in game mode):
       logo           right-click the banner again > Set Custom Logo > logo.png (right-click > Adjust Logo Position)
       icon           Properties > the square icon next to the name > icon_256.png
 
+MAC (CrossOver 24 or later):
+ 1. Unzip, and put your game files in game\ (or later: the bottle's "Open C: Drive" > Tempest Collection > game).
+ 2. Double-click "Install in CrossOver.tie" (CrossOver marks it "Untrusted": it is not from CodeWeavers' list)
+    and click Install. When CrossOver asks for the installer, choose this folder.
+ 3. Start Tempest Collection from its bottle in CrossOver. (Running TempestCollection.exe directly works too,
+    but CrossOver will not keep a launcher for it.)
+
 PAD (each game's menu can remap its buttons)
  Launcher: left / right choose, up / down Space Giraffe's flavour (Acid / Nuxx), A start, Y Steam, B quit.
  Tempest (1981): left stick / d-pad spin, A / RT fire, B / RB / X Superzapper, Y coin, Start start.
@@ -367,6 +374,8 @@ PAD (each game's menu can remap its buttons)
       touch the screen (or click) for the touchscreen.
  Back (View) = the game's settings in every game (the game pauses).
 "@ | Set-Content -Encoding ascii (Join-Path $dist "README.txt")
+# CrossOver (Mac): a CrossTie profile that copies this folder into a bottle and adds a launcher (README.txt "MAC").
+Copy-Item (Join-Path $repo "res\crossover\TempestCollection.tie") (Join-Path $dist "Install in CrossOver.tie")
 
 $files = Get-ChildItem $dist -Recurse -File
 $top = [double](($files | Where-Object { $_.DirectoryName -eq $dist } | Measure-Object Length -Sum).Sum)
