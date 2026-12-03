@@ -497,6 +497,8 @@ framing in play on Tempest Tubes.
   --winsize=WxH (window, not fullscreen). Shots: logs/t3k/wide/.
 - 2026-12-03 (player request): Aspect ratio choice 16:10 added (menu: 4:3 / 16:10 / 16:9 / 21:9); fills a 1680x1050
   window edge to edge, HUD in the wide corners (logs/t3k1610/).
+- Same day: Aspect ratio "Auto (fit screen)", the DEFAULT when native_aspect is unset: the output's own shape, clamped
+  to 4:3..21:9. Saved choices stay. Checked 1680x1050 / 1920x1080 / 2520x1080: all filled edge to edge.
 
 ### T3K options (2026-11-17, found, NOT kept - owner: not needed for now)
 - Options word $801133A8: bit $10 = backgrounds on (no visible change in play even via the game's own menu), bit $02 =

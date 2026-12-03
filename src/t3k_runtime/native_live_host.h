@@ -177,7 +177,7 @@ public:
         int cap=int(settings::Num("resolution",0)),height=cap>0?(std::min)(cap,outH):outH;
         int width=(std::max)(1,int(double(outW)*height/outH));
         if(original){width=360;height=240;}
-        float aspect=original?4.f/3:native_aspect_ratio();
+        float aspect=original?4.f/3:native_aspect_ratio(float(outW),float(outH));
         if(step_.divisions>1&&step_.index&&scene_){width=sceneWidth_;height=sceneHeight_;original=presentationOutput_;aspect=sceneAspect_;}
         sceneAspect_=aspect;
         if(!scene_||sceneWidth_!=width||sceneHeight_!=height){
