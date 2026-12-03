@@ -90,6 +90,9 @@ vita3k_anisotropic_filtering = 16
 # Surface sync: enabled = off (standalone Vita3K's default; the core's is to copy every frame back to the Vita's
 # memory, which TxK does not need: at 4x it cost 6.5 ms a frame). disabled = copy, if a picture ever looks wrong.
 vita3k_disable_surface_sync = enabled
+# The "N shaders compiled" notice. OpenGL compiles the cached shaders again at every start (~0.2 s, and the graphics
+# driver keeps its own cache), so the notice showed each time: off.
+vita3k_compile_overlay = disabled
 
 # How the picture reaches the window: direct = on the GPU (an OpenGL window sharing the emulator's context), copy =
 # read back through the CPU and uploaded again (slower, mostly at 3x / 4x; try it if the window stays black).
@@ -671,7 +674,8 @@ int main(int argc, char** argv) {
   // Core options: vita3k_* keys from the settings file, then --opt. Signed in to PSN (and "online", below) by
   // default: TxK then asks for the account's name for its high scores (SetPlayerName).
   lr::SetOption("vita3k_psn_signed_in", "enabled");
-  lr::SetOption("vita3k_disable_surface_sync", "enabled");   // (the settings file's key, below, overrides it)
+  lr::SetOption("vita3k_disable_surface_sync", "enabled");   // (the settings file's keys, below, override these)
+  lr::SetOption("vita3k_compile_overlay", "disabled");
   {
     std::ifstream f(udir / "txk_settings.txt");
     std::string line;

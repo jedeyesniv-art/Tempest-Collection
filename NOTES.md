@@ -576,8 +576,16 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
 - Result, window, Lucky 4x: retro_run 11-14 ms -> 0.25 ms, frames over budget 34-197 / 600 -> 0, process CPU
   86 s -> 63 s for the run. Smoke test 10 / 10. Not yet tried: the Deck (Proton's GL; fallback present = copy), a
   resolution change from the menu in the window (texture is remade on a size change).
-- Next if still too slow: a Vulkan context for the core (its own render thread). PLAN idea: native TxK renderer on the
-  emulated game (as T2K), Ghidra for the game's object lists - only if measurements say the GPU translation is it.
+- Vulkan for the core: HELD (2026-12-03). Its gain is the GPU translation on its own render thread, but after the
+  above that costs ~0.25-0.4 ms a frame here (Lucky, 4x); the rest is the guest CPU (JIT threads, same with Vulkan)
+  and GPU fill (resolution). Process ~0.9 core on average; Lucky held 60 on 2 cores. Host work would be large (device
+  via the core's negotiation create_device, one queue shared by the core's render thread and SDL's Vulkan renderer,
+  image sync, a headless readback). Revisit only if a player's report points at it.
+- "N shaders compiled" notice at every boot: OpenGL caches only the translated GLSL (system\vita3k\cache\shaders\
+  PCSB00494\eboot.bin), so the 6 programs compile again each start (~0.2 s; the driver keeps its own binary cache).
+  txk turns the notice off (vita3k_compile_overlay = disabled; the settings key overrides).
+- PLAN idea, only if measurements ever say the GPU translation is it: native TxK renderer on the emulated game (as
+  T2K), Ghidra for the game's object lists.
 
 ### TxK buttons and prompts (2026-11-17)
 - Owner's layout (T4K-like): A Cross, B Circle, X Square, Y Triangle, LB = Select (title options, level-select mode,
