@@ -277,6 +277,9 @@ Runs ~4-5x real time headless. Core says 60.054 fps, 48044 Hz; picture 326x240.
   frames = 1.875 lanes exactly, both ways; a fast flick (30 x 8) = 3.75 lanes, axis held at 90 for ~12 frames.
   Mouse mode needs --check-mouse (--check forces controller=auto). Open: mouse mode's own rate is NOT measured - in
   --check-mouse the claw drifts ~0.14 lanes a frame without any script; compare a run with / without the script.
+- 2026-12-03 (owner): in "Mouse / trackball" mode the pad's buttons could be bound in the menu but did nothing (only
+  Back, read by the collection menu). The mouse record now also takes t3k_menu::NuonButtons(the pad's held, as bound)
+  and the pad's d-pad (same bits as pad mode); the claw stays on the mouse, the stick is not used in mouse mode.
 - T2K has a native rotary path (yak.s readrotary / rroco; hidden "Controller Type" option unlocked by Pause on both
   pads on the Options screen, sysflags bit 6; p1 rotary = bit 3) and the Virtual Jaguar core emulates it
   (RETRO_DEVICE_JAG_ROTARY, mouse X); host.cpp sets plain joypad. Untried.

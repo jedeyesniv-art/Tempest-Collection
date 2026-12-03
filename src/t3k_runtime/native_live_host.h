@@ -426,6 +426,11 @@ private:
             if(keys[SDL_SCANCODE_RETURN])buttons|=0x2000;
             if(keys[SDL_SCANCODE_UP])buttons|=0x200;if(keys[SDL_SCANCODE_DOWN])buttons|=0x800;
             if(keys[SDL_SCANCODE_LEFT])buttons|=0x400;if(keys[SDL_SCANCODE_RIGHT])buttons|=0x100;
+            // The pad's buttons as bound in the menu, and its d-pad, with the mouse (2026-12-03, owner: in mouse
+            // mode only Back worked). Same bits as pad mode; the claw stays on the mouse (the stick is not used).
+            if(pad_){buttons|=t3k_menu::NuonButtons(controls::Held(pad_));
+                if(SDL_GetGamepadButton(pad_,SDL_GAMEPAD_BUTTON_DPAD_UP))buttons|=0x200;if(SDL_GetGamepadButton(pad_,SDL_GAMEPAD_BUTTON_DPAD_DOWN))buttons|=0x800;
+                if(SDL_GetGamepadButton(pad_,SDL_GAMEPAD_BUTTON_DPAD_LEFT))buttons|=0x400;if(SDL_GetGamepadButton(pad_,SDL_GAMEPAD_BUTTON_DPAD_RIGHT))buttons|=0x100;}
             record_.words[1]=(record_.words[1]&65535)|(buttons<<16);
         }else {
             // Preserve native signed analog axes and keyboard / d-pad (Back opens the collection menu; the Nuon
