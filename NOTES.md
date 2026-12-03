@@ -495,6 +495,8 @@ framing in play on Tempest Tubes.
   view uniform) carry on past the edges, and the game already places particles, dots, streaks there. HUD stays in its
   4:3 spots. 4:3 unchanged (nativecheck play 2.39, boot 1.09). Tests: --nativeaspect=W:H with --nativeshot,
   --winsize=WxH (window, not fullscreen). Shots: logs/t3k/wide/.
+- 2026-12-03 (player request): Aspect ratio choice 16:10 added (menu: 4:3 / 16:10 / 16:9 / 21:9); fills a 1680x1050
+  window edge to edge, HUD in the wide corners (logs/t3k1610/).
 
 ### T3K options (2026-11-17, found, NOT kept - owner: not needed for now)
 - Options word $801133A8: bit $10 = backgrounds on (no visible change in play even via the game's own menu), bit $02 =
