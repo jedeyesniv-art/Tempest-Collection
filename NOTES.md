@@ -554,6 +554,31 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
 
 ## TxK
 
+### TxK performance: surface sync off, picture on the GPU (2026-12-03; a player: too slow from level 54 "Lucky")
+- Measured with `txk.exe --perf=f.csv` (per frame: retro_run, GPU wait (glFinish), readback copy, upload + present,
+  new picture by hash; process CPU time at the end). Summary: python -I tools/txk_perfsum.py f.csv [...] (per 600 frames).
+- Reaching Lucky: a save copy in logs\ with every level unlocked (gilesdata.bin: 0x3a4 = 100 start scores, 0x534 =
+  100 start-lives words, -1 = locked), then at the level select `--poke=1400:810ECE60:34000000 --press=1450:right:4`
+  (810ECE60 = selected level - 1; the poke alone leaves the name / web stale, the right press refreshes them) and
+  `--press=1650:b` starts it. Holding right does not repeat; taps only count once the tunnel has stopped moving.
+- Findings (RTX 5070 Ti, Lucky, OpenGL): with the GL context the core translates the game's draws on OUR thread
+  inside retro_run (process_batches); Vulkan has its own render thread. 1x: retro_run ~2 ms, fine everywhere, even on
+  2 cores. 4x: retro_run 11.4 ms = ~6.5 ms in the core + 3.5 ms our glReadPixels + flip, then the window uploaded the
+  33 MB again (~3.8 ms): in a window 34-197 of every 600 frames went over 16.7 ms on this PC.
+- The core's 6.5 ms = Surface Sync (copying each frame back to the Vita's memory). The fork keeps it ON by default
+  (vita3k_disable_surface_sync = disabled), standalone Vita3K has it off; TxK does not need it (pictures identical).
+  txk now sets vita3k_disable_surface_sync = enabled (settings file key overrides).
+- present = direct (default; `present = copy` = the old path): the window is an SDL OpenGL renderer whose context
+  shares the core's (SDL_GL_SHARE_WITH_CURRENT_CONTEXT with lr::MakeContextCurrent, double-buffered, ALPHA_SIZE 0 -
+  the game's alpha is mostly 0 and a window framebuffer with alpha showed white in captures). lr::BlitTo blits the
+  core's FBO, flipped, into the SDL texture's GL name on the GPU, glFlush; no readback (lr::SetCpuReadback(false);
+  window --shot calls lr::ReadBack). No added latency. Headless keeps the readback.
+- Result, window, Lucky 4x: retro_run 11-14 ms -> 0.25 ms, frames over budget 34-197 / 600 -> 0, process CPU
+  86 s -> 63 s for the run. Smoke test 10 / 10. Not yet tried: the Deck (Proton's GL; fallback present = copy), a
+  resolution change from the menu in the window (texture is remade on a size change).
+- Next if still too slow: a Vulkan context for the core (its own render thread). PLAN idea: native TxK renderer on the
+  emulated game (as T2K), Ghidra for the game's object lists - only if measurements say the GPU translation is it.
+
 ### TxK buttons and prompts (2026-11-17)
 - Owner's layout (T4K-like): A Cross, B Circle, X Square, Y Triangle, LB = Select (title options, level-select mode,
   pause quit), LT = L (hold + wiggle the claw), RT = R (jump), RB free, Back = our menu. txk_menu.cpp defaults (no

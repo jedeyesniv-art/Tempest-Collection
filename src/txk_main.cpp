@@ -13,12 +13,17 @@
 //   --setopt=F:key=value                  change a core option at frame F (headless; tests); also button_prompts= / bind_<button>=
 //                                         xbox / playstation (the menu's Button prompts, saved like the menu does)
 //   --reset=F                             restart the game at frame F (headless; tests)
+//   --perf=<file.csv>                     per frame: wall ms, retro_run ms, GPU wait ms, picture copy ms (and in a window,
+//                                         upload + present ms), new = the picture differs from the last one (the game's
+//                                         own frame rate); the GPU wait is measured with a glFinish. At the end, the
+//                                         process's CPU time to stderr
 //   --from-launcher                       started by tempest.exe (the menu's last item says "Return to launcher")
 //   --menu[=all]                          open the settings menu at start (all sections open; tests)
 //   --winshot=N:<file.bmp>                save the window after N presents, then quit (tests)
 //   --memdump=F:<file>                    after frame F, every allocated guest range ("VMEM", then per range u32 addr,
 //                                         u32 len, bytes; headless; for memory searches, tools/txk_memsearch.py)
-//   --poke=F:<addr>:<hex bytes>           before frame F, write these bytes to guest memory (hex address; tests)
+//   --poke=F:<addr>:<hex bytes>           before frame F, write these bytes to guest memory (hex address; tests; also in
+//                                         a window). TxK's level select: 810ECE60 = the level - 1 (poke, then a right)
 //   --memseq=F0:F1:<dir>:<start>:<len>    after each frame F0..F1, guest bytes start..start+len (hex) to <dir>/fNNNNN.bin
 //   --peek=F0:F1:<file>:<addr>[,<addr>..]  after each frame F0..F1, the 32-bit words at these guest addresses (hex)
 //                                         as text, one line per frame (headless; claw position logs). An address
@@ -82,6 +87,13 @@ player_name =
 vita3k_resolution_multiplier = 1
 # Anisotropic texture filtering: 1 (off), 2, 4, 8, 16.
 vita3k_anisotropic_filtering = 16
+# Surface sync: enabled = off (standalone Vita3K's default; the core's is to copy every frame back to the Vita's
+# memory, which TxK does not need: at 4x it cost 6.5 ms a frame). disabled = copy, if a picture ever looks wrong.
+vita3k_disable_surface_sync = enabled
+
+# How the picture reaches the window: direct = on the GPU (an OpenGL window sharing the emulator's context), copy =
+# read back through the CPU and uploaded again (slower, mostly at 3x / 4x; try it if the window stays black).
+present = direct
 
 # Picture scaling to the window: smooth (bilinear) or sharp (nearest pixel).
 picture_filter = sharp
@@ -487,10 +499,35 @@ uint16_t ReadPad(SDL_Gamepad* pad, const bool* keys) {
   return b;
 }
 
+// --perf: one line per frame.
+void LogPerf(FILE* out, int frame, uint64_t t0, uint64_t present_ns) {
+  const lr::Perf& p = lr::FramePerf();
+  static uint64_t last_hash = 0;
+  int fresh = -1;   // unknown: the picture went to the window on the GPU
+  if (p.read_back) {
+    uint64_t h = 1469598103934665603ull;   // FNV-1a over every 7th pixel
+    const auto& px = lr::LastFrame().pixels;
+    for (size_t i = 0; i < px.size(); i += 7) h = (h ^ px[i]) * 1099511628211ull;
+    fresh = h != last_hash;
+    last_hash = h;
+  }
+  std::fprintf(out, "%d,%.3f,%.3f,%.3f,%.3f,%.3f,%d\n", frame, (SDL_GetTicksNS() - t0) / 1e6, p.run_ns / 1e6,
+               p.gpu_wait_ns / 1e6, p.copy_ns / 1e6, present_ns / 1e6, fresh);
+}
+
+void ClosePerf(FILE* out) {
+  std::fclose(out);
+  FILETIME c, e, k, u;
+  if (GetProcessTimes(GetCurrentProcess(), &c, &e, &k, &u)) {
+    auto sec = [](FILETIME t) { return (uint64_t(t.dwHighDateTime) << 32 | t.dwLowDateTime) / 1e7; };
+    std::fprintf(stderr, "perf: process CPU time %.1f s user + %.1f s kernel\n", sec(u), sec(k));
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
-  std::string game, wav, userdata, winshot_file;
+  std::string game, wav, userdata, winshot_file, perf_file;
   bool headless = false, from_launcher = false;
   int frames = -1, menu_test = 0, winshot_at = -1;
   struct SetOpt { int frame; std::string key, value; };
@@ -521,6 +558,7 @@ int main(int argc, char** argv) {
       if (c != std::string::npos && eq != std::string::npos)
         setopts.push_back({std::atoi(v.substr(0, c).c_str()), v.substr(c + 1, eq - c - 1), v.substr(eq + 1)});
     }
+    else if (a.rfind("--perf=", 0) == 0) perf_file = val("--perf=");
     else if (a.rfind("--frames=", 0) == 0) frames = std::atoi(val("--frames=").c_str());
     else if (a.rfind("--wav=", 0) == 0) wav = val("--wav=");
     else if (a.rfind("--userdata=", 0) == 0) userdata = val("--userdata=");
@@ -633,6 +671,7 @@ int main(int argc, char** argv) {
   // Core options: vita3k_* keys from the settings file, then --opt. Signed in to PSN (and "online", below) by
   // default: TxK then asks for the account's name for its high scores (SetPlayerName).
   lr::SetOption("vita3k_psn_signed_in", "enabled");
+  lr::SetOption("vita3k_disable_surface_sync", "enabled");   // (the settings file's key, below, overrides it)
   {
     std::ifstream f(udir / "txk_settings.txt");
     std::string line;
@@ -668,6 +707,12 @@ int main(int argc, char** argv) {
     return b;
   };
   std::vector<int16_t> wav_samples;
+  FILE* perf = nullptr;
+  if (!perf_file.empty()) {
+    perf = std::fopen(perf_file.c_str(), "w");
+    if (perf) std::fprintf(perf, "frame,wall_ms,run_ms,gpu_wait_ms,copy_ms,present_ms,new\n");
+    lr::FramePerf().on = perf != nullptr;
+  }
   if (headless) {
     if (frames < 0) frames = 1200;
     // Paced to real time: the emulator runs on its own threads (and prepares the title on one), so frames handed out
@@ -704,6 +749,7 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "poke %08X: %zu of %zu bytes\n", pk.addr, wr(pk.addr, pk.bytes.data(), pk.bytes.size()),
                          pk.bytes.size());
       lr::RunFrame();
+      if (perf) LogPerf(perf, f, t0, 0);
       PatchPrompts(f);
       auto& au = lr::Audio();
       if (!wav.empty()) wav_samples.insert(wav_samples.end(), au.begin(), au.end());
@@ -759,20 +805,41 @@ int main(int argc, char** argv) {
       }
     }
     if (!wav.empty()) WriteWav(wav, wav_samples, uint32_t(lr::SampleRate()));
+    if (perf) ClosePerf(perf);
     lr::Unload();
     SDL_Quit();
     return 0;
   }
 
-  SDL_Window* win = SDL_CreateWindow("TxK", 1440, 816, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
-  SDL_Renderer* ren = win ? SDL_CreateRenderer(win, nullptr) : nullptr;
+  // present = direct: an OpenGL renderer whose context shares the emulator's, so each picture is copied on the GPU
+  // into the window's texture (lr::BlitTo) instead of read back and uploaded again. Falls back to copy.
+  bool direct = settings::Str("present", "direct") != "copy" && lr::MakeContextCurrent();
+  SDL_Window* win = SDL_CreateWindow("TxK", 1440, 816, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
+                                                         (direct ? SDL_WINDOW_OPENGL : 0));
+  SDL_Renderer* ren = nullptr;
+  if (win && direct) {
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);   // (the emulator's hidden context is single-buffered)
+    SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 0);     // the game's alpha is not see-through (overlays, compositors)
+    SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 1);
+    ren = SDL_CreateRenderer(win, "opengl");
+    SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 0);
+    if (!ren) {
+      std::fprintf(stderr, "present: no shared OpenGL renderer (%s), copying instead\n", SDL_GetError());
+      direct = false;
+    }
+  }
+  if (win && !ren) ren = SDL_CreateRenderer(win, nullptr);
   if (!ren) { std::fprintf(stderr, "window: %s\n", SDL_GetError()); return 1; }
+  lr::SetCpuReadback(!direct);
+  std::fprintf(stderr, "present: %s (%s renderer)\n", direct ? "direct" : "copy", SDL_GetRendererName(ren));
   if (settings::Num("fullscreen", 1) != 0) SDL_SetWindowFullscreen(win, true);
   SDL_SetRenderVSync(ren, settings::Num("vsync", 1) != 0 ? 1 : 0);
   SDL_HideCursor();
   SDL_Texture* tex = nullptr;
   SDL_FRect pic{};   // where the picture was last drawn (render output pixels): touches map onto it
   unsigned tw = 0, th = 0;
+  bool tex_gpu = false;      // tex is filled on the GPU (present = direct)
+  uint64_t blitted = 0;      // lr::NewFrames() at the last BlitTo
   SDL_AudioSpec spec{SDL_AUDIO_S16, 2, int(lr::SampleRate())};
   SDL_AudioStream* audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
   if (audio) SDL_ResumeAudioStreamDevice(audio);
@@ -780,6 +847,8 @@ int main(int argc, char** argv) {
   bool running = true;
   const double frame_ns = 1e9 / lr::Fps();
   uint64_t next = SDL_GetTicksNS();
+  const uint64_t perf_t0 = next;
+  uint64_t last_present_ns = 0;   // the last upload + draw + present (--perf)
   int frame = 0, presents = 0;
   bool prev_back = false;
   uint32_t prev_held = 0;
@@ -859,11 +928,15 @@ int main(int argc, char** argv) {
       lr::SetTouch(down, down ? (rx - pic.x) / pic.w : 0.f, down ? (ry - pic.y) / pic.h : 0.f);
     }
     for (int k = 0; k < todo; ++k) {
+      for (auto& pk : pokes)   // (tests: e.g. a level in the level select, for --perf in a window)
+        if (pk.frame == frame)
+          if (auto wr = reinterpret_cast<WriteFn>(lr::CoreProc("llama_vita_write"))) wr(pk.addr, pk.bytes.data(), pk.bytes.size());
       lr::SetButtons(ReadPad(pad, SDL_GetKeyboardState(nullptr)) | scripted(frame));
       if (pad)
         lr::SetSticks(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX), SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY),
                         SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX), SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY));
       lr::RunFrame();
+      if (perf) LogPerf(perf, frame, perf_t0, last_present_ns);
       ++frame;
       PatchPrompts(frame);
       auto& au = lr::Audio();
@@ -888,18 +961,30 @@ int main(int argc, char** argv) {
       }
       au.clear();
       for (auto& s : shots)
-        if (s.frame == frame - 1) WriteBmp(s.path, lr::LastFrame());
+        if (s.frame == frame - 1 && lr::ReadBack()) WriteBmp(s.path, lr::LastFrame());
       if (frames >= 0 && frame >= frames) running = false;
     }
+    const uint64_t present_t0 = SDL_GetTicksNS();
     const lr::Frame& f = lr::LastFrame();
-    if (f.width) {
-      if (!tex || tw != f.width || th != f.height) {
+    const bool gpu = direct && lr::HasGLFrame();
+    if (f.width && (gpu || f.pixels.size() >= size_t(f.width) * f.height)) {
+      if (!tex || tw != f.width || th != f.height || tex_gpu != gpu) {
         if (tex) SDL_DestroyTexture(tex);
-        tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, int(f.width), int(f.height));
+        // (GPU: RGBA8 like the emulator's picture; drawn opaque, its alpha is not the picture's)
+        tex = SDL_CreateTexture(ren, gpu ? SDL_PIXELFORMAT_ABGR8888 : SDL_PIXELFORMAT_XRGB8888,
+                                gpu ? SDL_TEXTUREACCESS_STATIC : SDL_TEXTUREACCESS_STREAMING, int(f.width), int(f.height));
+        if (tex) SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_NONE);
         tw = f.width;
         th = f.height;
+        tex_gpu = gpu;
+        blitted = 0;
       }
-      SDL_UpdateTexture(tex, nullptr, f.pixels.data(), int(f.width * 4));
+      if (!gpu) SDL_UpdateTexture(tex, nullptr, f.pixels.data(), int(f.width * 4));
+      else if (lr::NewFrames() != blitted) {
+        blitted = lr::NewFrames();
+        lr::BlitTo(unsigned(SDL_GetNumberProperty(SDL_GetTextureProperties(tex),
+                                                  SDL_PROP_TEXTURE_OPENGL_TEXTURE_NUMBER, 0)));
+      }
       SDL_SetTextureScaleMode(tex, settings::Str("picture_filter", "sharp") == "sharp" ? SDL_SCALEMODE_NEAREST
                                                                                          : SDL_SCALEMODE_LINEAR);
     }
@@ -926,7 +1011,9 @@ int main(int argc, char** argv) {
     }
     ++presents;
     SDL_RenderPresent(ren);
+    last_present_ns = SDL_GetTicksNS() - present_t0;
   }
+  if (perf) ClosePerf(perf);
   if (audio) SDL_DestroyAudioStream(audio);
   if (tex) SDL_DestroyTexture(tex);
   lr::Unload();
