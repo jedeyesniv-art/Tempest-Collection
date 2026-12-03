@@ -219,7 +219,9 @@ int SpinDelta(float stick_x, bool left, bool right) {
   const double want = x * 4.8 * settings::Num("spinner_speed", 1.0) + carry;
   const int d = int(want);   // toward zero; the rest waits for the next frame
   carry = want - d;
-  return d;
+  // Negated: a positive mouse x turns MAME's Tempest claw clockwise, so right went left along the near rim (owner,
+  // 2026-12-03: "left is right"). Now right = counterclockwise = rightwards at the bottom of the web, as in T2K.
+  return -d;
 }
 
 uint16_t ReadPad(SDL_Gamepad* pad, const bool* keys) {
