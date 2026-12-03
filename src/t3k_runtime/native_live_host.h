@@ -456,6 +456,10 @@ private:
         if(auto it=scheduled_.find(script_frame());it!=scheduled_.end())record_.words[1]|=uint32_t(it->second)<<16;
         if(auto it=axes_.find(script_frame());it!=axes_.end())record_.words[1]=(record_.words[1]&~0xFF00U)|(uint32_t(uint8_t(it->second))<<8);
         if(check_&&naming_&&script_frame()%4==1)record_.words[1]|=0x40000000;
+        // Test: T3K_HOLD_BUTTONS=<hex>[:picture] holds these game buttons in a check run from that picture on (menus
+        // wait for every button to be released, so start it in play; e.g. 1:3300 with --check-combat).
+        if(check_){static const char* hold=std::getenv("T3K_HOLD_BUTTONS");
+            if(hold){const char* at=std::strchr(hold,':');if(!at||frames_>=std::strtoull(at+1,nullptr,10))record_.words[1]|=uint32_t(std::strtoul(hold,nullptr,16))<<16;}}
         if(suppress_&&check_)suppress_=false;   // scripted input is not a held physical button (and save/load continuity tests need it)
         if(suppress_){bool held=(record_.words[1]>>16)!=0;record_.words[1]=0;mouseDelta_=0;suppress_=held;}
         return true;

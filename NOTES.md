@@ -280,6 +280,15 @@ Runs ~4-5x real time headless. Core says 60.054 fps, 48044 Hz; picture 326x240.
 - 2026-12-03 (owner): in "Mouse / trackball" mode the pad's buttons could be bound in the menu but did nothing (only
   Back, read by the collection menu). The mouse record now also takes t3k_menu::NuonButtons(the pad's held, as bound)
   and the pad's d-pad (same bits as pad mode); the claw stays on the mouse, the stick is not used in mouse mode.
+- 2026-12-03 a player: "a noticeable lag in the death or level-end animation, only while a pad button is held".
+  NOT reproduced. Test switch T3K_HOLD_BUTTONS=<hex>[:picture] (check runs; hold from a picture in play - menus
+  wait for every button's release, TempestAnimatedMenu.h:50, so holding from boot stalls the run). --check-combat +
+  TEMPEST_CHECK_PATTERN=1, hold 1 from 3300: identical timeline (each death 350 pictures; only the game-over screen
+  is skipped by the held button, as in the original), same wall time. --live-check (real-time pacing) x 3 each:
+  slow frames (> 12 ms) 0 / 15 / 0 with the button vs 0 / 0 / 0 without = noise. Game code reading buttons in death /
+  level clear (TempestSessionDeath cancelled(), LevelClear marked_input()) only sets flag 2 of 800DC274 (skip when
+  flag 1 is set too). Not tested: a real pad held (controls::Held -> NuonButtons, Hotkeys), the Deck, fire (0x4000)
+  held in a live run. Waiting for: which button, PC or Deck, a video.
 - T2K has a native rotary path (yak.s readrotary / rroco; hidden "Controller Type" option unlocked by Pause on both
   pads on the Options screen, sysflags bit 6; p1 rotary = bit 3) and the Virtual Jaguar core emulates it
   (RETRO_DEVICE_JAG_ROTARY, mouse X); host.cpp sets plain joypad. Untried.
