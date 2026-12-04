@@ -811,7 +811,8 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   Present if anything rewrites it. Tests: TXKPC_TEST_STEAM_DETOUR=1 diverts our export to the raw pad from Present
   300 (as Steam does after the first call); TXKPC_TEST_OLD_IMPORT=1 leaves the import on the export (= the bug:
   reproduced, Back -> our menu + TxK Options, LB -> level select). Fixed: Back = our menu only, LB = TxK Options.
-  Not yet re-tested under real Steam. Every game run through Steam Input had this (not new).
+  OWNER-VERIFIED 2026-12-04 under Steam (Steam Controller): "it works"; the log counted 2000 calls by frame 2116.
+  Every game run through Steam Input had this (not new).
 - First look (owner's PC, 4K): intro + title "TxK V1.06 - ENTER THE GROOVE TUBE" at 120 fps, ~3% CPU, 105 MB.
   Not tested yet: playing with a pad (XInput slot 1 only), VR (no headset here), the Deck / Proton, the demo's needs (legacy DirectX
   runtime, VC++ x86 + x64) on a clean PC. Screen captures need a DPI-aware process (else a 1920x1080 corner of 4K).
