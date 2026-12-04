@@ -80,7 +80,8 @@ const char kDefaults[] =
     "gameplay_hz = 60\n"
     "\n"
     "# The camera: 1 = the PS Vita's (the claw stays on screen on big webs; a screen narrower than 16:9 sees as wide),\n"
-    "# 0 = the 2015 demo's own (made for VR: the picture sits higher). Field of view in degrees, 45 = as made.\n"
+    "# 0 = the 2015 demo's own (made for VR: the picture sits higher). Field of view in degrees (35 .. 80; d-pad up /\n"
+    "# down changes it in play), 45 = as made.\n"
     "camera_follow = 1\n"
     "fov = 45\n"
     "# The camera moves just enough to keep the claw this far (% of the screen) from the edges; 0 = off.\n"
@@ -443,8 +444,8 @@ void InstallMenu() {
   p.Choice("Volume", "volume", {"0", "0.25", "0.5", "0.75", "1", "1.25", "1.5"},
            {"Off", "25%", "50%", "75%", "100%", "125%", "150%"})->def_value = "1";
   p.Choice("Camera", "camera_follow", {"1", "0"}, {"PS Vita", "Original (VR demo)"});
-  p.Choice("Field of view", "fov", {"45", "50", "55", "60", "65", "70"},
-           {"45 (as made)", "50", "55", "60", "65", "70"})->def_value = "45";
+  p.Choice("Field of view (d-pad up / down in play)", "fov", {"35", "40", "45", "50", "55", "60", "65", "70", "75", "80"},
+           {"35", "40", "45 (as made)", "50", "55", "60", "65", "70", "75", "80"})->def_value = "45";
   p.Choice("Keep the claw in view", "claw_margin", {"5", "10", "0"}, {"5% from the edge", "10% from the edge", "Off"})
       ->def_value = "5";
   p.Choice("Score and lives", "hud_edge", {"15", "10", "5", "0"},
@@ -475,6 +476,26 @@ WORD g_prev_buttons = 0;       // the pad's buttons at the last Present (Back is
 uint32_t g_latch = 0;          // buttons held when the menu closed: kept from the game until released
 DWORD g_packet = 0;
 XINPUT_GAMEPAD g_last_out{};
+
+// The field of view on the d-pad (owner, 2026-12-04): in play, up widens it and down narrows it, 5 degrees a press,
+// 35 .. 80 (the menu's choices); up / down are kept from the game then (it doesn't use them in play). Elsewhere -
+// the title, the game's menus and its pause - they reach the game as before. The movement keys count as the d-pad.
+constexpr double kFovMin = 35, kFovMax = 80, kFovStep = 5;
+bool InPlayNow();
+void FovOnDpad(XINPUT_GAMEPAD& g) {
+  static WORD prev = 0;
+  const WORD ud = g.wButtons & (XINPUT_GAMEPAD_DPAD_UP | XINPUT_GAMEPAD_DPAD_DOWN);
+  if (!InPlayNow()) { prev = ud; return; }
+  const WORD pressed = ud & ~prev;
+  prev = ud;
+  g.wButtons &= ~(XINPUT_GAMEPAD_DPAD_UP | XINPUT_GAMEPAD_DPAD_DOWN);
+  const int dir = (pressed & XINPUT_GAMEPAD_DPAD_UP) ? 1 : (pressed & XINPUT_GAMEPAD_DPAD_DOWN) ? -1 : 0;
+  if (!dir) return;
+  const double was = std::clamp(settings::Num("fov", 45), kFovMin, kFovMax);
+  const double now = std::clamp(std::round(was / kFovStep) * kFovStep + dir * kFovStep, kFovMin, kFovMax);
+  if (now != was) settings::Save("fov", std::to_string(int(now)));
+  menu::Toast("Field of view " + std::to_string(int(now)) + (now == 45 ? " (as made)" : ""), SDL_GetTicksNS());
+}
 
 DWORD GameState(XINPUT_STATE* out) {
   XINPUT_STATE st;
@@ -508,6 +529,7 @@ DWORD GameState(XINPUT_STATE* out) {
     if (controls::DirHeld(controls::kLeft)) g.wButtons |= XINPUT_GAMEPAD_DPAD_LEFT;
     if (controls::DirHeld(controls::kRight)) g.wButtons |= XINPUT_GAMEPAD_DPAD_RIGHT;
   }
+  if (!g_menu_request) FovOnDpad(g);
   if (std::memcmp(&g, &g_last_out, sizeof(g)) != 0) ++g_packet;
   g_last_out = g;
   out->dwPacketNumber = g_packet;
@@ -789,6 +811,19 @@ double g_margin = 0.05;   // of the screen's width / height at each edge; 0 = of
 
 // The claw's span on the web (pushed outward), up to 3 points; false outside play or when unreadable.
 double g_claw_centre[3] = {0, 0, 0};   // (the web's centre, for the test log)
+// In play: a level running, not paused, not the title / the game's menus (the claw margin's test, measured for it).
+bool InPlayNow() {
+  auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+  BYTE* g = *reinterpret_cast<BYTE**>(base + (0x59381c - 0x400000));
+  if (!g) return false;
+  __try {
+    return (*reinterpret_cast<uint32_t*>(g + 0x64) & 0xff) == 0 && !*reinterpret_cast<void**>(g + 0x70c8) &&
+           *reinterpret_cast<void**>(g + 0x680) && *reinterpret_cast<void**>(g + 0x944);
+  } __except (EXCEPTION_EXECUTE_HANDLER) {
+    return false;
+  }
+}
+
 int ClawPoints(BYTE* g, double pts[3][3]) {
   __try {
     if ((*reinterpret_cast<uint32_t*>(g + 0x64) & 0xff) != 0 || *reinterpret_cast<void**>(g + 0x70c8)) return 0;
@@ -970,7 +1005,7 @@ bool RedirectCall(uintptr_t at, uintptr_t target, void* to) {
 
 void ReadCameraSettings() {
   g_vita_camera = settings::Num("camera_follow", 1) != 0;
-  const double fov = std::clamp(settings::Num("fov", 45), 30.0, 90.0);
+  const double fov = std::clamp(settings::Num("fov", 45), kFovMin, kFovMax);
   g_fov_tan_scale = float(std::tan(fov * 3.14159265358979 / 360) / std::tan(22.5 * 3.14159265358979 / 180));
   g_hud_edge = float(std::clamp(settings::Num("hud_edge", 10), 0.0, 30.0) / 100);
   g_margin = std::clamp(settings::Num("claw_margin", 5), 0.0, 20.0) / 100;

@@ -848,6 +848,8 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   eyes FOV factor (undone) x a spread: as made at 45 deg 16:9 the lives boxes are 17.2% in (x 0.656), PURE MODE /
   LEVEL 16% (y 0.68); x 0.656 x (16/9) / aspect on narrower screens. Setting hud_edge 15 / 10 (default, owner) / 5 / 0 = as
   made (GAME > "Score and lives"); the texts grow with the spread (1.07 / 1.03 at 15%). Checked at 45, 70 and
+  FOV ON THE D-PAD (owner, 2026-12-04): in play (InPlayNow = the claw margin's test) d-pad up / down (and the move
+  up / down keys) step the FOV 5 deg, 35 .. 80, toast; kept from the game then. Owner tested by hand: "worked well".
   70 on 1280x800 (logs\txkvr\hud2_sheet.png): on the 15% box each time. Enemy labels (SHOOT ME) and hints stay in
   the scene (they belong to it).
 - SAVE STATES AND THE FOLDER PATH: the owner's level 9 state was refused in logs\txkvr ("laid the heap out
