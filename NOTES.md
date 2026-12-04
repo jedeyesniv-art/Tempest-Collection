@@ -703,6 +703,22 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   2700 frames alike (the ~2% pixel difference = Frogacuda's bridge's background streaks, not saved; steady, not
   growing). Pitfall found: at the file's end miniz still holds output with all input read - inflate must be called
   with no input then (else "damaged").
+  QUIT HUNG AFTER A LOAD (owner, 2026-12-04, play folder): loaded a state saved in an earlier session, played, "Return
+  to launcher": the game hung (music on). Thread stacks (scratch stacks.py: WOW64 contexts + module return addresses,
+  read-only): the main thread in WaitForSingleObject(INFINITE) at exe+9415 (shutdown, from exe+800e3 -> 404800 ->
+  4066f0 -> 409400): the loader-thread record [0x576734] = {thread handle, quit flag, event handle} lives in the heap;
+  the load had put back the SAVING session's handle numbers (0x870 / 0x86c), which in this session were two unrelated
+  semaphores. The worker waits on this session's event, never signalled. My earlier tests had equal handle numbers in
+  every session (TxKLauncher from a script); the owner's sessions (from the collection's launcher) differ.
+  FIX: the .data rule for the heap too - a word that differs between the two start-up baselines and is unchanged in
+  the state takes this session's baseline value (the layouts are proven alike, so such a word is per-session: handles,
+  EncodePointer'd values, other-heap / driver pointers made at start-up) - EXCEPT words fix() translates (buffers,
+  views, D3D / FMOD objects by creation index): those first (this session's start-up buffers may be released by then:
+  the rule alone crashed in d3d11). Measured with TXKPC_TEST_HANDLES=64 (test: 64 events made first, every later handle
+  number shifts): rule off (TXKPC_TEST_NO_HEAP_RULE=1) = the owner's hang, reproduced; rule on = 1915 heap words swapped
+  (16 handles, ~150 pointers, ~1870 encoded values), 118 objects mapped, plays 18 shots alike, quits cleanly. Rule for
+  only the handles: quits, but a crash logged at exit (stale encoded pointers); for only pointers: crash in d3d11
+  (buffers, before the objects-first order). Owner's states need no new save (the rule works on any v3 file).
 - First look (owner's PC, 4K): intro + title "TxK V1.06 - ENTER THE GROOVE TUBE" at 120 fps, ~3% CPU, 105 MB.
   Not tested yet: playing with a pad (XInput slot 1 only), VR (no headset here), the Deck / Proton, the demo's needs (legacy DirectX
   runtime, VC++ x86 + x64) on a clean PC. Screen captures need a DPI-aware process (else a 1920x1080 corner of 4K).

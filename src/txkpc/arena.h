@@ -571,6 +571,11 @@ void InstallSkew() {
 }
 
 void Install() {
+  if (const char* e = std::getenv("TXKPC_TEST_HANDLES")) {   // (test)
+    const int n = std::atoi(e);
+    for (int i = 0; i < n; ++i) CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    Log("arena: test: %d handles made first\n", n);
+  }
   if (const char* e = std::getenv("TXKPC_ARENA"); e && std::strcmp(e, "0") == 0) {
     Log("arena: off (TXKPC_ARENA=0)\n");
     return;
@@ -1089,7 +1094,25 @@ bool LoadFile(const char* path) {
     if (auto it = objmap.find(v); it != objmap.end()) { ++n_map; return it->second; }
     return v;
   };
-  for (uint32_t& w : S) w = fix(w);
+  // Heap words that differ between the two start-ups and haven't changed since keep this session's value, as in .data:
+  // the layouts are the same (checked above), so such a word is a per-session value - a kernel handle above all (the
+  // game's loader thread record: thread + semaphore handles; a load with the saving session's handles hung the game at
+  // quit, 2026-12-04: it waited on another object).
+  size_t n_heap_base = 0;
+  {
+    const std::vector<uint32_t>& NB = g_baseline.heap;
+    const bool rule = !std::getenv("TXKPC_TEST_NO_HEAP_RULE");   // (test: the load as before the rule)
+    // (Objects the load makes again or maps - buffers, views, D3D / FMOD objects - go through fix(): this session's
+    // start-up objects may be gone by now, e.g. buffers released since.)
+    for (size_t i = 0; i < S.size(); ++i) {
+      const uint32_t v = S[i], f = fix(v);
+      if (f == v && rule && i < BA.size() && i < NB.size() && BA[i] != NB[i] && v == BA[i]) {
+        S[i] = NB[i];
+        ++n_heap_base;
+      }
+      else S[i] = f;
+    }
+  }
   for (size_t i = 0; i < SD.size(); ++i) {
     if (i < BAD.size() && i < BBD.size() && BAD[i] != BBD[i] && SD[i] == BAD[i]) { SD[i] = BBD[i]; ++n_base; }
     else SD[i] = fix(SD[i]);
@@ -1105,8 +1128,8 @@ bool LoadFile(const char* path) {
   std::memcpy(d, SD.data(), SD.size() * 4);
   ReleaseSRWLockExclusive(&g_lock);
   Log("arena: loaded %s (v3, %llu ms): exe %08x -> %08x; %zu objects mapped (%zu missing); words: %zu .data kept from "
-      "this session, %zu exe, %zu buffers (%zu made), %zu objects\n", path,
-      (unsigned long long)(GetTickCount64() - t_start), fh.exe, unsigned(ExeBase()), map_size, conflicts, n_base, n_exe,
+      "this session, %zu heap, %zu exe, %zu buffers (%zu made), %zu objects\n", path,
+      (unsigned long long)(GetTickCount64() - t_start), fh.exe, unsigned(ExeBase()), map_size, conflicts, n_base, n_heap_base, n_exe,
       n_buf, bufmap.size(), n_map);
   return true;
 }
