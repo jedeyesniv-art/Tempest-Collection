@@ -782,6 +782,26 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   txk_pc_start.log). WINEDEBUG dropped again. Tested only with LAUNCHER_FAKE_WINE on Windows (keys written, then
   removed). The Space Giraffe / T4K own-copy starts still use the environment way (would need the same).
   OWNER-VERIFIED ON THE DECK 2026-12-04: "menu works on the deck now" (the registry way).
+- TxK PC BETA CAMERA (owner, 2026-12-04: on big webs such as level 9 the claw went off screen; the Vita keeps it on).
+  Reproduced from the owner's level 9 state (slot 3, copied to logs\states). The camera code (0x4339eb; game object
+  [0x59381c]): camera x = G+0x70 (the claw's x) * P+0xa4, y = G+0x74 * P+0xa8 - 0.2 (the constant at 0x519c10),
+  z = G+0x78 + G+0x1848; P = [G+0x944] = one of three static presets 0x52d600 / 0x52d6f8 / 0x52d7f0 (follow 0.7 / 0.8;
+  the third 0.7 / 1.1 with -0.4 at +0x9c) - THE SAME VALUES AS THE VITA'S eboot.bin (PCSB00494, unencrypted: three
+  blocks, found by the tail 0.4 0.4 0.005 3.0 0.12), so the Vita's framing differs elsewhere (projection / preset
+  choice; not traced). Measured (TXKPC_CAMLOG=n logs these every n Presents): level 9 uses 0x52d6f8; with the claw at
+  the bottom of the ring (y 0.71) the camera sat 0.34 above it: off screen. y follow 1.0 still lost it; 1.4 keeps it.
+  In the upper half the demo's 0.8 shows it (more would push it down). FIX (helper ApplyCamera, each Present): the
+  current presets' y fraction = max(theirs, 1.4) while the claw's y > 0, theirs above (the same camera at y = 0, no
+  jump); x as made. Menu GAME > Camera: Follow the claw (camera_follow = 1, default) / Original (VR demo). Written only
+  where the demo's values (or ours) are; monitor mode only (in VR the helper only forwards). TXKPC_FOLLOW=<y> (test)
+  sets the lower-half value. Test presses gained stl / str (the left stick; the d-pad doesn't steer the claw).
+  Tested headless on the owner's level 9 state: the claw stays in view along the bottom; Original = the demo's
+  values. Not played by hand; other webs not checked.
+- SAVE STATES AND THE FOLDER PATH: the owner's level 9 state was refused in logs\txkvr ("laid the heap out
+  differently", 4 words): the game keeps its folder path on the heap, so a state loads only in a game copy whose data
+  folder path is as long as the saving one's (test: logs\txxxxxxxxxxxxxxxxxxxxxxxxxxx = as long as
+  C:\JohnGames\TempestCollection\userdata\txk_pc). So states made on the PC won't load on the Deck (Z:\home\deck\...)
+  and the reverse - refused with a message, no harm. Not fixed.
 - First look (owner's PC, 4K): intro + title "TxK V1.06 - ENTER THE GROOVE TUBE" at 120 fps, ~3% CPU, 105 MB.
   Not tested yet: playing with a pad (XInput slot 1 only), VR (no headset here), the Deck / Proton, the demo's needs (legacy DirectX
   runtime, VC++ x86 + x64) on a clean PC. Screen captures need a DPI-aware process (else a 1920x1080 corner of 4K).

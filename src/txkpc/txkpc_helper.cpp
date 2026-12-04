@@ -17,7 +17,7 @@
 // game speed there are read by the launcher at the next start (TxKLauncher --halo / --gameplay-hz).
 // Log: txkpc_helper.log next to the game.
 // Tests: TXKPC_TEST="<present>:<button>[:<presents held>],..." presses pad buttons (a b x y lb rb lt rt start back ls
-// rs up down left right) at that Present count (counting the menu's frames too); TXKPC_SHOT="<present>:<file.bmp>,..."
+// rs up down left right; stl / str the left stick left / right) at that Present count (counting the menu's frames too); TXKPC_SHOT="<present>:<file.bmp>,..."
 // saves the picture as presented then.
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
@@ -78,6 +78,9 @@ const char kDefaults[] =
     "halo = t4k\n"
     "gameplay_hz = 60\n"
     "\n"
+    "# The camera: 1 = it follows the claw further (keeps it on screen on big webs), 0 = the demo's own camera\n"
+    "camera_follow = 1\n"
+    "\n"
     "# Save states (1 = on; read at the game's start: 0 runs the game exactly as without them); the menu's slot, 1 .. 5\n"
     "# (files: userdata\\states\\txkpc_slotN.state).\n"
     "txkpc_states = 1\n"
@@ -136,7 +139,7 @@ fs::path g_udir;
 uint64_t g_presents = 0;   // Present calls (the game's and the menu's)
 
 // ---- test input / shots ----
-struct TestPress { uint64_t at, len; WORD button; bool lt, rt; };
+struct TestPress { uint64_t at, len; WORD button; bool lt, rt; SHORT lx = 0; };
 std::vector<TestPress> g_test;
 struct TestShot { uint64_t at; std::string file; };
 std::vector<TestShot> g_shots;
@@ -165,6 +168,8 @@ void ParseTests() {
         if (name == k.n) tp.button = k.b;
       tp.lt = name == "lt";
       tp.rt = name == "rt";
+      if (name == "stl") tp.lx = -32767;   // the left stick held left / right
+      if (name == "str") tp.lx = 32767;
       g_test.push_back(tp);
       Log("test press: %llu %s (%04x) for %llu\n", (unsigned long long)tp.at, name.c_str(), tp.button,
           (unsigned long long)tp.len);
@@ -291,6 +296,7 @@ bool ReadPad(XINPUT_STATE* st) {
         st->Gamepad.wButtons |= t.button;
         if (t.lt) st->Gamepad.bLeftTrigger = 255;
         if (t.rt) st->Gamepad.bRightTrigger = 255;
+        if (t.lx) st->Gamepad.sThumbLX = t.lx;
       }
   }
   return ok;
@@ -348,6 +354,7 @@ void InstallMenu() {
   p.Header("GAME");
   p.Choice("Volume", "volume", {"0", "0.25", "0.5", "0.75", "1", "1.25", "1.5"},
            {"Off", "25%", "50%", "75%", "100%", "125%", "150%"})->def_value = "1";
+  p.Choice("Camera", "camera_follow", {"1", "0"}, {"Follow the claw", "Original (VR demo)"});
   p.Choice("Halo (next start)", "halo", {"t4k", "original"}, {"Tempest 4000 (Frogacuda's)", "Original 2015 dot"});
   p.Choice("Game speed (next start)", "gameplay_hz", {"60", "75"}, {"Normal (60 ticks)", "Faster (75 ticks, VR)"});
   p.Header("SAVE STATES");
@@ -469,6 +476,80 @@ bool HookImport(const char* dll, const char* name, void* fn, void** orig) {
 #include "probe.h"
 #include "arena.h"
 #include "probe_d3d.h"
+
+// ---- research: the camera (TXKPC_CAMLOG=n: every n Presents). The game object is [0x59381c] (the camera code at
+// 0x4339eb: camera x = (G+0x70 * P+0xa4 + G+0x719c * G+0x1838) * G+0x7198, y alike with 0x74 / 0xa8 / 0x1840 minus a
+// constant, z = G+0x78 + G+0x1848; P = [G+0x944]) - the fixed-base copy only (absolute addresses).
+void CamLog() {
+  static const int every = std::getenv("TXKPC_CAMLOG") ? std::atoi(std::getenv("TXKPC_CAMLOG")) : 0;
+  if (every <= 0 || g_presents % every) return;
+  if (reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)) != 0x400000) return;
+  __try {
+    auto* g = *reinterpret_cast<BYTE**>(0x59381c);
+    if (!g) return;
+    auto f = [&](BYTE* b, int o) { return *reinterpret_cast<float*>(b + o); };
+    auto d = [&](BYTE* b, int o) { return *reinterpret_cast<double*>(b + o); };
+    BYTE* pl = *reinterpret_cast<BYTE**>(g + 0x944);
+    Log("cam %llu: f70 %.4f f74 %.4f f78 %.4f w719c %.4f s7198 %.4f c1838 %.4f c1840 %.4f c1848 %.4f | cam %.4f %.4f %.4f"
+        " | P %p a4 %.4f a8 %.4f\n",
+        (unsigned long long)g_presents, f(g, 0x70), f(g, 0x74), f(g, 0x78), f(g, 0x719c), f(g, 0x7198), d(g, 0x1838),
+        d(g, 0x1840), d(g, 0x1848), f(g, 0x71a0), f(g, 0x71a4), f(g, 0x71a8), pl, pl ? f(pl, 0xa4) : 0.f,
+        pl ? f(pl, 0xa8) : 0.f);
+  } __except (EXCEPTION_EXECUTE_HANDLER) {
+  }
+}
+
+// ---- the camera: keep the claw on screen (owner, 2026-12-04: on big webs such as level 9 the claw left the screen;
+// "in the Vita version the camera tracks the claw and keeps it onscreen at all times"). The camera code (0x4339eb) puts
+// the camera at the claw's position (game object [0x59381c] +0x70 / +0x74) times a preset's follow fractions (x +0xa4,
+// y +0xa8), y less 0.2: 0.7 / 0.8 in the demo's three presets (0x52d600 / 0x52d6f8 / 0x52d7f0; the third 0.7 / 1.1) -
+// the same values as the Vita's eboot, made for a VR headset's view you can look around in. The 0.2 keeps the claw
+// low on the screen; with the claw in the lower half of a big web (y > 0) the camera then fell 0.2 + 0.2 y behind it,
+// off the bottom of a monitor (level 9's ring: 0.34). Measured on the owner's level 9 state: y follow 1.4 keeps it in
+// view there; in the upper half the demo's 0.8 already does (and more would push the claw down). So each Present the
+// current preset's y fraction is 1.4 while the claw is in the lower half, the demo's own above - the same camera at
+// y = 0, no jump. x stays as made (a wide screen has room). "Camera: Original" puts the demo's values back. Written only
+// where the demo's values (or ours) are found; any exe base.
+// The claw's y (0 when the game object can't be read).
+float ClawY(BYTE* base) {
+  __try {
+    if (BYTE* g = *reinterpret_cast<BYTE**>(base + (0x59381c - 0x400000))) return *reinterpret_cast<float*>(g + 0x74);
+  } __except (EXCEPTION_EXECUTE_HANDLER) {
+  }
+  return 0;
+}
+struct CamPreset { uintptr_t at; float x, y; };
+constexpr CamPreset kCamPresets[] = {{0x52d600, 0.7f, 0.8f}, {0x52d6f8, 0.7f, 0.8f}, {0x52d7f0, 0.7f, 1.1f}};
+constexpr float kFollowLowY = 1.4f;
+void ApplyCamera() {
+  static float low_y = kFollowLowY;
+  static const bool test = [] {   // TXKPC_FOLLOW=<y follow in the lower half> (tests)
+    if (const char* e = std::getenv("TXKPC_FOLLOW")) low_y = float(std::atof(e));
+    return true;
+  }();
+  (void)test;
+  const bool on = settings::Num("camera_follow", 1) != 0;
+  auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+  auto at = [&](uintptr_t a) { return base + (a - 0x400000); };
+  const float claw_y = ClawY(base);
+  static bool told = false;
+  for (const CamPreset& c : kCamPresets) {
+    auto* v = reinterpret_cast<float*>(at(c.at) + 0xa4);
+    const float low = std::max(c.y, low_y);
+    const float want_y = on && claw_y > 0 ? low : c.y;
+    if (v[1] == want_y) continue;
+    if (v[0] != c.x || (v[1] != c.y && v[1] != low)) {   // not the demo's preset: leave it
+      if (!told) Log("camera: unexpected preset values at %08x (%.3f %.3f): left alone\n", unsigned(c.at), v[0], v[1]);
+      told = true;
+      continue;
+    }
+    DWORD old;
+    if (VirtualProtect(&v[1], 4, PAGE_READWRITE, &old)) {
+      v[1] = want_y;
+      VirtualProtect(&v[1], 4, old, &old);
+    }
+  }
+}
 
 // ---- tests: another desktop size ----
 int g_test_w = 0, g_test_h = 0;
@@ -903,6 +984,8 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* sc, UINT sync, UINT flags)
   if (!(flags & DXGI_PRESENT_TEST)) {
     ++g_presents;
     ShotsFor(sc);
+    ApplyCamera();
+    CamLog();
     probe::Tick(sc, g_presents);
     arena::DumpTick(g_presents);
     probe_d3d::Tick(g_presents);
