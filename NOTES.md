@@ -639,6 +639,37 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   record every external object by creation order and swap old -> new pointers on load (start-up creation looks
   deterministic: check), or keep the current session's values at the words that held external pointers at the save.
   Not tested yet: loading across a level change / death / game over / title, music after a load across tracks.
+  ACROSS SESSIONS - WORKS (2026-12-04, commit e95b8fd, still behind TXKPC_ARENA; state file = userdata\
+  txkpc_state_test.bin + .map.txt side file). Saved in one session, loaded at the title of a new one: the play goes on
+  frame for frame like the session that saved (18 shots over 4 s compared), sound on (owner watched + listened). How:
+  - SAME HEAP LAYOUT EVERY SESSION: start-up and play allocate alike (3 sessions saved at one moment: all 63435 blocks
+    the same place / class / size), but the C runtime copies the environment into the heap first (a longer variable
+    moved every later block: the game's stack held this session's addresses -> crash). The exe's runtime gets an empty
+    environment (GetEnvironmentStringsW hooked; the exe reads no variable by name). A load compares the two sessions'
+    start-up block chains (the state carries its baseline = heap at the first Present) and refuses a difference.
+  - OUTSIDE OBJECTS: all 304 non-buffer D3D objects + FMOD sounds / system are made in the same order every session
+    (checked): mapped old -> new by kind + creation index; the ~50 live buffers are saved with their contents and made
+    again; streams by name. .data: words that differed between the two start-ups and haven't changed since keep this
+    session's value (the /GS security cookie, EncodePointer'd pointers: restoring the old cookie would crash at the next
+    return). The exe makes no other-heap allocations (GetProcessHeap imported but unused: measured).
+  - EXE AT A FIXED ADDRESS: the heap holds ~49K exe pointers (vtables; 45.8K are return addresses the engine's allocator
+    records, only 27 distinct) and ~170 data words that fall in the exe's range in the same 272-byte objects (ground
+    truth: two saves of one moment at two exe bases). Moving every in-range word by the delta broke the enemies (owner:
+    "enemies would come onto the web and then fall away immediately"); the relocation-table rule caught only 6%. So the
+    helper relaunches the game from TxK-Desktop.fixed.exe (the same bytes, DYNAMIC_BASE cleared, + its manifest) at the
+    C runtime's first HeapCreate and waits for it (Frogacuda's launcher rewrites TxK-Desktop.exe every start, so that
+    file is never touched); the exe is then always at 0x400000 and a state from another base is refused. Replacing the
+    exe file (= a new random base before) then loading: frame for frame again. The launcher finds the window under
+    either name.
+  - Arena at 0x20000000 (512 MB reserved; the exe is not large address aware).
+  STILL OPEN: a load after a REBOOT (system DLLs move: pointers into them from the heap unmeasured - owner to test:
+  save, reboot, load); timers after a long gap (QPC / GetTickCount values in the heap); loads across level change /
+  death / game over; which music plays after a load across tracks; ~210 MB per state (compress: Windows Compression
+  API); slots in the menu; Frogacuda's bridge keeps its own state (not saved; background oscillators etc.). Test bug
+  fixed: a TXKPC_SHOT before the first menu set the overlay's device and the menu never opened (the old "first Back
+  didn't open" flake). Research tools: TXKPC_PROBE_D3D (probe_d3d.h), the .map.txt side file (objects, heaps, memory
+  map), a crash log (vectored handler: address, registers, exe return addresses), build_txkpc\xinput1_3.map;
+  scratch scripts classify / diff2 / owners / layout / relocs / textptrs / ptrpos.py (not kept).
 - First look (owner's PC, 4K): intro + title "TxK V1.06 - ENTER THE GROOVE TUBE" at 120 fps, ~3% CPU, 105 MB.
   Not tested yet: playing with a pad (XInput slot 1 only), VR (no headset here), the Deck / Proton, the demo's needs (legacy DirectX
   runtime, VC++ x86 + x64) on a clean PC. Screen captures need a DPI-aware process (else a 1920x1080 corner of 4K).
