@@ -209,6 +209,11 @@ void InstallMenu() {
            {"Off", "25%", "50%", "75%", "100%", "125%", "150%"})->def_value = "1";
   p.Choice("Halo (next start)", "halo", {"t4k", "original"}, {"Tempest 4000 (Frogacuda's)", "Original 2015 dot"});
   p.Choice("Game speed (next start)", "gameplay_hz", {"60", "75"}, {"Normal (60 ticks)", "Faster (75 ticks, VR)"});
+  if (std::getenv("TXKPC_ARENA")) {   // (prototype)
+    p.Header("SAVE STATE (TEST)");
+    p.Button("Save state", menu::kSaveState, true);
+    p.Button("Load state", menu::kLoadState, true);
+  }
   p.Header("CONTROLS");
   p.Binds();
   p.Header("");
@@ -310,6 +315,9 @@ bool HookImport(const char* dll, const char* name, void* fn, void** orig) {
   VirtualProtect(slot, sizeof(void*), old, &old);
   return true;
 }
+
+#include "probe.h"
+#include "arena.h"
 
 // ---- sound: FMOD's master volume ----
 void* g_fmod_system = nullptr;
@@ -641,6 +649,8 @@ void RunMenu(IDXGISwapChain* sc, UINT sync, ID3D11Texture2D* bb_first) {
       Log("menu: return to launcher\n");
       PostMessageW(hwnd, WM_CLOSE, 0, 0);
     }
+    if (action == menu::kSaveState) Log("save state: %s\n", arena::Save() ? "ok" : "FAILED");
+    if (action == menu::kLoadState) Log("load state: %s\n", arena::Load() ? "ok" : "FAILED");
     if (action != menu::kNone) Log("menu action %d\n", action);
     settings::Reload();
     ApplyGain();
@@ -684,6 +694,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* sc, UINT sync, UINT flags)
   if (!(flags & DXGI_PRESENT_TEST)) {
     ++g_presents;
     ShotsFor(sc);
+    probe::Tick(sc, g_presents);
   }
   return g_real_present(sc, sync, flags);
 }
@@ -741,6 +752,7 @@ void Start() {
   g_active = _wcsicmp(game.filename().c_str(), L"TxK-Desktop.exe") == 0 && !std::getenv("TXKPC_OFF");
   Log("TxK PC beta helper: %ls, %s\n", game.filename().c_str(), g_active ? "menu on" : "forwarding only");
   if (!g_active) return;
+  arena::Install();
   g_udir = game.parent_path().parent_path().parent_path();
   settings::SetDefaultText(kDefaults);
   settings::Load((g_udir / "txkpc_settings.txt").string());
@@ -749,6 +761,7 @@ void Start() {
   InstallMenu();
   ParseTests();
   PatchPrompts();
+  probe::Install();
   if (HookImport("fmod.dll", "FMOD_System_Create", reinterpret_cast<void*>(&HookSysCreate),
                  reinterpret_cast<void**>(&g_real_sys_create)))
     Log("FMOD_System_Create hooked\n");

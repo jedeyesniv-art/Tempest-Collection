@@ -624,6 +624,21 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
     with the menu's; ~120 per second on a 120 Hz screen; the title is up by ~1400). The menu remembers the last row.
   - Unexplained once: the very first scripted run didn't open the menu on a 6-present Back (no request seen); every
     run since did. Watch for a missed Back in players' reports.
+- SAVE STATES - feasibility (2026-12-04; owner: "TxK plays loooong"). Probe (TXKPC_PROBE=1, src\txkpc\probe.h): the C
+  runtime makes ONE private heap (HeapCreate at start-up) and every game allocation goes there (~104 MB live, ~1500
+  allocations / s in play, live grows ~55 KB/s); no D3D objects are made during play (731 buffers by the start of a
+  game, then none); FMOD: 73 sounds at start, one stream per music track (createStream / Sound::release); two worker
+  threads (exe+0b4a8c). PROTOTYPE (TXKPC_ARENA=1, src\txkpc\arena.h): that heap is served by our allocator from one
+  reserved 1 GB range (its bookkeeping inside it), D3D buffers / textures / views get a never-returned AddRef and
+  Sound::release does nothing (old states can't point at freed objects); save = copy [range start, bump) + the exe's
+  .data while the game waits in Present (menu "SAVE STATE (TEST)"), load = write them back there. RESULT: in RAM, in
+  the same session, level 1: the picture right after loading = the picture at the save (score, enemies, ship), and
+  the game plays on (25 s+, no crash). 114 MB heap + 434 KB data per state; ~20 ms.
+  NOT SOLVED: across sessions (from disk after a restart) - the saved memory holds pointers to this session's D3D
+  objects, FMOD objects and handles, which differ next time (and the range must be reserved at a fixed address). Ideas:
+  record every external object by creation order and swap old -> new pointers on load (start-up creation looks
+  deterministic: check), or keep the current session's values at the words that held external pointers at the save.
+  Not tested yet: loading across a level change / death / game over / title, music after a load across tracks.
 - First look (owner's PC, 4K): intro + title "TxK V1.06 - ENTER THE GROOVE TUBE" at 120 fps, ~3% CPU, 105 MB.
   Not tested yet: playing with a pad (XInput slot 1 only), VR (no headset here), the Deck / Proton, the demo's needs (legacy DirectX
   runtime, VC++ x86 + x64) on a clean PC. Screen captures need a DPI-aware process (else a 1920x1080 corner of 4K).
