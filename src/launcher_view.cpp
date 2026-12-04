@@ -69,6 +69,7 @@ struct Art {
   SDL_Texture* fb[2] = {nullptr, nullptr};   // feedback backgrounds
   int fb_cur = 0;
   bool fb_live = false;
+  std::string name;   // the art's file names (<name>.png, <name>_logo.png)
 };
 
 SDL_Renderer* g_ren = nullptr;
@@ -157,7 +158,10 @@ SDL_Surface* LoadRGBA(const fs::path& p) {
 
 void LoadArt(size_t i) {
   Art& a = g_art[i];
-  const std::string& id = g_entries[i].id;
+  // a version's own art (TxK's PC beta) when its files are there, else the game's
+  std::string id = g_entries[i].art.empty() ? g_entries[i].id : g_entries[i].art;
+  if (!std::filesystem::exists(g_dir / (id + ".png"))) id = g_entries[i].id;
+  a.name = id;
   if (SDL_Surface* s = LoadRGBA(g_dir / (id + ".png"))) {
     a.cover = MakeTexture(s, SDL_BLENDMODE_BLEND);
     if (SDL_Surface* small = SDL_ScaleSurface(s, 45, 60, SDL_SCALEMODE_LINEAR)) {
@@ -513,7 +517,18 @@ void SetEntries(const std::vector<Entry>& entries) {
                       !std::equal(entries.begin(), entries.end(), g_entries.begin(), g_entries.end(),
                                   [](const Entry& a, const Entry& b) { return a.id == b.id; });
   g_entries = entries;
-  if (!reload) return;
+  if (!reload) {   // the same games: an entry whose art changed (UP / DOWN on TxK) loads its art again
+    for (size_t i = 0; i < entries.size(); ++i) {
+      std::string want = entries[i].art.empty() ? entries[i].id : entries[i].art;
+      if (!std::filesystem::exists(g_dir / (want + ".png"))) want = entries[i].id;
+      if (want == g_art[i].name) continue;
+      for (SDL_Texture* t : {g_art[i].cover, g_art[i].blur, g_art[i].logo, g_art[i].logo_glow, g_art[i].fb[0], g_art[i].fb[1]})
+        if (t) SDL_DestroyTexture(t);
+      g_art[i] = Art{};
+      LoadArt(i);
+    }
+    return;
+  }
   for (Art& a : g_art)
     for (SDL_Texture* t : {a.cover, a.blur, a.logo, a.logo_glow, a.fb[0], a.fb[1]})
       if (t) SDL_DestroyTexture(t);

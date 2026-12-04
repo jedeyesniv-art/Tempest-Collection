@@ -874,6 +874,7 @@ std::vector<lview::Entry> ViewEntries(const std::vector<Game>& games) {
     if (std::strcmp(g.target, kSteamAppSG) == 0 && (g.status.empty() || g.status == "setup needed"))
       e.variant = settings::Str("sg_flavour", "acid") == "acid" ? "ACID" : "NUXX";
     if (!g.variant.empty()) e.variant = g.variant;
+    if (std::strcmp(g.id, "txk") == 0 && g.variant.rfind("PC BETA", 0) == 0) e.art = "txk_pc";   // (purple, "PC BETA")
     out.push_back(e);
   }
   return out;
