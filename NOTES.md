@@ -781,6 +781,7 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   TxK-Desktop.fixed.exe and TxK-Stereo-Capture.exe (WineAppOverride; in the shortcut's Proton prefix, kept; logged in
   txk_pc_start.log). WINEDEBUG dropped again. Tested only with LAUNCHER_FAKE_WINE on Windows (keys written, then
   removed). The Space Giraffe / T4K own-copy starts still use the environment way (would need the same).
+  OWNER-VERIFIED ON THE DECK 2026-12-04: "menu works on the deck now" (the registry way).
 - First look (owner's PC, 4K): intro + title "TxK V1.06 - ENTER THE GROOVE TUBE" at 120 fps, ~3% CPU, 105 MB.
   Not tested yet: playing with a pad (XInput slot 1 only), VR (no headset here), the Deck / Proton, the demo's needs (legacy DirectX
   runtime, VC++ x86 + x64) on a clean PC. Screen captures need a DPI-aware process (else a 1920x1080 corner of 4K).
