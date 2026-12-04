@@ -21,7 +21,9 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
 - Sources are in the main repo: vendored cores (third_party/virtualjaguar, NuanceResurrection; changes committed here);
   MAME + Vita3K are fetched git clones with our commits as third_party/patches/<core>/*.patch - re-export after a
   new commit in them (package_collection.ps1 warns). Never split cores into separate fork repos (owner was criticised).
-- Scripted runs ALWAYS use --userdata=logs\... (never the owner's saves). Owner bug reports with a save state: copy it
+- Scripted runs ALWAYS use --userdata=logs\... (never the owner's saves). THE LAUNCHER HAS NO --userdata: it always uses
+  the userdata\ beside itself - from the play folder only --shot / LAUNCHER_DRY_URL=1, never a real game start
+  (2026-12-04: one started the PC beta in the owner's userdata; cleaned up). Owner bug reports with a save state: copy it
   into logs\ first and test from the copy.
 - OWNER'S PLAY FOLDER: C:\JohnGames\TempestCollection (hooked to Steam, played most; the owner copies it to the Deck).
   "Refresh / update the play copy" = copy the changed exes / DLLs from build\ (tempest.exe -> TempestCollection.exe)
