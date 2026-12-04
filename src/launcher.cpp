@@ -17,7 +17,7 @@
 // --steam-button presses Y at start (logs the result); LAUNCHER_STEAM_NOT_RUNNING=1 never closes the real Steam (tests).
 // Steam entries say what to do when not set up: buy / install (A opens the store page), a missing helper, or on the
 // Deck the launch option to add (read from Steam's localconfig.vdf; Steam rewrites it, so we can't set it).
-// Keys: Left / Right (d-pad, left stick) choose, Up / Down the variant (Space Giraffe: Acid / Nuxx), Enter / A start,
+// Keys: Left / Right (d-pad, left stick) choose, Up / Down the variant (Space Giraffe: Acid / Nuxx; TxK: PS Vita / the 2015 PC beta), Enter / A start,
 // Y (keyboard S) adds the collection to Steam with its library art (Steam is closed for it and started again), or
 // when it is in Steam already (always on the Deck) writes the art (steam_shortcut.cpp). F11 fullscreen, Esc / B quit. Steam games: Tempest 4000; Space Giraffe (the helper d3d9.dll is copied next to the game
 // and its flavour written to sg_helper.txt there before Steam starts it).
@@ -57,6 +57,10 @@ const char kDefaults[] =
     "\n"
     "# Space Giraffe flavour: acid or nuxx (UP / DOWN on its entry changes and remembers).\n"
     "sg_flavour = acid\n"
+    "\n"
+    "# TxK: vita (the PS Vita game in Vita3K) or pc (the January 2015 PC beta, the Oculus demo opened up to the full\n"
+    "# game and 2D play by Frogacuda's TxKLauncher; UP / DOWN on its entry changes it when the beta is there).\n"
+    "txk_version = vita\n"
     "\n"
     "# Tempest 3000's disc: 1 = on starting it, offer to compress the .iso (743 MB -> ~196 MB), then to delete the\n"
     "# .iso; answering no sets these to 0 (never asked again; t3k.exe plays the compressed disc when it is there).\n"
@@ -121,6 +125,7 @@ struct Game {
   std::vector<std::string> help;   // what to do, shown under the list while this entry is selected
   bool store = false;   // a Steam game not installed: A opens its Steam store page
   fs::path exe;         // a Steam game from elsewhere (OwnCopy): the launcher runs this program itself
+  std::string variant;  // TxK: "PS VITA" / "PC BETA" when the PC beta is there (UP / DOWN change it)
 };
 
 // The program a Steam game runs as (the launcher waits for it to hand it the front and to come back when it quits).
@@ -498,6 +503,18 @@ T3kDisc FindT3kDisc(const fs::path& base) {
 // The game files each program needs (searched as the program itself searches: next to it and in game\). Empty when
 // they are there, else the launcher's help lines: what is missing and where it goes. The collection ships without
 // them: the player brings their own.
+// TxK's 2015 PC beta: the January 2015 TxK VR demo (TxK-DK2.exe, Llamasoft's Oculus DK2 build) in a folder named
+// "TxK VR Demo", run by Frogacuda's TxKLauncher.exe in that folder (github.com/Frogacuda/TxK-VR-Demo-OpenXR-and-2D-Mod):
+// it makes a patched copy (2D on the monitor, the full campaign, any frame rate) in its data folder and starts that.
+fs::path FindTxkPc(const fs::path& base) {
+  for (const fs::path& d : {base, base / "game", base.parent_path().parent_path()}) {
+    std::error_code ec;
+    if (fs::exists(d / "TxK VR Demo" / "TxK-DK2.exe", ec)) return d / "TxK VR Demo";
+  }
+  return {};
+}
+bool TxkPcChosen() { return settings::Str("txk_version", "vita") == "pc"; }
+
 std::vector<std::string> MissingGameFiles(const std::string& id, const fs::path& base, std::string* status) {
   const fs::path dirs[] = {base, base / "game", base.parent_path().parent_path()};
   auto any = [&](auto pred) {
@@ -585,7 +602,26 @@ std::vector<Game> MakeGames(const fs::path& base) {
       {"more", "MORE LLAMASOFT", "JEFF MINTER'S GAMES ON STEAM", "AND OUR OTHER REMASTERED COLLECTIONS", Kind::Promo, "",
        ""},
   };
+  const bool txk_pc_there = !FindTxkPc(base).empty();
   for (auto& x : g) {
+    if (std::strcmp(x.id, "txk") == 0 && (txk_pc_there || TxkPcChosen())) {
+      x.variant = TxkPcChosen() ? "PC BETA" : "PS VITA";
+      if (TxkPcChosen()) {
+        x.detail = "2015 - PC BETA";
+        x.target = "TxKLauncher.exe";
+        const fs::path dir = FindTxkPc(base);
+        if (dir.empty()) {
+          x.status = "game files needed";
+          x.help = {"Needs the January 2015 TxK VR demo (TxK-DK2.exe) in a folder named \"TxK VR Demo\"",
+                    "in the game folder:", "    " + (base / "game").string(), "(or UP / DOWN: the PS Vita version)"};
+        } else if (!fs::exists(dir / "TxKLauncher.exe")) {
+          x.status = "TxKLauncher.exe not found";
+          x.help = {"Needs Frogacuda's TxKLauncher.exe (github.com/Frogacuda/", "TxK-VR-Demo-OpenXR-and-2D-Mod) in",
+                    "    " + PathUtf8(dir)};
+        }
+        continue;
+      }
+    }
     if (x.kind == Kind::NotYet) x.status = "coming later";
     else if (x.kind == Kind::Program && !fs::exists(base / x.target)) x.status = std::string(x.target) + " not found";
     else if (x.kind == Kind::Program) {
@@ -709,6 +745,7 @@ std::vector<lview::Entry> ViewEntries(const std::vector<Game>& games) {
     if (g.kind == Kind::Promo) e.action = "SEE THE LIST";
     if (std::strcmp(g.target, kSteamAppSG) == 0 && (g.status.empty() || g.status == "setup needed"))
       e.variant = settings::Str("sg_flavour", "acid") == "acid" ? "ACID" : "NUXX";
+    if (!g.variant.empty()) e.variant = g.variant;
     out.push_back(e);
   }
   return out;
@@ -848,6 +885,7 @@ int main(int argc, char** argv) {
   uint64_t child_started = 0, child_first_push = 0;
   int child_pushed = 0;        // times the game's window was brought to the front
   std::string starting;        // "Starting TxK..." shown underneath while the game loads
+  const wchar_t* child_window_exe = nullptr;   // the game's window belongs to this program, not `child` (TxK PC beta)
   uint64_t ignore_until = 0;   // input that arrives just after a game quits is not for us
   const wchar_t* steam_wait = nullptr;   // a Steam game's program we wait to appear (then it is `child`)
   uint64_t steam_wait_start = 0, last_push = 0;
@@ -874,6 +912,7 @@ int main(int argc, char** argv) {
     const Game& g = games[i];
     starting_i = i;
     message.clear();
+    child_window_exe = nullptr;
     if (g.store) {   // not installed: its Steam store page
       const std::string url = std::string("steam://store/") + g.target;
       message = SDL_OpenURL(url.c_str()) ? "opening the Steam store page..." : "could not open Steam";
@@ -960,6 +999,33 @@ int main(int argc, char** argv) {
           bg_ok = false;   // the pad is the game's now
         }
       }
+      return;
+    }
+    if (std::strcmp(g.id, "txk") == 0 && TxkPcChosen()) {   // the 2015 PC beta: Frogacuda's launcher, on the monitor
+      const fs::path dir = FindTxkPc(base), exe = dir / "TxKLauncher.exe";
+      std::wstring cmd = L"\"" + exe.wstring() + L"\" --launch monitor --source \"" + dir.wstring() +
+                         L"\" --data-dir \"" + (udir / "txk_pc").wstring() + L"\"";
+      if (std::getenv("LAUNCHER_DRY_URL")) {   // tests: don't really start it
+        std::fprintf(stderr, "launcher: would run %s\n", PathUtf8(fs::path(cmd)).c_str());
+        return;
+      }
+      starting = std::string("STARTING ") + g.title + "...";
+      draw_starting();
+      AllowSetForegroundWindow(ASFW_ANY);
+      STARTUPINFOW si{};
+      si.cb = sizeof(si);
+      PROCESS_INFORMATION pi{};
+      const std::wstring wdir = dir.wstring();
+      if (!CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, wdir.c_str(), &si, &pi)) {
+        starting.clear();
+        message = "could not start TxKLauncher.exe";
+        return;
+      }
+      CloseHandle(pi.hThread);
+      child = pi.hProcess;   // (it waits for the game and ends with it)
+      child_window_exe = L"TxK-Desktop.exe";   // its patched copy of the game, whose window comes to the front
+      child_started = SDL_GetTicksNS();
+      child_pushed = 0;
       return;
     }
     // The launcher stays underneath the game: draw "Starting ..." first (a black screen while the game loads).
@@ -1163,8 +1229,14 @@ int main(int argc, char** argv) {
     if (ask != Ask::None || disc_question(i)) return;
     go(i);
   };
-  // UP / DOWN: the selected game's variant (Space Giraffe's flavour).
+  // UP / DOWN: the selected game's variant (Space Giraffe's flavour; TxK: PS Vita / the 2015 PC beta).
   auto variant = [&](int) {
+    if (std::strcmp(games[sel].id, "txk") == 0 && !games[sel].variant.empty()) {
+      settings::Save("txk_version", TxkPcChosen() ? "vita" : "pc");
+      reload_games();
+      message.clear();
+      return;
+    }
     if (std::strcmp(games[sel].target, kSteamAppSG) != 0) return;
     settings::Save("sg_flavour", settings::Str("sg_flavour", "acid") == "acid" ? "nuxx" : "acid");
     lview::SetEntries(ViewEntries(games));
@@ -1302,8 +1374,16 @@ int main(int argc, char** argv) {
       } else {
         // Its window to the front when it appears, and once more a second later (after it goes fullscreen).
         const uint64_t t = SDL_GetTicksNS() - child_started;
+        auto game_window = [&]() -> HWND {
+          if (!child_window_exe) return FindProcessWindow(GetProcessId(child));
+          HANDLE p = FindProcess(child_window_exe);
+          if (!p) return nullptr;
+          const HWND w = FindProcessWindow(GetProcessId(p));
+          CloseHandle(p);
+          return w;
+        };
         if (child_pushed < 2 && t < 20000000000ull && (child_pushed == 0 || t > child_first_push + 1000000000ull)) {
-          if (HWND h = FindProcessWindow(GetProcessId(child))) {
+          if (HWND h = game_window()) {
             const BOOL ok = SetForegroundWindow(h);
             if (autostart >= 0)
               std::fprintf(stderr, "launcher: game window to the front at %.2f s: %s, foreground is %s\n", t / 1e9,
@@ -1316,7 +1396,7 @@ int main(int argc, char** argv) {
         // Never taken from another program the player switched to.
         const uint64_t now = SDL_GetTicksNS();
         if (t < 30000000000ull && now - last_push > 500000000ull && GetForegroundWindow() == me) {
-          if (HWND h = FindProcessWindow(GetProcessId(child))) {
+          if (HWND h = game_window()) {
             last_push = now;
             const BOOL ok = SetForegroundWindow(h);
             if (autostart >= 0)

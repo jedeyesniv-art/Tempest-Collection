@@ -662,7 +662,8 @@ void Draw(SDL_Renderer* ren, int sel, double dt_in, const std::string& message) 
          i == sel ? StyleOf(g_entries[i].id).accent : Col{1, 1, 1}, i == sel ? 1.f : 0.25f);
   }
   std::string hints = e.variant.empty() ? "< >  CHOOSE     A  " + e.action
-                                         : "< >  CHOOSE     ^ v  FLAVOUR     A  " + e.action;
+                                         : "< >  CHOOSE     ^ v  " + std::string(e.id == "txk" ? "VERSION" : "FLAVOUR") +
+                                               "     A  " + e.action;
   if (!g_extra_hint.empty()) hints += "     " + g_extra_hint;
   hints += "     BACK  SETTINGS     B  QUIT";
   Text(hints,

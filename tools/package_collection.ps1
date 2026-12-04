@@ -123,6 +123,10 @@ The Tempest Collection comes without any games. Put your own copies in this fold
                           or <name>.pkg           <name>.pkg with its licence beside it (the zRIF text in a .zrif
                                                   file, or work.bin / a .rif); TxK also needs the PS Vita firmware:
                                                   see ..\vita_firmware\
+  TxK (2015 PC beta)      TxK VR Demo\            the January 2015 TxK VR demo's folder (TxK-DK2.exe ...) with
+                                                  Frogacuda's TxKLauncher.exe in it (github.com/Frogacuda/
+                                                  TxK-VR-Demo-OpenXR-and-2D-Mod); UP / DOWN on the TxK entry
+                                                  chooses it
 
 The launcher greys out a game until its files are here, and says what it is looking for.
 Space Giraffe and Tempest 4000 are not files: install them in Steam, or anywhere else (Amazon Games, GOG: the
@@ -155,7 +159,9 @@ if (Test-Path $t3kNuz) { Link-Game $t3kNuz "Tempest 3000.nuz"; $t3kDisc = "Tempe
 else { Link-Game (Join-Path $repo "Nuance_067\Tempest 3000.iso") "Tempest 3000.iso"; $t3kDisc = "Tempest 3000.iso" }
 Link-Game (Join-Path $repo "tempest.zip") "tempest.zip"
 $txk = Join-Path $repo "PCSB00494"
-Get-ChildItem $txk -Recurse -File | ForEach-Object {
+$txkPc = Join-Path $repo "TxK VR Demo"   # TxK's 2015 PC beta + Frogacuda's TxKLauncher.exe (UP / DOWN on TxK)
+if (-not (Test-Path (Join-Path $txkPc "TxKLauncher.exe"))) { Write-Warning "missing: $txkPc\TxKLauncher.exe" }
+@($txk, $txkPc) | Where-Object { Test-Path $_ } | ForEach-Object { Get-ChildItem $_ -Recurse -File } | ForEach-Object {
     $rel = $_.FullName.Substring($repo.Length + 1)
     $to = Join-Path $dist "game\$rel"
     New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
@@ -307,6 +313,7 @@ $gamesText = @"
   SPACE GIRAFFE               your copy (Steam, or elsewhere); "Space Giraffe helper\" sets it up
   TxK (PS Vita)               Vita3K              game\PCSB00494\  (or a .pkg + its licence)
                                                   + the PS Vita firmware in vita_firmware\
+  TxK (2015 PC beta)          Frogacuda's TxKLauncher   game\TxK VR Demo\  (UP / DOWN on TxK)
   TEMPEST 4000                your copy (Steam, Amazon, GOG...); "Tempest 4000 helper\" skips its
                               video-mode window and starts at the screen's own mode (see its README)
 
@@ -323,6 +330,7 @@ $gamesText = @"
   TEMPEST 3000 (Nuon)         Native reconstruction              game\$t3kDisc
   SPACE GIRAFFE               your copy (Steam, or elsewhere); "Space Giraffe helper\" sets it up
   TxK (PS Vita)               Vita3K              game\PCSB00494\  (firmware already installed in system\vita3k)
+  TxK (2015 PC beta)          Frogacuda's TxKLauncher   game\TxK VR Demo\  (UP / DOWN on TxK)
   TEMPEST 4000                your copy (Steam, Amazon, GOG...); "Tempest 4000 helper\" skips its
                               video-mode window and starts at the screen's own mode (see its README)
 
@@ -382,7 +390,7 @@ if ($Release) {
     # Safety: nothing of the owner's may be in a public package.
     $bad = $files | Where-Object { $_.Extension -in @(".jag", ".j64", ".rom", ".iso", ".mdf", ".mds", ".nuz", ".chd", ".pup",
                                                        ".state", ".eeprom", ".bak") -or $_.Name -eq "tempest.zip" -or
-                                   $_.Name -eq "eboot.bin" -or $_.FullName -match "\\system\\vita3k\\" -or
+                                   $_.Name -eq "eboot.bin" -or $_.Name -eq "TxK-DK2.exe" -or $_.FullName -match "\\TxK VR Demo\\" -or $_.FullName -match "\\system\\vita3k\\" -or
                                    $_.FullName -match "\\userdata\\" }
     if ($bad) { $bad | ForEach-Object { Write-Host "  NOT ALLOWED: $($_.FullName)" }; Write-Error "game or owner files in the release" }
     $zip = Join-Path $repo ("dist\TempestCollection-{0}.zip" -f (Get-Date -Format "yyyy-MM-dd"))

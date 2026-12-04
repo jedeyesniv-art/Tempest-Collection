@@ -570,6 +570,27 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
 
 ## TxK
 
+### TxK 2015 PC beta (2026-12-04; Frogacuda's gift to the project)
+- What: the January 2015 "TxK VR DEMO" (Llamasoft's Oculus DK2 build, TxK-DK2.exe v1.06, 32-bit D3D11, FMOD) made
+  playable by Frogacuda's TxKLauncher (github.com/Frogacuda/TxK-VR-Demo-OpenXR-and-2D-Mod, release v0.1.0): it writes a
+  patched copy (TxK-Desktop.exe + txk_game_capture.dll) into its data folder: 2D fullscreen on the monitor or OpenXR VR,
+  the full campaign unlocked, gameplay at 60 ticks (--gameplay-hz 75), rendering at the display's rate. It checks
+  TxK-DK2.exe's SHA-256 (6d5ed0cc...ccc0) before patching.
+- Files: his release has the demo's own installer TxKVRDemoSetup.exe (NSIS 3.0a2, unsigned, asks for admin; 151 MB) +
+  TxKLauncher-0.1.0-Windows-x64.zip. Installed with `/S /D=C:\Tempest2k\TxK VR Demo` (no registry / shortcut lines in
+  its TxKDemo.nsi), the launcher zip unpacked into the same folder. Gitignored; game data, never in git or a release
+  (the release check refuses TxK-DK2.exe and anything under "TxK VR Demo\"). His launcher binary is not shipped in our
+  release either (not asked yet).
+- Collection: the TxK entry's variant (UP / DOWN, hint "VERSION"; setting txk_version = vita | pc) shows only when
+  "TxK VR Demo\TxK-DK2.exe" is in build\ / game\ / the repo folder (FindTxkPc). PC BETA runs
+  `TxKLauncher.exe --launch monitor --source <folder> --data-dir userdata\txk_pc` (first start copies ~148 MB there).
+  Its game window belongs to the grandchild TxK-Desktop.exe: child_window_exe makes the launcher push that window to the
+  front; TxKLauncher ends with the game, so the launcher comes back by itself (tested: front = TxK-Desktop at 15 s,
+  launcher front again after the game ended). Packaging hard-links the folder into game\.
+- First look (owner's PC, 4K): intro + title "TxK V1.06 - ENTER THE GROOVE TUBE" at 120 fps, ~3% CPU, 105 MB.
+  Not tested yet: playing with a pad (XInput slot 1 only), VR, the Deck / Proton, the demo's needs (legacy DirectX
+  runtime, VC++ x86 + x64) on a clean PC. Screen captures need a DPI-aware process (else a 1920x1080 corner of 4K).
+
 ### TxK performance: surface sync off, picture on the GPU (2026-12-03; a player: too slow from level 54 "Lucky")
 - Measured with `txk.exe --perf=f.csv` (per frame: retro_run, GPU wait (glFinish), readback copy, upload + present,
   new picture by hash; process CPU time at the end). Summary: python -I tools/txk_perfsum.py f.csv [...] (per 600 frames).
