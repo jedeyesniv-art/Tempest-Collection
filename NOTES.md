@@ -813,6 +813,21 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   reproduced, Back -> our menu + TxK Options, LB -> level select). Fixed: Back = our menu only, LB = TxK Options.
   OWNER-VERIFIED 2026-12-04 under Steam (Steam Controller): "it works"; the log counted 2000 calls by frame 2116.
   Every game run through Steam Input had this (not new).
+- TxK PC BETA: MUSIC AFTER A LOAD (owner, 2026-12-04: "when we load a save, the music keeps playing unbroken ...
+  levels are playing the wrong music"). TXKPC_SNDLOG=1 logs the music's FMOD calls + every 600 Presents the channels
+  heard. The game plays each track as a looping stream (createStream mode 0x0a); at a track change it pauses the old
+  channel, releases the stream (held back by the arena), makes the next stream and plays it. It has no Channel::stop.
+  Tracks don't change every level (levels 1 and 2 share SpaceisEverything.ogg; the title is youlikeitFinal.ogg; a quit
+  to the title keeps the level's track - also without a load). A load put back the game's channel handle, but the
+  channel playing was the loading session's, which nothing pointed at: it played on until... never (the game only
+  pauses the handle it holds), and the saved track never started. FIX (state file: a MusicRec after the objects -
+  optional, older states load as before): save = the last music channel's handle, stream, position (ms), volume,
+  paused; load = this session's music channels paused, the saved stream (mapped by name; one the load makes is now
+  looping, mode 0x0a) played on a new channel at the saved position, the saved handle mapped to it. Channel handles
+  are small values (007C0005): mapped like pointers (a heap word with that value elsewhere would change too; none seen).
+  Tested: save in level 1 -> load at the title (title music paused, level 1's track from 134 s; level 2 played on with
+  it, as without a load); save at the title -> load mid-game (handle 007E0005 -> 007E0009), Start: the game paused
+  007E0009 and played level 1's track - one track heard throughout. Owner's states from before: need saving again.
 - First look (owner's PC, 4K): intro + title "TxK V1.06 - ENTER THE GROOVE TUBE" at 120 fps, ~3% CPU, 105 MB.
   Not tested yet: playing with a pad (XInput slot 1 only), VR (no headset here), the Deck / Proton, the demo's needs (legacy DirectX
   runtime, VC++ x86 + x64) on a clean PC. Screen captures need a DPI-aware process (else a 1920x1080 corner of 4K).

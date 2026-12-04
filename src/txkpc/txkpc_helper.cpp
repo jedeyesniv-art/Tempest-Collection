@@ -50,6 +50,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <set>
 #include <unordered_map>
 #include <string>
 #include <vector>
@@ -499,6 +500,7 @@ bool HookImport(const char* dll, const char* name, void* fn, void** orig) {
 // Our own reads (RealGetState: the system DLL) still get Steam's virtual pad. Checked every Present (KeepImport).
 DWORD WINAPI GameGetState(DWORD user, XINPUT_STATE* state);
 void** g_xi_slot = nullptr;
+namespace arena { void MusicReport(); }
 // (TXKPC_TEST_STEAM_DETOUR=1, tests: our export diverted to the raw pad, as Steam's overlay does)
 DWORD WINAPI RawGetState(DWORD user, XINPUT_STATE* state) {
   if (user != 0) return ERROR_DEVICE_NOT_CONNECTED;
@@ -1049,6 +1051,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* sc, UINT sync, UINT flags)
     ShotsFor(sc);
     ApplyCamera();
     KeepImport();
+    arena::MusicReport();
     CamLog();
     probe::Tick(sc, g_presents);
     arena::DumpTick(g_presents);

@@ -461,9 +461,58 @@ HRESULT WINAPI D3DCreate(IDXGIAdapter* a, D3D_DRIVER_TYPE t, HMODULE m, UINT f, 
 using SoundReleaseFn = int(WINAPI*)(void*);
 SoundReleaseFn r_sound_release;
 long g_releases_skipped = 0;
-int WINAPI SoundRelease(void*) {
+// Research (TXKPC_SNDLOG=1): the music's FMOD calls, by Present.
+const bool g_sndlog = std::getenv("TXKPC_SNDLOG") != nullptr;
+std::set<void*> g_streams, g_music_ch;
+int g_sndlog_n = 0;
+#define SNDLOG(...) do { if (g_sndlog && g_sndlog_n++ < 400) Log(__VA_ARGS__); } while (0)
+int WINAPI SoundRelease(void* snd) {
   ++g_releases_skipped;
+  if (g_streams.count(snd)) SNDLOG("snd %llu: release stream %p (held back)\n", (unsigned long long)g_presents, snd);
   return 0;   // FMOD_OK, the sound stays
+}
+using PlaySoundFn = int(WINAPI*)(void*, void*, void*, bool, void**);
+PlaySoundFn r_play_sound;
+void* g_cur_ch = nullptr;   // the music: the channel of the last stream the game played (a save records it)
+int WINAPI PlaySoundHook(void* sys, void* snd, void* group, bool paused, void** ch) {
+  const int r = r_play_sound(sys, snd, group, paused, ch);
+  if (g_streams.count(snd)) {
+    if (r == 0 && ch && *ch) {
+      g_music_ch.insert(*ch);
+      g_cur_ch = *ch;
+    }
+    SNDLOG("snd %llu: playSound stream %p paused %d -> channel %p (%d)\n", (unsigned long long)g_presents, snd,
+           int(paused), ch ? *ch : nullptr, r);
+  }
+  return r;
+}
+using SetPausedFn = int(WINAPI*)(void*, bool);
+SetPausedFn r_set_paused;
+int WINAPI SetPausedHook(void* ch, bool p) {
+  if (g_music_ch.count(ch)) SNDLOG("snd %llu: setPaused %p %d\n", (unsigned long long)g_presents, ch, int(p));
+  return r_set_paused(ch, p);
+}
+using SetVolumeFn = int(WINAPI*)(void*, float);
+SetVolumeFn r_set_volume;
+int WINAPI SetVolumeHook(void* ch, float v) {
+  static void* last_ch = nullptr;
+  static float last_v = -1;
+  if (g_music_ch.count(ch) && (ch != last_ch || std::fabs(v - last_v) > 0.05f || (v == 0) != (last_v == 0))) {
+    SNDLOG("snd %llu: setVolume %p %.2f\n", (unsigned long long)g_presents, ch, v);
+    last_ch = ch;
+    last_v = v;
+  }
+  return r_set_volume(ch, v);
+}
+using SetModeFn = int(WINAPI*)(void*, unsigned);
+SetModeFn r_ch_set_mode, r_snd_set_mode;
+int WINAPI ChSetModeHook(void* ch, unsigned m) {
+  if (g_music_ch.count(ch)) SNDLOG("snd %llu: Channel::setMode %p %08x\n", (unsigned long long)g_presents, ch, m);
+  return r_ch_set_mode(ch, m);
+}
+int WINAPI SndSetModeHook(void* snd, unsigned m) {
+  if (g_streams.count(snd)) SNDLOG("snd %llu: Sound::setMode %p %08x\n", (unsigned long long)g_presents, snd, m);
+  return r_snd_set_mode(snd, m);
 }
 
 using CreateSoundFn = int(WINAPI*)(void*, const char*, unsigned, void*, void**);
@@ -476,7 +525,90 @@ int WINAPI CreateSound(void* sys, const char* name, unsigned mode, void* ex, voi
 int WINAPI CreateStream(void* sys, const char* name, unsigned mode, void* ex, void** out) {
   const int r = r_create_stream(sys, name, mode, ex, out);
   if (r == 0 && out) Record(202, *out, (mode & 0x800) ? "(memory)" : name);
+  if (r == 0 && out) {
+    g_streams.insert(*out);
+    SNDLOG("snd %llu: createStream %s mode %08x -> %p\n", (unsigned long long)g_presents,
+           (mode & 0x800) ? "(memory)" : name, mode, *out);
+  }
   return r;
+}
+
+// ---- the music in a state (owner, 2026-12-04: "when we load a save, the music keeps playing unbroken ... levels are
+// playing the wrong music"). The game plays each track as a looping stream: at a track change it pauses the old
+// channel, releases the stream (held back above), makes the next stream and plays it (TXKPC_SNDLOG). A load put back
+// the game's memory - its channel handle too - but the channel playing was this session's, which nothing pointed at
+// any more: it played on, and the saved track never started. So a save records the music channel (its handle, stream,
+// position, volume, paused) after the objects; a load pauses this session's music channels, plays the saved stream on
+// a new channel from the saved position and maps the saved handle to it. States without the record: as before.
+struct MusicRec {
+  uint32_t magic = 0x4353554d;   // "MUSC"
+  uint32_t ch = 0, snd = 0, pos_ms = 0;
+  float vol = 1;
+  uint32_t paused = 0, playing = 0;
+};
+template <class F> F Fmod(const char* name) {
+  HMODULE m = GetModuleHandleA("fmod.dll");
+  return m ? reinterpret_cast<F>(GetProcAddress(m, name)) : nullptr;
+}
+struct FmodCalls {
+  int(WINAPI* is_playing)(void*, bool*) = Fmod<decltype(is_playing)>("?isPlaying@ChannelControl@FMOD@@QAG?AW4FMOD_RESULT@@PA_N@Z");
+  int(WINAPI* get_paused)(void*, bool*) = Fmod<decltype(get_paused)>("?getPaused@ChannelControl@FMOD@@QAG?AW4FMOD_RESULT@@PA_N@Z");
+  int(WINAPI* set_paused)(void*, bool) = Fmod<decltype(set_paused)>("?setPaused@ChannelControl@FMOD@@QAG?AW4FMOD_RESULT@@_N@Z");
+  int(WINAPI* get_volume)(void*, float*) = Fmod<decltype(get_volume)>("?getVolume@ChannelControl@FMOD@@QAG?AW4FMOD_RESULT@@PAM@Z");
+  int(WINAPI* set_volume)(void*, float) = Fmod<decltype(set_volume)>("?setVolume@ChannelControl@FMOD@@QAG?AW4FMOD_RESULT@@M@Z");
+  int(WINAPI* get_position)(void*, unsigned*, unsigned) =
+      Fmod<decltype(get_position)>("?getPosition@Channel@FMOD@@QAG?AW4FMOD_RESULT@@PAII@Z");
+  int(WINAPI* set_position)(void*, unsigned, unsigned) =
+      Fmod<decltype(set_position)>("?setPosition@Channel@FMOD@@QAG?AW4FMOD_RESULT@@II@Z");
+  int(WINAPI* get_sound)(void*, void**) = Fmod<decltype(get_sound)>("?getCurrentSound@Channel@FMOD@@QAG?AW4FMOD_RESULT@@PAPAVSound@2@@Z");
+  int(WINAPI* play)(void*, void*, void*, bool, void**) =
+      Fmod<decltype(play)>("?playSound@System@FMOD@@QAG?AW4FMOD_RESULT@@PAVSound@2@PAVChannelGroup@2@_NPAPAVChannel@2@@Z");
+  bool ok() const {
+    return is_playing && get_paused && set_paused && get_volume && set_volume && get_position && set_position && get_sound && play;
+  }
+};
+const FmodCalls& Fm() {
+  static const FmodCalls f;
+  return f;
+}
+MusicRec CurrentMusic() {
+  MusicRec m;
+  const FmodCalls& f = Fm();
+  bool playing = false, paused = false;
+  void* snd = nullptr;
+  if (!g_cur_ch || !f.ok() || f.is_playing(g_cur_ch, &playing) != 0 || !playing || f.get_sound(g_cur_ch, &snd) != 0)
+    return m;
+  unsigned pos = 0;
+  float vol = 1;
+  f.get_position(g_cur_ch, &pos, 1 /* FMOD_TIMEUNIT_MS */);
+  f.get_volume(g_cur_ch, &vol);
+  f.get_paused(g_cur_ch, &paused);
+  m.ch = uint32_t(uintptr_t(g_cur_ch));
+  m.snd = uint32_t(uintptr_t(snd));
+  m.pos_ms = pos;
+  m.vol = vol;
+  m.paused = paused;
+  m.playing = 1;
+  return m;
+}
+
+// (TXKPC_SNDLOG) every 600 Presents: the music channels heard (playing, not paused).
+void MusicReport() {
+  if (!g_sndlog || g_presents % 600 || !Fm().ok()) return;
+  std::string out;
+  for (void* c : g_music_ch) {
+    bool pl = false, pa = true;
+    void* snd = nullptr;
+    if (Fm().is_playing(c, &pl) != 0 || !pl || Fm().get_paused(c, &pa) != 0 || pa) continue;
+    Fm().get_sound(c, &snd);
+    std::string name = "?";
+    for (const Obj& o : g_objs)
+      if (o.kind == 202 && o.ptr == uint32_t(uintptr_t(snd))) name = o.name.substr(o.name.find_last_of('\\') + 1);
+    char b[160];
+    std::snprintf(b, sizeof(b), " %p (%s)", c, name.c_str());
+    out += b;
+  }
+  Log("snd %llu: heard:%s\n", (unsigned long long)g_presents, out.empty() ? " none" : out.c_str());
 }
 
 // Research: a crash after a load, logged (where, what it touched, the registers, return addresses on the stack).
@@ -609,6 +741,19 @@ void Install() {
              reinterpret_cast<void*>(&CreateSound), reinterpret_cast<void**>(&r_create_sound));
   HookImport("fmod.dll", "?createStream@System@FMOD@@QAG?AW4FMOD_RESULT@@PBDIPAUFMOD_CREATESOUNDEXINFO@@PAPAVSound@2@@Z",
              reinterpret_cast<void*>(&CreateStream), reinterpret_cast<void**>(&r_create_stream));
+  HookImport("fmod.dll", "?playSound@System@FMOD@@QAG?AW4FMOD_RESULT@@PAVSound@2@PAVChannelGroup@2@_NPAPAVChannel@2@@Z",
+             reinterpret_cast<void*>(&PlaySoundHook), reinterpret_cast<void**>(&r_play_sound));
+  if (g_sndlog) {
+    HookImport("fmod.dll", "?setPaused@ChannelControl@FMOD@@QAG?AW4FMOD_RESULT@@_N@Z",
+               reinterpret_cast<void*>(&SetPausedHook), reinterpret_cast<void**>(&r_set_paused));
+    HookImport("fmod.dll", "?setVolume@ChannelControl@FMOD@@QAG?AW4FMOD_RESULT@@M@Z",
+               reinterpret_cast<void*>(&SetVolumeHook), reinterpret_cast<void**>(&r_set_volume));
+    HookImport("fmod.dll", "?setMode@Channel@FMOD@@QAG?AW4FMOD_RESULT@@I@Z",
+               reinterpret_cast<void*>(&ChSetModeHook), reinterpret_cast<void**>(&r_ch_set_mode));
+    HookImport("fmod.dll", "?setMode@Sound@FMOD@@QAG?AW4FMOD_RESULT@@I@Z",
+               reinterpret_cast<void*>(&SndSetModeHook), reinterpret_cast<void**>(&r_snd_set_mode));
+    Log("arena: sound log on\n");
+  }
   if (HookImport("kernel32.dll", "GetEnvironmentStringsW", reinterpret_cast<void*>(&GetEnv), reinterpret_cast<void**>(&r_getenv)) &&
       HookImport("kernel32.dll", "FreeEnvironmentStringsW", reinterpret_cast<void*>(&FreeEnv), reinterpret_cast<void**>(&r_freeenv)))
     Log("arena: the game's runtime gets an empty environment\n");
@@ -918,6 +1063,12 @@ bool SaveFile(const char* path) {
       z.Put(o.name.data(), len);
     }
   }
+  {   // the music (optional at load: older states end above)
+    const MusicRec mr = CurrentMusic();
+    z.Put(&mr, sizeof(mr));
+    Log("arena: music: %s channel %08x stream %08x at %u ms, volume %.2f%s\n", mr.playing ? "playing" : "none", mr.ch,
+        mr.snd, mr.pos_ms, mr.vol, mr.paused ? ", paused" : "");
+  }
   const bool ok = z.Finish();
   const long bytes = std::ftell(f);
   const bool closed = std::fclose(f) == 0;
@@ -1022,6 +1173,8 @@ bool LoadFile(const char* path) {
     ok = ok && z.Get(name.data(), len);
     if (ok) old_objs.push_back({kind, ptr, std::move(name)});
   }
+  MusicRec music{};
+  const bool have_music = ok && z.Get(&music, sizeof(music)) && music.magic == MusicRec{}.magic;
   std::fclose(f);
   if (!ok) {
     Log("arena: state file %s unusable\n", path);
@@ -1061,8 +1214,10 @@ bool LoadFile(const char* path) {
         void* snd = nullptr;
         if (!found && r_create_stream && o.name != "(memory)" &&
             r_create_stream(reinterpret_cast<void*>(uintptr_t(now_by_kind[200].empty() ? 0 : now_by_kind[200][0])),
-                            o.name.c_str(), 0 /* FMOD_DEFAULT */, nullptr, &snd) == 0)
+                            o.name.c_str(), 0x0a /* as the game: FMOD_LOOP_NORMAL | FMOD_2D */, nullptr, &snd) == 0) {
           found = uint32_t(uintptr_t(snd));
+          g_streams.insert(snd);
+        }
         if (found) objmap[o.ptr] = found; else ++n_obj_missing;
         continue;
       }
@@ -1071,6 +1226,34 @@ bool LoadFile(const char* path) {
       if (k < v.size()) objmap[o.ptr] = v[k];
       else { ++n_obj_missing; Log("arena: no counterpart for object kind %d #%zu (%08x)\n", o.kind, k, o.ptr); }
     }
+  }
+  if (have_music && Fm().ok()) {
+    const FmodCalls& fm = Fm();
+    for (void* c : g_music_ch) fm.set_paused(c, true);   // this session's: nothing in the state points at them
+    std::string how = "none saved";
+    if (music.playing) {
+      auto it = objmap.find(music.snd);
+      void* ch = nullptr;
+      void* sys = reinterpret_cast<void*>(uintptr_t(g_objs.empty() ? 0 : [&] {
+        for (const Obj& o : g_objs) if (o.kind == 200) return o.ptr;
+        return 0u;
+      }()));
+      if (it == objmap.end()) how = "its stream not found";
+      else if (!sys || fm.play(sys, reinterpret_cast<void*>(uintptr_t(it->second)), nullptr, true, &ch) != 0 || !ch)
+        how = "could not play it";
+      else {
+        fm.set_position(ch, music.pos_ms, 1 /* FMOD_TIMEUNIT_MS */);
+        fm.set_volume(ch, music.vol);
+        fm.set_paused(ch, music.paused != 0);
+        g_music_ch.insert(ch);
+        g_cur_ch = ch;
+        objmap[music.ch] = uint32_t(uintptr_t(ch));
+        char b[96];
+        std::snprintf(b, sizeof(b), "channel %08x -> %p at %u ms", music.ch, ch, music.pos_ms);
+        how = b;
+      }
+    }
+    Log("arena: music: %zu channels of this session paused; saved music: %s\n", g_music_ch.size(), how.c_str());
   }
   size_t n_rtv = 0;
   for (const SavedRtv& r : saved_rtvs) {
