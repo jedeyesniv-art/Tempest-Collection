@@ -73,13 +73,14 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
 ## Where we are (2026-12-04)
-- 2026-12-04: **TxK 2015 PC beta** (Frogacuda's gift; NOTES.md "TxK 2015 PC beta"): the Jan 2015 TxK VR demo +
-  his TxKLauncher in `TxK VR Demo\` (gitignored), chosen with UP / DOWN on the TxK entry (PC BETA, and PC BETA VR
-  when an OpenXR runtime is there - untested, no headset). Our menu inside the beta (Back; its Back on LB; volume,
-  bindings, halo, game speed): src\txkpc helper DLL. Play folder refreshed (launcher + game\TxK VR Demo, before
-  the VR step and the menu). Not released / pushed yet;
-  owner to play-test (pad, VR) and decide on the tile art and shipping his launcher.
-- 2026-12-03: **v1.4.2 released** (latest): TxK performance (surface sync off, GPU present, --perf; NOTES.md "TxK
+- 2026-12-04: **v1.5.0 released** (latest): **TxK 2015 PC beta** (Frogacuda's gift, SHIPPED in the release; NOTES.md
+  "TxK 2015 PC beta" and after): the Jan 2015 TxK VR demo + his TxKLauncher in `TxK VR Demo\` (gitignored), UP / DOWN
+  on TxK (PC BETA; PC BETA VR with an OpenXR runtime - untested). Our helper (src\txkpc, xinput1_3.dll): menu on Back
+  (its Back on LB), bindings, volume, save states with music (arena.h), camera follow, PlayStation pads, Steam Input
+  (import -> internal function), Deck (Wine AppDefaults DllOverrides). Own tile art (txk_pc.png), credit line + X opens
+  his repo. Also: T81 spinner only reversed in play, Tempest Tubes on the launcher tile; SG / T4K own copies under
+  Proton via registry. Play folder refreshed. Untested: VR, a state loaded after a reboot.
+- 2026-12-03: **v1.4.2 released**: TxK performance (surface sync off, GPU present, --perf; NOTES.md "TxK
   performance"), no shader notice, Vulkan held; arcade Tempest spinner direction; T3K pad buttons in Mouse mode,
   Aspect ratio Auto (default) + 16:10; held-button lag report not reproduced (T3K_HOLD_BUTTONS). Play folder
   refreshed (5 exes, .2026-12-03.bak).
