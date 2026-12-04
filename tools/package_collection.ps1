@@ -279,7 +279,8 @@ $texts = @(
     @("MAME (libretro) - COPYING.txt", "mame-libretro\COPYING"),
     @("Vita3K (libretro) - COPYING.txt", "vita3k-libretro\COPYING.txt"),
     @("SDL 3 - LICENSE.txt", "SDL\LICENSE.txt"),
-    @("libsndfile - COPYING.txt", "libsndfile\COPYING")
+    @("libsndfile - COPYING.txt", "libsndfile\COPYING"),
+    @("miniz - LICENSE.txt", "miniz\LICENSE")
 )
 foreach ($t in $texts) { Copy-Item (Join-Path $tp $t[1]) (Join-Path $lic $t[0]) }
 foreach ($core in @("mame-libretro", "vita3k-libretro")) {

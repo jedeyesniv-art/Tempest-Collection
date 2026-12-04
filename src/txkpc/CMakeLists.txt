@@ -24,9 +24,9 @@ add_custom_command(OUTPUT "${SH}/overlay_vs.h" "${SH}/overlay_ps.h"
 
 add_library(txkpc_helper SHARED txkpc_helper.cpp "${TOP}/src/menu.cpp" "${TOP}/src/pixfont.cpp"
             "${TOP}/src/controls.cpp" "${TOP}/src/settings.cpp" "${TOP}/src/volume.cpp" xinput.def
-            "${SH}/overlay_vs.h" "${SH}/overlay_ps.h")
+            "${SH}/overlay_vs.h" "${SH}/overlay_ps.h" "${TOP}/third_party/miniz/miniz.c")
 set_target_properties(txkpc_helper PROPERTIES OUTPUT_NAME xinput1_3)
-target_include_directories(txkpc_helper PRIVATE "${SH}")
+target_include_directories(txkpc_helper PRIVATE "${SH}" "${TOP}/third_party/miniz")
 target_compile_definitions(txkpc_helper PRIVATE _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)
 target_link_libraries(txkpc_helper PRIVATE SDL3::SDL3-static d3d11 dxgi user32)
 # a map file (to find a crash offset in the event log)

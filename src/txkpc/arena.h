@@ -11,6 +11,8 @@
 // Included by txkpc_helper.cpp.
 #pragma once
 
+#include "miniz.h"
+
 namespace arena {
 
 constexpr size_t kReserve = size_t(512) << 20;   // 512 MB of address space (the exe is not large address aware: 2 GB)
@@ -44,6 +46,7 @@ State* g_st = nullptr;
 HANDLE g_fake = nullptr;   // the handle the game got for its heap
 SRWLOCK g_lock = SRWLOCK_INIT;
 bool g_on = false;
+std::string g_why;   // the last save / load failure, for the player (the log has the details)
 
 size_t ClassSize(int c) {
   if (c < 64) return size_t(c + 1) * 16;   // 16 .. 1024
@@ -568,7 +571,10 @@ void InstallSkew() {
 }
 
 void Install() {
-  if (!std::getenv("TXKPC_ARENA")) return;
+  if (const char* e = std::getenv("TXKPC_ARENA"); e && std::strcmp(e, "0") == 0) {
+    Log("arena: off (TXKPC_ARENA=0)\n");
+    return;
+  }
   InstallSkew();
   AddVectoredExceptionHandler(1, &CrashLog);
   // At a fixed address (the same in every session: pointers into it mean the same next time), else anywhere.
@@ -706,8 +712,11 @@ void TakeBaseline() {
       unsigned(g_st->allocs), unsigned(g_baseline.exe));
 }
 
+// A state file: this header, then one deflate stream (miniz, level 1: ~0.5 s, 214 MB -> ~25 MB): the heap, .data,
+// the start-up baseline's heap and .data, the baseline's exe place, the buffers (old pointer, description, contents),
+// the render target views, the session's objects in creation order (kind, pointer, name).
 struct FileHeader {
-  uint32_t magic = 0x534b5854, version = 2;
+  uint32_t magic = 0x534b5854, version = 3;
   uint32_t exe, exe_size, arena;
   uint32_t heap_words, data_words, base_heap_words, base_data_words, nbufs, nrtvs;
 };
@@ -772,12 +781,64 @@ void WriteMap(const char* path) {
   std::fclose(f);
 }
 
+// Deflate into a file, a piece at a time (no copy of the whole state: the 32-bit game has ~1 GB of address space).
+struct ZOut {
+  FILE* f;
+  mz_stream z{};
+  std::vector<unsigned char> buf = std::vector<unsigned char>(1 << 20);
+  bool ok;
+  explicit ZOut(FILE* file) : f(file) { ok = mz_deflateInit(&z, 1) == MZ_OK; }
+  ~ZOut() { mz_deflateEnd(&z); }
+  void Put(const void* p, size_t n, bool finish = false) {
+    z.next_in = static_cast<const unsigned char*>(p);
+    z.avail_in = static_cast<mz_uint32>(n);
+    while (ok) {
+      z.next_out = buf.data();
+      z.avail_out = static_cast<mz_uint32>(buf.size());
+      const int r = mz_deflate(&z, finish ? MZ_FINISH : MZ_NO_FLUSH);
+      const size_t got = buf.size() - z.avail_out;
+      if (got && std::fwrite(buf.data(), 1, got, f) != got) ok = false;
+      if (r == MZ_STREAM_END) break;
+      if (r != MZ_OK && r != MZ_BUF_ERROR) { ok = false; break; }
+      if (!finish && z.avail_in == 0 && z.avail_out != 0) break;
+    }
+  }
+  bool Finish() { Put(nullptr, 0, true); return ok; }
+};
+struct ZIn {
+  FILE* f;
+  mz_stream z{};
+  std::vector<unsigned char> buf = std::vector<unsigned char>(1 << 20);
+  bool ok;
+  explicit ZIn(FILE* file) : f(file) { ok = mz_inflateInit(&z) == MZ_OK; }
+  ~ZIn() { mz_inflateEnd(&z); }
+  bool Get(void* p, size_t n) {
+    z.next_out = static_cast<unsigned char*>(p);
+    z.avail_out = static_cast<mz_uint32>(n);
+    while (ok && z.avail_out) {
+      if (!z.avail_in) {   // (at the file's end miniz may still hold output: inflate is called with no input then)
+        const size_t got = std::fread(buf.data(), 1, buf.size(), f);
+        z.next_in = buf.data();
+        z.avail_in = static_cast<mz_uint32>(got);
+      }
+      const int r = mz_inflate(&z, MZ_NO_FLUSH);
+      if (r == MZ_STREAM_END) { if (z.avail_out) ok = false; break; }
+      if (r != MZ_OK) { ok = false; break; }
+    }
+    return ok;
+  }
+};
+
 bool SaveFile(const char* path) {
-  if (!g_on || g_baseline.heap.empty() || !g_device) return false;
+  g_why.clear();
+  if (!g_on || g_baseline.heap.empty() || !g_device) { g_why = "Save states are off"; return false; }
+  const uint64_t t_start = GetTickCount64();
   size_t dn = 0;
   BYTE* d = DataSection(&dn);
-  FILE* f = std::fopen(path, "wb");
-  if (!f) return false;
+  const std::string tmp = std::string(path) + ".tmp";
+  FILE* f = std::fopen(tmp.c_str(), "wb");
+  if (!f) { g_why = "Cannot write the state file"; return false; }
+  ZOut z(f);
   // the live buffers' contents
   ID3D11DeviceContext* ctx = nullptr;
   g_device->GetImmediateContext(&ctx);
@@ -801,12 +862,12 @@ bool SaveFile(const char* path) {
   ReleaseSRWLockExclusive(&g_buf_lock);
   fh.nrtvs = uint32_t(rtvs.size());
   std::fwrite(&fh, sizeof(fh), 1, f);
-  std::fwrite(g_base, 4, fh.heap_words, f);
-  std::fwrite(d, 4, fh.data_words, f);
+  z.Put(g_base, size_t(fh.heap_words) * 4);
+  z.Put(d, size_t(fh.data_words) * 4);
   ReleaseSRWLockExclusive(&g_lock);
-  std::fwrite(g_baseline.heap.data(), 4, g_baseline.heap.size(), f);
-  std::fwrite(g_baseline.data.data(), 4, g_baseline.data.size(), f);
-  std::fwrite(&g_baseline.exe, 4, 1, f);
+  z.Put(g_baseline.heap.data(), g_baseline.heap.size() * 4);
+  z.Put(g_baseline.data.data(), g_baseline.data.size() * 4);
+  z.Put(&g_baseline.exe, 4);
   for (auto& [b, desc] : live) {
     D3D11_BUFFER_DESC sd = desc;
     sd.Usage = D3D11_USAGE_STAGING;
@@ -825,46 +886,81 @@ bool SaveFile(const char* path) {
       st->Release();
     }
     const uint32_t old = uint32_t(uintptr_t(b));
-    std::fwrite(&old, 4, 1, f);
-    std::fwrite(&desc, sizeof(desc), 1, f);
-    std::fwrite(bytes.data(), 1, bytes.size(), f);
+    z.Put(&old, 4);
+    z.Put(&desc, sizeof(desc));
+    z.Put(bytes.data(), bytes.size());
   }
   for (auto& [v, lr] : rtvs) {
     const uint32_t ov = uint32_t(uintptr_t(v)), orr = uint32_t(uintptr_t(lr.res)), hd = lr.has_desc;
-    std::fwrite(&ov, 4, 1, f);
-    std::fwrite(&orr, 4, 1, f);
-    std::fwrite(&hd, 4, 1, f);
-    std::fwrite(&lr.desc, sizeof(lr.desc), 1, f);
+    z.Put(&ov, 4);
+    z.Put(&orr, 4);
+    z.Put(&hd, 4);
+    z.Put(&lr.desc, sizeof(lr.desc));
   }
   ctx->Release();
-  std::fclose(f);
-  WriteMap((std::string(path) + ".map.txt").c_str());
-  LogOtherHeaps();
-  Log("arena: state file %s: %u KB heap, %u buffers\n", path, unsigned(fh.heap_words / 256), fh.nbufs);
+  {   // the session's objects, in creation order
+    AcquireSRWLockExclusive(&g_obj_lock);
+    const std::vector<Obj> objs = g_objs;
+    ReleaseSRWLockExclusive(&g_obj_lock);
+    const uint32_t n = uint32_t(objs.size());
+    z.Put(&n, 4);
+    for (const Obj& o : objs) {
+      const int32_t kind = o.kind;
+      const uint32_t ptr = o.ptr, len = uint32_t(o.name.size());
+      z.Put(&kind, 4);
+      z.Put(&ptr, 4);
+      z.Put(&len, 4);
+      z.Put(o.name.data(), len);
+    }
+  }
+  const bool ok = z.Finish();
+  const long bytes = std::ftell(f);
+  const bool closed = std::fclose(f) == 0;
+  if (!ok || !closed || !MoveFileExA(tmp.c_str(), path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    DeleteFileA(tmp.c_str());
+    g_why = "Cannot write the state file";
+    Log("arena: state file %s: writing failed\n", path);
+    return false;
+  }
+  if (std::getenv("TXKPC_MAPFILE")) {   // (research)
+    WriteMap((std::string(path) + ".map.txt").c_str());
+    LogOtherHeaps();
+  }
+  Log("arena: state file %s: %u KB heap, %u buffers, %ld KB on disk, %llu ms\n", path, unsigned(fh.heap_words / 256),
+      fh.nbufs, bytes >> 10, (unsigned long long)(GetTickCount64() - t_start));
   return true;
 }
 
 bool LoadFile(const char* path) {
-  if (!g_on || g_baseline.heap.empty() || !g_device) return false;
+  g_why.clear();
+  if (!g_on || g_baseline.heap.empty() || !g_device) { g_why = "Save states are off"; return false; }
+  const uint64_t t_start = GetTickCount64();
   FILE* f = std::fopen(path, "rb");
-  if (!f) return false;
+  if (!f) { g_why = "This slot is empty"; return false; }
   FileHeader fh;
-  bool ok = std::fread(&fh, sizeof(fh), 1, f) == 1 && fh.magic == FileHeader{}.magic && fh.version == 2 &&
+  bool ok = std::fread(&fh, sizeof(fh), 1, f) == 1 && fh.magic == FileHeader{}.magic && fh.version == 3 &&
             fh.arena == uint32_t(uintptr_t(g_base));
+  if (!ok) {
+    Log("arena: %s: refused - not a state file of this version\n", path);
+    g_why = "This state is from another version";
+    std::fclose(f);
+    return false;
+  }
+  ZIn z(f);
   size_t dn = 0;
   BYTE* d = DataSection(&dn);
   ok = ok && fh.data_words == dn / 4 && fh.exe_size == ExeSize();
   if (ok && fh.exe != uint32_t(ExeBase())) {   // (see RelaunchFixed: pointers into the exe can't be told from data)
     Log("arena: %s: refused - saved with the exe at %08x, now at %08x\n", path, fh.exe, unsigned(ExeBase()));
+    g_why = "This state can't be loaded here";
     std::fclose(f);
     return false;
   }
   std::vector<uint32_t> S(ok ? fh.heap_words : 0), SD(ok ? fh.data_words : 0), BA(ok ? fh.base_heap_words : 0),
       BAD(ok ? fh.base_data_words : 0);
   uint32_t base_exe = 0;
-  ok = ok && std::fread(S.data(), 4, S.size(), f) == S.size() && std::fread(SD.data(), 4, SD.size(), f) == SD.size() &&
-       std::fread(BA.data(), 4, BA.size(), f) == BA.size() && std::fread(BAD.data(), 4, BAD.size(), f) == BAD.size() &&
-       std::fread(&base_exe, 4, 1, f) == 1;
+  ok = ok && z.Get(S.data(), S.size() * 4) && z.Get(SD.data(), SD.size() * 4) && z.Get(BA.data(), BA.size() * 4) &&
+       z.Get(BAD.data(), BAD.size() * 4) && z.Get(&base_exe, 4);
   // The two sessions' start-ups must have laid the heap out alike (the game's stack and registers hold this session's
   // addresses when the load returns to it): every block at the same place with the same class and size.
   if (ok) {
@@ -885,6 +981,7 @@ bool LoadFile(const char* path) {
     if (!same) {
       Log("arena: %s: refused - this session's start-up laid the heap out differently (sizes %zu / %zu words, first "
           "difference at +%zx after %zu blocks)\n", path, BA.size(), NB.size(), bad_at, blocks);
+      g_why = "This state can't be loaded here";
       std::fclose(f);
       return false;
     }
@@ -897,9 +994,9 @@ bool LoadFile(const char* path) {
   for (uint32_t i = 0; ok && i < fh.nbufs; ++i) {
     uint32_t old = 0;
     D3D11_BUFFER_DESC desc;
-    ok = std::fread(&old, 4, 1, f) == 1 && std::fread(&desc, sizeof(desc), 1, f) == 1;
+    ok = z.Get(&old, 4) && z.Get(&desc, sizeof(desc));
     std::vector<BYTE> bytes(ok ? desc.ByteWidth : 0);
-    ok = ok && std::fread(bytes.data(), 1, bytes.size(), f) == bytes.size();
+    ok = ok && z.Get(bytes.data(), bytes.size());
     if (!ok) break;
     D3D11_SUBRESOURCE_DATA init{bytes.data(), 0, 0};
     ID3D11Buffer* nb = nullptr;
@@ -908,10 +1005,25 @@ bool LoadFile(const char* path) {
   struct SavedRtv { uint32_t view, res, has_desc; D3D11_RENDER_TARGET_VIEW_DESC desc; };
   std::vector<SavedRtv> saved_rtvs(ok ? fh.nrtvs : 0);
   for (SavedRtv& r : saved_rtvs)
-    ok = ok && std::fread(&r.view, 4, 1, f) == 1 && std::fread(&r.res, 4, 1, f) == 1 &&
-         std::fread(&r.has_desc, 4, 1, f) == 1 && std::fread(&r.desc, sizeof(r.desc), 1, f) == 1;
+    ok = ok && z.Get(&r.view, 4) && z.Get(&r.res, 4) && z.Get(&r.has_desc, 4) && z.Get(&r.desc, sizeof(r.desc));
+  std::vector<Obj> old_objs;
+  uint32_t n_objs = 0;
+  ok = ok && z.Get(&n_objs, 4) && n_objs < 1000000;
+  for (uint32_t i = 0; ok && i < n_objs; ++i) {
+    int32_t kind = 0;
+    uint32_t ptr = 0, len = 0;
+    ok = z.Get(&kind, 4) && z.Get(&ptr, 4) && z.Get(&len, 4) && len < 4096;
+    std::string name(ok ? len : 0, '\0');
+    ok = ok && z.Get(name.data(), len);
+    if (ok) old_objs.push_back({kind, ptr, std::move(name)});
+  }
   std::fclose(f);
-  if (!ok) { Log("arena: state file %s unusable\n", path); return false; }
+  if (!ok) {
+    Log("arena: state file %s unusable\n", path);
+    g_why = "This state file is damaged";
+    for (auto& [o, n] : bufmap) reinterpret_cast<ID3D11Buffer*>(uintptr_t(n))->Release();
+    return false;
+  }
   const std::vector<uint32_t>& BB = g_baseline.heap;
   const std::vector<uint32_t>& BBD = g_baseline.data;
   const uint32_t exe_lo = fh.exe, exe_hi = fh.exe + fh.exe_size, delta = uint32_t(ExeBase()) - fh.exe;
@@ -925,16 +1037,7 @@ bool LoadFile(const char* path) {
   std::unordered_map<uint32_t, uint32_t> objmap;
   size_t n_obj_old = 0, n_obj_missing = 0;
   {
-    std::vector<Obj> old;
-    FILE* m = std::fopen((std::string(path) + ".map.txt").c_str(), "r");
-    char line[1024];
-    while (m && std::fgets(line, sizeof(line), m)) {
-      unsigned idx, ptr;
-      int kind;
-      char name[768] = "";
-      if (std::sscanf(line, "obj %u %d %x %767[^\n]", &idx, &kind, &ptr, name) >= 3) old.push_back({kind, ptr, name});
-    }
-    if (m) std::fclose(m);
+    const std::vector<Obj>& old = old_objs;
     n_obj_old = old.size();
     AcquireSRWLockExclusive(&g_obj_lock);
     const std::vector<Obj> now = g_objs;
@@ -995,15 +1098,16 @@ bool LoadFile(const char* path) {
   (void)base_exe_lo; (void)base_exe_hi; (void)ar_lo; (void)ar_hi; (void)BA; (void)BB; (void)n_obj_old;
   AcquireSRWLockExclusive(&g_lock);
   const size_t committed = g_st->committed;
-  if (!CommitTo(S.size() * 4)) { ReleaseSRWLockExclusive(&g_lock); return false; }
+  if (!CommitTo(S.size() * 4)) { ReleaseSRWLockExclusive(&g_lock); g_why = "Not enough memory to load"; return false; }
   const size_t now_committed = g_st->committed;
   std::memcpy(g_base, S.data(), S.size() * 4);
   g_st->committed = std::max(committed, now_committed);
   std::memcpy(d, SD.data(), SD.size() * 4);
   ReleaseSRWLockExclusive(&g_lock);
-  Log("arena: loaded %s (v2): exe %08x -> %08x; %zu objects mapped (%zu missing); words: %zu .data kept from this "
-      "session, %zu exe, %zu buffers (%zu made), %zu objects\n", path, fh.exe, unsigned(ExeBase()), map_size, conflicts,
-      n_base, n_exe, n_buf, bufmap.size(), n_map);
+  Log("arena: loaded %s (v3, %llu ms): exe %08x -> %08x; %zu objects mapped (%zu missing); words: %zu .data kept from "
+      "this session, %zu exe, %zu buffers (%zu made), %zu objects\n", path,
+      (unsigned long long)(GetTickCount64() - t_start), fh.exe, unsigned(ExeBase()), map_size, conflicts, n_base, n_exe,
+      n_buf, bufmap.size(), n_map);
   return true;
 }
 

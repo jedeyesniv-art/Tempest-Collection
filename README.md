@@ -209,7 +209,8 @@ Git Bash, Python 3 with Pillow for the art tools.
 - [Virtual Jaguar libretro](https://github.com/libretro/virtualjaguar-libretro) (GPL-3.0),
   [MAME](https://github.com/libretro/mame) (GPL-2.0+),
   [Vita3K libretro](https://github.com/WizzardSK/vita3k-libretro) (GPL-2.0),
-  [SDL 3](https://libsdl.org) (zlib), [libsndfile](https://libsndfile.github.io/libsndfile/) (LGPL-2.1).
+  [SDL 3](https://libsdl.org) (zlib), [libsndfile](https://libsndfile.github.io/libsndfile/) (LGPL-2.1),
+  [miniz](https://github.com/richgel999/miniz) (MIT; TxK PC beta save states).
   Programs containing GPL code (`t2k.exe`, the cores) are distributed under the GPL; the release's `licences` folder
   has every licence text and says where each part's source is.
 - Made with [Claude Code](https://claude.com/claude-code).

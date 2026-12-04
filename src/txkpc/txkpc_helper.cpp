@@ -76,7 +76,12 @@ const char kDefaults[] =
     "# halo Frogacuda's launcher uses, original = the 2015 demo's own dot); the game's speed in ticks per second\n"
     "# (60 = as made; 75 = 25% faster, for 75 Hz VR headsets).\n"
     "halo = t4k\n"
-    "gameplay_hz = 60\n";
+    "gameplay_hz = 60\n"
+    "\n"
+    "# Save states (1 = on; read at the game's start: 0 runs the game exactly as without them); the menu's slot, 1 .. 5\n"
+    "# (files: userdata\\states\\txkpc_slotN.state).\n"
+    "txkpc_states = 1\n"
+    "state_slot = 1\n";
 
 FILE* g_log = nullptr;
 void Log(const char* fmt, ...) {
@@ -215,6 +220,26 @@ uint32_t HeldBits(const XINPUT_GAMEPAD& g) {
   return m;
 }
 
+namespace arena { extern bool g_on; }   // (arena.h, below)
+
+fs::path SlotPath() {
+  const int slot = std::clamp(int(settings::Num("state_slot", 1)), 1, 5);
+  return g_udir / "states" / ("txkpc_slot" + std::to_string(slot) + ".state");
+}
+
+// "Empty", or when the slot's state was saved ("4 Dec 21:07").
+std::string SlotInfo() {
+  WIN32_FILE_ATTRIBUTE_DATA a;
+  if (!GetFileAttributesExW(SlotPath().c_str(), GetFileExInfoStandard, &a)) return "Empty";
+  FILETIME local;
+  SYSTEMTIME t;
+  if (!FileTimeToLocalFileTime(&a.ftLastWriteTime, &local) || !FileTimeToSystemTime(&local, &t)) return "Saved";
+  static const char* const kMonths[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+  char b[32];
+  std::snprintf(b, sizeof(b), "%d %s %02d:%02d", t.wDay, kMonths[(t.wMonth + 11) % 12], t.wHour, t.wMinute);
+  return b;
+}
+
 void InstallMenu() {
   // Xbox buttons as the game has them; Back opens this menu, so the game's Back (options on the title, mode change on
   // the level select, quit from pause) moves to LB - as for the PS Vita TxK.
@@ -232,17 +257,20 @@ void InstallMenu() {
            {"Off", "25%", "50%", "75%", "100%", "125%", "150%"})->def_value = "1";
   p.Choice("Halo (next start)", "halo", {"t4k", "original"}, {"Tempest 4000 (Frogacuda's)", "Original 2015 dot"});
   p.Choice("Game speed (next start)", "gameplay_hz", {"60", "75"}, {"Normal (60 ticks)", "Faster (75 ticks, VR)"});
-  if (std::getenv("TXKPC_ARENA")) {   // (prototype)
-    p.Header("SAVE STATE (TEST)");
-    p.Button("Save state", menu::kSaveState, true);
-    p.Button("Load state", menu::kLoadState, true);
+  p.Header("SAVE STATES");
+  if (arena::g_on) {
+    p.Choice("Save slot", "state_slot", {"1", "2", "3", "4", "5"}, {"1", "2", "3", "4", "5"});
+    p.Button("  Save state", menu::kSaveState)->slot_info = true;
+    p.Button("  Load state", menu::kLoadState)->slot_info = true;
   }
+  p.Choice("Save states (next start)", "txkpc_states", {"1", "0"}, {"On", "Off"});
   p.Header("CONTROLS");
   p.Binds();
   p.Header("");
   p.ResetAll();
   p.Button("Return to launcher", menu::kQuit, true);
   menu::SetPage("TxK 2015 PC BETA - SETTINGS", std::move(p));
+  menu::SetSlotInfo(SlotInfo);
 }
 
 // ---- the game's XInput: bindings applied, Back held back for the menu ----
@@ -518,6 +546,7 @@ void DrawOverlay(ID3D11Texture2D* bb) {
   SDL_SetRenderDrawColor(g_ov.ren, 0, 0, 0, 0);
   SDL_RenderClear(g_ov.ren);
   menu::Draw(g_ov.ren, g_ov.mw, g_ov.mh);
+  menu::DrawToast(g_ov.ren, g_ov.mw, g_ov.mh, SDL_GetTicksNS());
   SDL_RenderPresent(g_ov.ren);
   D3D11_MAPPED_SUBRESOURCE m;
   if (SUCCEEDED(g_ov.ctx->Map(g_ov.menu_tex, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) {
@@ -679,9 +708,23 @@ void RunMenu(IDXGISwapChain* sc, UINT sync, ID3D11Texture2D* bb_first) {
       Log("menu: return to launcher\n");
       PostMessageW(hwnd, WM_CLOSE, 0, 0);
     }
-    const std::string state_file = (g_udir / "txkpc_state_test.bin").string();
-    if (action == menu::kSaveState) Log("save state: %s\n", arena::SaveFile(state_file.c_str()) ? "ok" : "FAILED");
-    if (action == menu::kLoadState) Log("load state: %s\n", arena::LoadFile(state_file.c_str()) ? "ok" : "FAILED");
+    if (action == menu::kSaveState || action == menu::kLoadState) {
+      const fs::path slot = SlotPath();
+      const std::string file = slot.string();
+      const std::string n = std::to_string(std::clamp(int(settings::Num("state_slot", 1)), 1, 5));
+      std::error_code ec;
+      if (action == menu::kSaveState) {
+        fs::create_directories(slot.parent_path(), ec);
+        const bool ok = arena::SaveFile(file.c_str());
+        Log("save state: %s\n", ok ? "ok" : "FAILED");
+        menu::Toast(ok ? "State saved in slot " + n : arena::g_why, SDL_GetTicksNS());
+      } else {
+        const bool ok = arena::LoadFile(file.c_str());
+        Log("load state: %s\n", ok ? "ok" : "FAILED");
+        if (ok) menu::Close();   // (back to the game at once)
+        else menu::Toast(arena::g_why, SDL_GetTicksNS());
+      }
+    }
     if (action != menu::kNone) Log("menu action %d\n", action);
     settings::Reload();
     ApplyGain();
@@ -809,10 +852,11 @@ void Start() {
              !std::getenv("TXKPC_OFF");
   Log("TxK PC beta helper: %ls, %s\n", game.filename().c_str(), g_active ? "menu on" : "forwarding only");
   if (!g_active) return;
-  arena::Install();
   g_udir = game.parent_path().parent_path().parent_path();
   settings::SetDefaultText(kDefaults);
   settings::Load((g_udir / "txkpc_settings.txt").string());
+  if (settings::Num("txkpc_states", 1) != 0) arena::Install();   // (before the game's runtime starts: it takes its heap)
+  else Log("save states off (setting)\n");
   volume::Init(g_udir, "txkpc");
   Log("settings: %ls\n", (g_udir / "txkpc_settings.txt").c_str());
   InstallMenu();

@@ -690,6 +690,19 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
     (~960-1000 MB free in play after a load; 1134 MB at start, the 512 MB arena reservation included).
   - Tests: MENU_HOME=1 (src/menu.cpp: every opening at the top, sections closed: scripts that open the menu more than
     once); the periodic XInput log line shows free address space + the largest block.
+  THE FEATURE (2026-12-04): ON BY DEFAULT in monitor mode (setting txkpc_states = 1, menu "Save states (next start)";
+  read at the game's start: Off runs the game exactly as before - no arena, no fixed-base relaunch; TXKPC_ARENA=0
+  also turns it off). Menu SAVE STATES: Save slot 1-5 (state_slot), Save state (stays open, toast "State saved in
+  slot N"), Load state (closes at once; else a toast: "This slot is empty", "...from another version", "...can't be
+  loaded here" (exe place / start-up layout), "...damaged"); both show the slot's save time. Files:
+  userdata\states\txkpc_slotN.state (written to .tmp, then replaced). FORMAT v3: the 44-byte header, then ONE deflate
+  stream (third_party/miniz 2.2.0, MIT, level 1, streamed in 1 MB pieces - no whole-state copy in the 32-bit process):
+  heap, .data, baseline heap + .data + exe place, buffers, RTVs, and the objects list (was the .map.txt side file,
+  now only with TXKPC_MAPFILE=1). Measured: 214 MB -> 21 MB, save 0.28 s, load 0.41 s. Tested: saved in slot 2 in one
+  session, the empty slot 3 refused with its toast, slot 2 loaded at the title of a fresh session: 18 shots over
+  2700 frames alike (the ~2% pixel difference = Frogacuda's bridge's background streaks, not saved; steady, not
+  growing). Pitfall found: at the file's end miniz still holds output with all input read - inflate must be called
+  with no input then (else "damaged").
 - First look (owner's PC, 4K): intro + title "TxK V1.06 - ENTER THE GROOVE TUBE" at 120 fps, ~3% CPU, 105 MB.
   Not tested yet: playing with a pad (XInput slot 1 only), VR (no headset here), the Deck / Proton, the demo's needs (legacy DirectX
   runtime, VC++ x86 + x64) on a clean PC. Screen captures need a DPI-aware process (else a 1920x1080 corner of 4K).
