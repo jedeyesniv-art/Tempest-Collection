@@ -470,7 +470,11 @@ void** FindImport(const char* dll, const char* name) {
     auto* names = reinterpret_cast<IMAGE_THUNK_DATA*>(base + (d->OriginalFirstThunk ? d->OriginalFirstThunk : d->FirstThunk));
     auto* iat = reinterpret_cast<IMAGE_THUNK_DATA*>(base + d->FirstThunk);
     for (; names->u1.AddressOfData; ++names, ++iat) {
-      if (IMAGE_SNAP_BY_ORDINAL(names->u1.Ordinal)) continue;
+      if (IMAGE_SNAP_BY_ORDINAL(names->u1.Ordinal)) {   // ("#2": by ordinal - the game's XInputGetState)
+        if (name[0] == '#' && IMAGE_ORDINAL(names->u1.Ordinal) == unsigned(std::atoi(name + 1)))
+          return reinterpret_cast<void**>(&iat->u1.Function);
+        continue;
+      }
       auto* ibn = reinterpret_cast<IMAGE_IMPORT_BY_NAME*>(base + names->u1.AddressOfData);
       if (std::strcmp(reinterpret_cast<char*>(ibn->Name), name) == 0) return reinterpret_cast<void**>(&iat->u1.Function);
     }
@@ -486,6 +490,50 @@ bool HookImport(const char* dll, const char* name, void* fn, void** orig) {
   *slot = fn;
   VirtualProtect(slot, sizeof(void*), old, &old);
   return true;
+}
+
+// ---- the game's XInputGetState import, pointed at GameGetState (below), not at this DLL's export: Steam's overlay
+// (Steam Input on) diverts the XInputGetState of every XInput DLL in the game to its own pad - ours too - so under
+// Steam the game read the raw pad: Back opened our menu AND the game's options, LB was the demo's own LB (owner,
+// 2026-12-04, Steam Controller; the log: our export counted 1 call in 4658 frames, 2000 by frame 2232 without Steam).
+// Our own reads (RealGetState: the system DLL) still get Steam's virtual pad. Checked every Present (KeepImport).
+DWORD WINAPI GameGetState(DWORD user, XINPUT_STATE* state);
+void** g_xi_slot = nullptr;
+// (TXKPC_TEST_STEAM_DETOUR=1, tests: our export diverted to the raw pad, as Steam's overlay does)
+DWORD WINAPI RawGetState(DWORD user, XINPUT_STATE* state) {
+  if (user != 0) return ERROR_DEVICE_NOT_CONNECTED;
+  bool ReadPad(XINPUT_STATE*);
+  ReadPad(state);
+  return ERROR_SUCCESS;
+}
+void TestSteamDetour(void* exported) {
+  BYTE jmp[5] = {0xE9};
+  const int32_t rel = int32_t(reinterpret_cast<BYTE*>(&RawGetState) - (static_cast<BYTE*>(exported) + 5));
+  std::memcpy(jmp + 1, &rel, 4);
+  DWORD old;
+  if (VirtualProtect(exported, 5, PAGE_EXECUTE_READWRITE, &old)) {
+    std::memcpy(exported, jmp, 5);
+    VirtualProtect(exported, 5, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), exported, 5);
+    Log("test: our XInputGetState export diverted to the raw pad (as Steam)\n");
+  }
+}
+void* g_detour_later = nullptr;   // (tests: the Steam-like diversion, from Present 300)
+void TestSteamDetour(void* exported);
+void KeepImport() {
+  if (g_detour_later && g_presents >= 300) {
+    TestSteamDetour(g_detour_later);
+    g_detour_later = nullptr;
+  }
+  if (!g_xi_slot) return;
+  if (*g_xi_slot == reinterpret_cast<void*>(&GameGetState)) return;
+  static int told = 0;
+  if (told++ < 3) Log("XInputGetState import was %p: set back to ours\n", *g_xi_slot);
+  DWORD old;
+  if (VirtualProtect(g_xi_slot, sizeof(void*), PAGE_READWRITE, &old)) {
+    *g_xi_slot = reinterpret_cast<void*>(&GameGetState);
+    VirtualProtect(g_xi_slot, sizeof(void*), old, &old);
+  }
 }
 
 #include "probe.h"
@@ -1000,6 +1048,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* sc, UINT sync, UINT flags)
     ++g_presents;
     ShotsFor(sc);
     ApplyCamera();
+    KeepImport();
     CamLog();
     probe::Tick(sc, g_presents);
     arena::DumpTick(g_presents);
@@ -1080,16 +1129,32 @@ void Start() {
       HookImport("txk_game_capture.dll", "_TxkDesktopRect@8", reinterpret_cast<void*>(&HookDesktopRect),
                  reinterpret_cast<void**>(&g_real_desktop_rect)))
     Log("desktop size for tests: %dx%d\n", g_test_w, g_test_h);
+  {
+    void* was = nullptr;
+    if (HookImport("xinput1_3.dll", "#2", reinterpret_cast<void*>(&GameGetState), &was) ||
+        HookImport("xinput1_3.dll", "XInputGetState", reinterpret_cast<void*>(&GameGetState), &was)) {
+      g_xi_slot = FindImport("xinput1_3.dll", "#2");
+      if (!g_xi_slot) g_xi_slot = FindImport("xinput1_3.dll", "XInputGetState");
+      Log("XInputGetState import -> ours (was %p)\n", was);
+      if (std::getenv("TXKPC_TEST_STEAM_DETOUR")) g_detour_later = was;
+      if (std::getenv("TXKPC_TEST_OLD_IMPORT")) {   // (tests: the import left on the export, as before)
+        DWORD old;
+        VirtualProtect(g_xi_slot, sizeof(void*), PAGE_READWRITE, &old);
+        *g_xi_slot = was;
+        VirtualProtect(g_xi_slot, sizeof(void*), old, &old);
+        g_xi_slot = nullptr;
+        Log("test: XInputGetState import left on the export\n");
+      }
+    } else {
+      Log("XInputGetState import not found\n");
+    }
+  }
   if (HookImport("fmod.dll", "FMOD_System_Create", reinterpret_cast<void*>(&HookSysCreate),
                  reinterpret_cast<void**>(&g_real_sys_create)))
     Log("FMOD_System_Create hooked\n");
 }
 
-}  // namespace
-
-extern "C" {
-
-DWORD WINAPI XInputGetState(DWORD user, XINPUT_STATE* state) {
+DWORD WINAPI GameGetState(DWORD user, XINPUT_STATE* state) {
   if (!g_active) {
     GetStateFn f = RealGetState();
     return f ? f(user, state) : ERROR_DEVICE_NOT_CONNECTED;
@@ -1102,6 +1167,12 @@ DWORD WINAPI XInputGetState(DWORD user, XINPUT_STATE* state) {
   if (user != 0) return ERROR_DEVICE_NOT_CONNECTED;
   return GameState(state);
 }
+
+}  // namespace
+
+extern "C" {
+
+DWORD WINAPI XInputGetState(DWORD user, XINPUT_STATE* state) { return GameGetState(user, state); }
 DWORD WINAPI XInputSetState(DWORD user, void* vib) {
   static auto f = reinterpret_cast<DWORD(WINAPI*)(DWORD, void*)>(Real("XInputSetState"));
   return f ? f(user, vib) : ERROR_DEVICE_NOT_CONNECTED;

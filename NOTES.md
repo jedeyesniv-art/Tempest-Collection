@@ -802,6 +802,16 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   folder path is as long as the saving one's (test: logs\txxxxxxxxxxxxxxxxxxxxxxxxxxx = as long as
   C:\JohnGames\TempestCollection\userdata\txk_pc). So states made on the PC won't load on the Deck (Z:\home\deck\...)
   and the reverse - refused with a message, no harm. Not fixed.
+- TxK PC BETA UNDER STEAM INPUT (owner, 2026-12-04, Steam Controller through the Steam shortcut): Back opened our menu
+  AND the game's options; LB acted as the demo's own LB (not our binding). The helper log had the right buttons (it
+  reads the system XInput: Steam's virtual pad), but our exported XInputGetState counted 1 call in 4658 frames (2000
+  by frame ~2230 without Steam): Steam's overlay diverts XInputGetState in every XInput DLL of the game - ours
+  included - to its pad, so the game read the raw pad. FIX: the game's import (XINPUT1_3 by ORDINAL #2 - FindImport
+  now matches "#n") points at GameGetState, an internal function, not at the export; KeepImport sets it back every
+  Present if anything rewrites it. Tests: TXKPC_TEST_STEAM_DETOUR=1 diverts our export to the raw pad from Present
+  300 (as Steam does after the first call); TXKPC_TEST_OLD_IMPORT=1 leaves the import on the export (= the bug:
+  reproduced, Back -> our menu + TxK Options, LB -> level select). Fixed: Back = our menu only, LB = TxK Options.
+  Not yet re-tested under real Steam. Every game run through Steam Input had this (not new).
 - First look (owner's PC, 4K): intro + title "TxK V1.06 - ENTER THE GROOVE TUBE" at 120 fps, ~3% CPU, 105 MB.
   Not tested yet: playing with a pad (XInput slot 1 only), VR (no headset here), the Deck / Proton, the demo's needs (legacy DirectX
   runtime, VC++ x86 + x64) on a clean PC. Screen captures need a DPI-aware process (else a 1920x1080 corner of 4K).
