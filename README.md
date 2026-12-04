@@ -186,10 +186,14 @@ as a launcher. Game files added later go in the bottle (Open C: Drive > Tempest 
   makes a copy of the game in `userdata\txk_pc` (about 150 MB).
 - Our helper (`txkpc\xinput1_3.dll`, copied into that copy) adds the settings menu on Back (the game's own Back moves
   to LB, and its prompts say so), button remapping, even loudness, and PlayStation pads (DualSense, DualShock 4) with
-  Steam Input on or off.
+  Steam Input on or off. The claw's hold (the PS Vita's L) is on LT, jump on RT.
 - Save states in five slots, kept between sessions, with the music where it was. They load only in the copy that made
   them (a state from the PC won't load on the Deck).
-- Camera: Follow the claw (default) keeps the claw on screen on the big webs; Original is the VR demo's own camera.
+- Camera: PS Vita (default) frames the web as the PS Vita TxK does; Original is the VR demo's own camera (made for
+  headsets, it sits higher). Screens narrower than 16:9 (the Steam Deck) still see the full 16:9 width.
+- Field of view 35 - 80 degrees (default 40; 45 as made): in the menu, or d-pad up / down in play.
+- Keep the claw in view: the camera eases sideways when the claw comes near the screen's edge (5% default, 10%, off).
+- Score and lives stay at a fixed distance from the screen's edges at any field of view (10% default, 15%, 5%, as made).
 - Halo (Frogacuda's Tempest 4000 halo or the original dot) and game speed (75 ticks, for 75 Hz headsets).
 
 **Tempest 4000** (Steam)
@@ -202,7 +206,8 @@ as a launcher. Game files added later go in the bottle (Open C: Drive > Tempest 
   immediately.
 - CRT looks: off, CRT+ and, where the renderer allows it, CRT++ (trails, bleed, glow); fine-tune sliders.
 - Even loudness: every game is measured and levelled to the same loudness, with a master volume in the launcher.
-- Button remapping in every game's menu.
+- Button remapping in every game's menu, and keyboard keys too (Controls > Keyboard: movement and every game
+  function; the defaults are the keys each game had before).
 
 ### Known issues
 

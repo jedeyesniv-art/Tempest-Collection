@@ -73,7 +73,12 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
 ## Where we are (2026-12-04)
-- 2026-12-04: **v1.5.0 released** (latest): **TxK 2015 PC beta** (Frogacuda's gift, SHIPPED in the release; NOTES.md
+- 2026-12-04 (evening): **v1.6.0 released** (latest): **keyboard bindings in every collection game** (CONTROLS >
+  Keyboard; controls:: keys + test switch CONTROLS_TEST_KEYS; NOTES.md "Keyboard bindings"); TxK PC beta camera (NOTES.md
+  "TXK PC BETA CAMERA" .. "HOLD"): PS Vita camera (the demo's -0.2 eye offset out), FOV 35-80 (default 40, owner's) also
+  on the d-pad in play, claw kept 5% from the edges (soft, gliding), HUD 10% from the edges at any FOV, hold = the
+  game's LT (its LB is a second Start). Owner tests camera feel on level 5 by hand. Play folder refreshed.
+- 2026-12-04: **v1.5.0 released**: **TxK 2015 PC beta** (Frogacuda's gift, SHIPPED in the release; NOTES.md
   "TxK 2015 PC beta" and after): the Jan 2015 TxK VR demo + his TxKLauncher in `TxK VR Demo\` (gitignored), UP / DOWN
   on TxK (PC BETA; PC BETA VR with an OpenXR runtime - untested). Our helper (src\txkpc, xinput1_3.dll): menu on Back
   (its Back on LB), bindings, volume, save states with music (arena.h), camera follow, PlayStation pads, Steam Input

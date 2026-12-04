@@ -81,9 +81,9 @@ const char kDefaults[] =
     "\n"
     "# The camera: 1 = the PS Vita's (the claw stays on screen on big webs; a screen narrower than 16:9 sees as wide),\n"
     "# 0 = the 2015 demo's own (made for VR: the picture sits higher). Field of view in degrees (35 .. 80; d-pad up /\n"
-    "# down changes it in play), 45 = as made.\n"
+    "# down changes it in play), 45 = as made, 40 = the default (owner's choice).\n"
     "camera_follow = 1\n"
-    "fov = 45\n"
+    "fov = 40\n"
     "# The camera moves just enough to keep the claw this far (% of the screen) from the edges; 0 = off.\n"
     "claw_margin = 5\n"
     "# The score / lives / level texts this far (% of the screen) from the edges, at any field of view; 0 = as made.\n"
@@ -446,7 +446,7 @@ void InstallMenu() {
            {"Off", "25%", "50%", "75%", "100%", "125%", "150%"})->def_value = "1";
   p.Choice("Camera", "camera_follow", {"1", "0"}, {"PS Vita", "Original (VR demo)"});
   p.Choice("Field of view (d-pad up / down in play)", "fov", {"35", "40", "45", "50", "55", "60", "65", "70", "75", "80"},
-           {"35", "40", "45 (as made)", "50", "55", "60", "65", "70", "75", "80"})->def_value = "45";
+           {"35", "40", "45 (as made)", "50", "55", "60", "65", "70", "75", "80"})->def_value = "40";
   p.Choice("Keep the claw in view", "claw_margin", {"5", "10", "0"}, {"5% from the edge", "10% from the edge", "Off"})
       ->def_value = "5";
   p.Choice("Score and lives", "hud_edge", {"15", "10", "5", "0"},
@@ -492,7 +492,7 @@ void FovOnDpad(XINPUT_GAMEPAD& g) {
   g.wButtons &= ~(XINPUT_GAMEPAD_DPAD_UP | XINPUT_GAMEPAD_DPAD_DOWN);
   const int dir = (pressed & XINPUT_GAMEPAD_DPAD_UP) ? 1 : (pressed & XINPUT_GAMEPAD_DPAD_DOWN) ? -1 : 0;
   if (!dir) return;
-  const double was = std::clamp(settings::Num("fov", 45), kFovMin, kFovMax);
+  const double was = std::clamp(settings::Num("fov", 40), kFovMin, kFovMax);
   const double now = std::clamp(std::round(was / kFovStep) * kFovStep + dir * kFovStep, kFovMin, kFovMax);
   if (now != was) settings::Save("fov", std::to_string(int(now)));
   menu::Toast("Field of view " + std::to_string(int(now)) + (now == 45 ? " (as made)" : ""), SDL_GetTicksNS());
@@ -1006,7 +1006,7 @@ bool RedirectCall(uintptr_t at, uintptr_t target, void* to) {
 
 void ReadCameraSettings() {
   g_vita_camera = settings::Num("camera_follow", 1) != 0;
-  const double fov = std::clamp(settings::Num("fov", 45), kFovMin, kFovMax);
+  const double fov = std::clamp(settings::Num("fov", 40), kFovMin, kFovMax);
   g_fov_tan_scale = float(std::tan(fov * 3.14159265358979 / 360) / std::tan(22.5 * 3.14159265358979 / 180));
   g_hud_edge = float(std::clamp(settings::Num("hud_edge", 10), 0.0, 30.0) / 100);
   g_margin = std::clamp(settings::Num("claw_margin", 5), 0.0, 20.0) / 100;
