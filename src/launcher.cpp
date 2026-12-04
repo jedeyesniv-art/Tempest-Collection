@@ -190,8 +190,7 @@ bool UnderWine() {
 // Under Wine a helper DLL next to a program (xinput1_3.dll, d3d9.dll) is only used with a native-first override; a
 // program we start inherits ours. Proton has a WINEDLLOVERRIDES of its own (its graphics DLLs among them): ours goes in
 // front of it, not in its place. Put back as it was when this goes.
-// WINEDEBUG the same way, but ours after Proton's (its "-all" would switch ours off): the TxK PC beta's start turns on
-// Wine's DLL loading messages and errors, which his launcher writes to userdata\txk_pc\monitor.log (the Deck).
+// (WINEDEBUG goes after Proton's own value instead: its "-all" would switch ours off.)
 struct WineOverride {
   const wchar_t* var = L"WINEDLLOVERRIDES";
   std::wstring old;
@@ -212,6 +211,31 @@ struct WineOverride {
     if (set) SetEnvironmentVariableW(var, had ? old.c_str() : nullptr);
   }
 };
+
+// Wine's per-program DLL setting in the prefix's registry (HKCU\Software\Wine\AppDefaults\<exe>\DllOverrides): read
+// by Wine for that program however it was started. The environment way (WineOverride) did not reach the TxK PC beta's
+// game on the Deck (owner, 2026-12-04: still no menu; our start log showed the variable set, the helper copied, and no
+// helper log): Wine takes WINEDLLOVERRIDES from the Linux side of a process, which a change made here doesn't reach.
+// Only under Wine; returns what it did, for the start log.
+std::string WineAppOverride(const wchar_t* exe, const wchar_t* dll, const wchar_t* order) {
+  if (!UnderWine()) return {};
+  const std::wstring key = std::wstring(L"Software\\Wine\\AppDefaults\\") + exe + L"\\DllOverrides";
+  HKEY k = nullptr;
+  LONG r = RegCreateKeyExW(HKEY_CURRENT_USER, key.c_str(), 0, nullptr, 0, KEY_SET_VALUE, nullptr, &k, nullptr);
+  if (r == ERROR_SUCCESS) {
+    r = RegSetValueExW(k, dll, 0, REG_SZ, reinterpret_cast<const BYTE*>(order),
+                       DWORD((std::wcslen(order) + 1) * sizeof(wchar_t)));
+    RegCloseKey(k);
+  }
+  auto utf8 = [](const std::wstring& w) {   // (PathUtf8 comes later in this file)
+    std::string o(WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, nullptr, 0, nullptr, nullptr), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, o.data(), int(o.size()), nullptr, nullptr);
+    if (!o.empty()) o.pop_back();
+    return o;
+  };
+  return "HKCU\\" + utf8(key) + " " + utf8(dll) + " = " + utf8(order) +
+         (r == ERROR_SUCCESS ? ": ok\n" : ": error " + std::to_string(r) + "\n");
+}
 
 // Under Proton a Steam game runs in its own Wine prefix, out of our process list - but Linux's own list is on Wine's
 // Z: drive: true while some process's command line (Z:\proc\<pid>\cmdline) names `exe`. LAUNCHER_PROC_DIR replaces
@@ -1130,7 +1154,10 @@ int main(int argc, char** argv) {
       }
       // Under Wine (the Deck) Wine's own xinput1_3 would be used, not our helper: no menu (owner, 2026-12-04).
       WineOverride wine(L"xinput1_3=n,b");
-      WineOverride wine_debug(L"err+all,+loaddll", L"WINEDEBUG");   // (-> monitor.log: which xinput1_3 loaded, or why not)
+      // ... which didn't reach the game on the Deck: Wine's registry setting for its programs does (the game, and the
+      // fixed-base copy the helper restarts it as)
+      for (const wchar_t* game_exe : {L"TxK-Desktop.exe", L"TxK-Desktop.fixed.exe", L"TxK-Stereo-Capture.exe"})
+        start_log += WineAppOverride(game_exe, L"xinput1_3", L"native,builtin");
       {
         start_log += std::string("under Wine: ") + (UnderWine() ? "yes" : "no") + "\n";
         std::vector<wchar_t> d(32768);

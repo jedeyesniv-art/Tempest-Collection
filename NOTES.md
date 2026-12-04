@@ -772,6 +772,15 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   loaded. His installer only copies files (+ uninstall registry keys); his launcher never deletes from the game copy.
   It sends the game's stdout / stderr to userdata\txk_pc\monitor.log: under Wine the launcher now also adds WINEDEBUG
   err+all,+loaddll after Proton's own value, so that file shows which xinput1_3 was loaded, or the error.
+  DECK LOGS (owner, 2026-12-04): txk_pc_start.log = helper found + copied, under Wine yes, WINEDLLOVERRIDES =
+  "xinput1_3=n,b;dxgi=n;steam.exe=b;..." (Proton's list after ours), the right command; monitor.log EMPTY, no helper log.
+  So the variable set in our process never reached the game: Wine reads WINEDLLOVERRIDES (and WINEDEBUG) on the Linux
+  side of a process, which SetEnvironmentVariableW doesn't change (the Space Giraffe / T4K Deck setups only ever worked
+  through a Steam launch option, set by hand). FIX: under Wine the launcher writes Wine's per-program registry setting
+  HKCU\Software\Wine\AppDefaults\<exe>\DllOverrides xinput1_3 = native,builtin for TxK-Desktop.exe,
+  TxK-Desktop.fixed.exe and TxK-Stereo-Capture.exe (WineAppOverride; in the shortcut's Proton prefix, kept; logged in
+  txk_pc_start.log). WINEDEBUG dropped again. Tested only with LAUNCHER_FAKE_WINE on Windows (keys written, then
+  removed). The Space Giraffe / T4K own-copy starts still use the environment way (would need the same).
 - First look (owner's PC, 4K): intro + title "TxK V1.06 - ENTER THE GROOVE TUBE" at 120 fps, ~3% CPU, 105 MB.
   Not tested yet: playing with a pad (XInput slot 1 only), VR (no headset here), the Deck / Proton, the demo's needs (legacy DirectX
   runtime, VC++ x86 + x64) on a clean PC. Screen captures need a DPI-aware process (else a 1920x1080 corner of 4K).
