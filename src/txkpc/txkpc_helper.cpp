@@ -328,6 +328,66 @@ bool ReadPad(XINPUT_STATE* st) {
 enum Fn { kNone, kFire, kZap, kX, kY, kJump, kStart, kOptions, kHold, kFnCount };
 
 // Held bits in controls:: order (a b x y lb rb lt rt start ls rs).
+// Keyboard (controls:: keys, bound in the menu): no SDL window in here, so key states come from Windows - only while
+// one of the game's windows has the focus. SDL scancodes (by key position) to Windows virtual keys.
+int ScancodeToVk(SDL_Scancode k) {
+  if (k >= SDL_SCANCODE_A && k <= SDL_SCANCODE_Z) return 'A' + (k - SDL_SCANCODE_A);
+  if (k >= SDL_SCANCODE_1 && k <= SDL_SCANCODE_9) return '1' + (k - SDL_SCANCODE_1);
+  if (k >= SDL_SCANCODE_F1 && k <= SDL_SCANCODE_F12) return VK_F1 + (k - SDL_SCANCODE_F1);
+  if (k >= SDL_SCANCODE_KP_1 && k <= SDL_SCANCODE_KP_9) return VK_NUMPAD1 + (k - SDL_SCANCODE_KP_1);
+  switch (k) {
+    case SDL_SCANCODE_0: return '0';
+    case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: return VK_RETURN;
+    case SDL_SCANCODE_BACKSPACE: return VK_BACK;
+    case SDL_SCANCODE_TAB: return VK_TAB;
+    case SDL_SCANCODE_SPACE: return VK_SPACE;
+    case SDL_SCANCODE_MINUS: return VK_OEM_MINUS;
+    case SDL_SCANCODE_EQUALS: return VK_OEM_PLUS;
+    case SDL_SCANCODE_LEFTBRACKET: return VK_OEM_4;
+    case SDL_SCANCODE_RIGHTBRACKET: return VK_OEM_6;
+    case SDL_SCANCODE_BACKSLASH: return VK_OEM_5;
+    case SDL_SCANCODE_SEMICOLON: return VK_OEM_1;
+    case SDL_SCANCODE_APOSTROPHE: return VK_OEM_7;
+    case SDL_SCANCODE_GRAVE: return VK_OEM_3;
+    case SDL_SCANCODE_COMMA: return VK_OEM_COMMA;
+    case SDL_SCANCODE_PERIOD: return VK_OEM_PERIOD;
+    case SDL_SCANCODE_SLASH: return VK_OEM_2;
+    case SDL_SCANCODE_CAPSLOCK: return VK_CAPITAL;
+    case SDL_SCANCODE_INSERT: return VK_INSERT;
+    case SDL_SCANCODE_HOME: return VK_HOME;
+    case SDL_SCANCODE_PAGEUP: return VK_PRIOR;
+    case SDL_SCANCODE_DELETE: return VK_DELETE;
+    case SDL_SCANCODE_END: return VK_END;
+    case SDL_SCANCODE_PAGEDOWN: return VK_NEXT;
+    case SDL_SCANCODE_RIGHT: return VK_RIGHT;
+    case SDL_SCANCODE_LEFT: return VK_LEFT;
+    case SDL_SCANCODE_DOWN: return VK_DOWN;
+    case SDL_SCANCODE_UP: return VK_UP;
+    case SDL_SCANCODE_KP_DIVIDE: return VK_DIVIDE;
+    case SDL_SCANCODE_KP_MULTIPLY: return VK_MULTIPLY;
+    case SDL_SCANCODE_KP_MINUS: return VK_SUBTRACT;
+    case SDL_SCANCODE_KP_PLUS: return VK_ADD;
+    case SDL_SCANCODE_KP_0: return VK_NUMPAD0;
+    case SDL_SCANCODE_KP_PERIOD: return VK_DECIMAL;
+    case SDL_SCANCODE_LCTRL: return VK_LCONTROL;
+    case SDL_SCANCODE_LSHIFT: return VK_LSHIFT;
+    case SDL_SCANCODE_LALT: return VK_LMENU;
+    case SDL_SCANCODE_RCTRL: return VK_RCONTROL;
+    case SDL_SCANCODE_RSHIFT: return VK_RSHIFT;
+    case SDL_SCANCODE_RALT: return VK_RMENU;
+    default: return 0;
+  }
+}
+bool GameHasFocus() {
+  DWORD pid = 0;
+  const HWND w = GetForegroundWindow();
+  return w && GetWindowThreadProcessId(w, &pid) && pid == GetCurrentProcessId();
+}
+bool WindowsKeyReader(SDL_Scancode k) {
+  const int vk = ScancodeToVk(k);
+  return vk && GameHasFocus() && (GetAsyncKeyState(vk) & 0x8000);
+}
+
 uint32_t HeldBits(const XINPUT_GAMEPAD& g) {
   const WORD w = g.wButtons;
   const bool on[controls::kButtonCount] = {
@@ -371,6 +431,11 @@ void InstallMenu() {
                    {"y", "Y (quit on the title)"}, {"jump", "Jump (RT)"}, {"start", "Start / pause"},
                    {"options", "Options / mode (Back)"}, {"hold", "Hold (the game's LB)"}},
                   defaults);
+  // Keys as the PS Vita TxK's (txk_menu.cpp): Z fire, X Superzapper, A / S the other two, W jump (R), Q hold (L),
+  // Enter start, Tab options (Select).
+  controls::SetupKeys({"Z", "X", "A", "S", "W", "Return", "Tab", "Q"});
+  controls::SetKeyReader(&WindowsKeyReader);
+  controls::KeyDown(SDL_SCANCODE_UNKNOWN);   // (reads the test switch CONTROLS_TEST_KEYS now, before the game's runtime)
   menu::SetAccent(80 / 255.f, 200 / 255.f, 1.f);   // TxK's launcher colour
   menu::Page p;
   p.Button("Resume", menu::kClose, true);
@@ -422,7 +487,7 @@ DWORD GameState(XINPUT_STATE* out) {
     std::memset(&st, 0, sizeof(st));
   }
   const WORD w = st.Gamepad.wButtons;
-  uint32_t held = HeldBits(st.Gamepad);
+  uint32_t held = HeldBits(st.Gamepad) | controls::Held(nullptr);   // (pad + the keys bound in the menu)
   g_latch &= held;
   held &= ~g_latch;
   XINPUT_GAMEPAD g = st.Gamepad;
@@ -437,6 +502,12 @@ DWORD GameState(XINPUT_STATE* out) {
   if (controls::FnHeld(held, kOptions)) g.wButtons |= XINPUT_GAMEPAD_BACK;
   if (controls::FnHeld(held, kJump)) g.bRightTrigger = 255;
   if (controls::FnHeld(held, kHold)) g.wButtons |= XINPUT_GAMEPAD_LEFT_SHOULDER;
+  if (!g_menu_request) {   // the movement keys as the d-pad
+    if (controls::DirHeld(controls::kUp)) g.wButtons |= XINPUT_GAMEPAD_DPAD_UP;
+    if (controls::DirHeld(controls::kDown)) g.wButtons |= XINPUT_GAMEPAD_DPAD_DOWN;
+    if (controls::DirHeld(controls::kLeft)) g.wButtons |= XINPUT_GAMEPAD_DPAD_LEFT;
+    if (controls::DirHeld(controls::kRight)) g.wButtons |= XINPUT_GAMEPAD_DPAD_RIGHT;
+  }
   if (std::memcmp(&g, &g_last_out, sizeof(g)) != 0) ++g_packet;
   g_last_out = g;
   out->dwPacketNumber = g_packet;

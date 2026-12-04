@@ -107,7 +107,9 @@ VR when a VR headset's OpenXR runtime is set up).
 
 ### Requirements
 
-- Windows 10 / 11 (64-bit) with a Direct3D 12 capable GPU; a gamepad (Xbox layout) recommended. Keyboard works too.
+- Windows 10 / 11 (64-bit) with a Direct3D 12 capable GPU; a gamepad (Xbox layout) recommended. Keyboard works
+  too, and its keys can be changed in each game's menu (Esc), CONTROLS > Keyboard (Space Giraffe and Tempest 4000 have
+  their own keyboard settings).
 - Steam Deck: runs through Proton (see below).
 - Mac: runs in CodeWeavers CrossOver 24 or later (see below).
 

@@ -1338,3 +1338,22 @@ Tooling pitfalls (cost time today)
   run exes from the current folder (use full paths).
 
 ### Defender 2000 renderer: moved to C:/LlamatronRecomp/D2K.md (2026-11-22)
+
+## Keyboard bindings (2026-12-04)
+
+A player asked for keyboard controls. Every collection program (T2K, T3K, arcade Tempest, TxK, the TxK PC beta
+helper) now has CONTROLS > Keyboard in its menu: Move left / right / up / down + every game function, "press a key"
+(A / Enter, then the key; pressing a bound key again removes it; Esc cancels), "Reset keys to defaults". Shared code:
+controls:: (settings key_<function> = "Z, Return", key_move_left ...; SDL key names). Held() reports keys as bits
+16 + function, so every game's existing FnHeld code takes them like bound buttons; DirHeld gives the movement keys.
+Defaults = the fixed keys each game had before (T2K Z / X / C / O / P+Enter, V camera new; T81 Z / X / 1 / 5; TxK
+Z / X / A / S / Q / W / Enter / Tab; T3K Z / X / J / I / K / L / Q / E / Enter / Tab, V camera new; PC beta as TxK).
+Fixed: arrows / Enter / Esc in the menus (Esc can't be bound), T2K numpad = Jaguar keypad, the F-key hotkeys. The PC
+beta helper has no SDL window: its keys come from GetAsyncKeyState (SDL scancode -> VK table) while one of the game's
+windows has the focus. Space Giraffe / Tempest 4000: not touched (their own keyboard settings).
+Tests: CONTROLS_TEST_KEYS="F" (keys read as held, no focus needed) + CONTROLS_TEST_MS=from-to[/period] (ms since SDL
+start; with a period: pressed for to - from every period). Window runs only (headless runs take scripted input only).
+Checked: T81 coin rebound to F -> CREDITS 1; T2K fire rebound to F -> into a game; T3K A rebound to F -> Choose
+starting level; TxK Enter -> into a game; PC beta Z alone -> into a game (its getenv must run at helper start: the
+game empties the environment later). Menus: logs\kmenu_*. Pitfalls: T2K's settings file is settings.txt (not
+t2k_settings.txt); `cmd //c build.bat` from bash silently builds nothing (use PowerShell `cmd /c C:\Tempest2k\build.bat`).

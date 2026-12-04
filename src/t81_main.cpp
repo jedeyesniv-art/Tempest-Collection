@@ -232,15 +232,8 @@ int SpinDelta(float stick_x, bool left, bool right) {
 }
 
 uint16_t ReadPad(SDL_Gamepad* pad, const bool* keys) {
-  uint16_t b = t81_menu::PadButtons(controls::Held(pad));
-  auto set = [&](int bit, bool on) { if (on) b |= uint16_t(1u << bit); };
-  if (keys) {
-    set(lr::B, keys[SDL_SCANCODE_Z]);
-    set(lr::A, keys[SDL_SCANCODE_X]);
-    set(lr::SELECT, keys[SDL_SCANCODE_5]);
-    set(lr::START, keys[SDL_SCANCODE_1]);
-  }
-  return b;
+  (void)keys;   // (keys: bound in the menu, controls::Held reports them)
+  return t81_menu::PadButtons(controls::Held(pad));
 }
 
 fs::path StatePath(const fs::path& dir) {   // per version: t81_slot1.state (the main set), t81_temptube_slot1.state
@@ -585,8 +578,10 @@ int main(int argc, char** argv) {
       lr::SetButtons(ReadPad(pad, keys) | scripted(frame));
       float sx = pad ? SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX) / 32767.f : 0.f;
       if (autoplay >= 0 && frame >= autoplay) sx = (frame / 90) % 2 ? 0.7f : -0.7f;
-      const bool left = keys[SDL_SCANCODE_LEFT] || (pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT));
-      const bool right = keys[SDL_SCANCODE_RIGHT] || (pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT));
+      const bool left = controls::DirHeld(controls::kLeft) ||
+                        (pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT));
+      const bool right = controls::DirHeld(controls::kRight) ||
+                         (pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT));
       lr::SetMouse(SpinDelta(std::clamp(sx, -1.f, 1.f), left, right), 0);
       for (auto& s : loadstates)
         if (s.frame == frame && !LoadStateFile(s.path)) std::fprintf(stderr, "loadstate %s failed\n", s.path.c_str());
