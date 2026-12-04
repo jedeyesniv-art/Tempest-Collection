@@ -190,18 +190,23 @@ bool UnderWine() {
 // Under Wine a helper DLL next to a program (xinput1_3.dll, d3d9.dll) is only used with a native-first override; a
 // program we start inherits ours. Proton has a WINEDLLOVERRIDES of its own (its graphics DLLs among them): ours goes in
 // front of it, not in its place. Put back as it was when this goes.
+// WINEDEBUG the same way, but ours after Proton's (its "-all" would switch ours off): the TxK PC beta's start turns on
+// Wine's DLL loading messages and errors, which his launcher writes to userdata\txk_pc\monitor.log (the Deck).
 struct WineOverride {
   const wchar_t* var = L"WINEDLLOVERRIDES";
   std::wstring old;
   bool had = false, set = false;
-  explicit WineOverride(const wchar_t* add) {
+  explicit WineOverride(const wchar_t* add, const wchar_t* name = L"WINEDLLOVERRIDES") : var(name) {
     if (!UnderWine()) return;
+    const bool debug = std::wcscmp(var, L"WINEDEBUG") == 0;
     std::vector<wchar_t> b(32768);
     had = GetEnvironmentVariableW(var, b.data(), DWORD(b.size())) > 0;
     if (had) old = b.data();
-    const std::wstring now = had && !old.empty() ? std::wstring(add) + L";" + old : std::wstring(add);
+    const std::wstring now = !had || old.empty() ? std::wstring(add)
+                             : debug           ? old + L"," + add
+                                               : std::wstring(add) + L";" + old;
     set = SetEnvironmentVariableW(var, now.c_str()) != 0;
-    if (std::getenv("LAUNCHER_DRY_URL")) std::fprintf(stderr, "launcher: WINEDLLOVERRIDES=%ls\n", now.c_str());
+    if (std::getenv("LAUNCHER_DRY_URL")) std::fprintf(stderr, "launcher: %ls=%ls\n", var, now.c_str());
   }
   ~WineOverride() {
     if (set) SetEnvironmentVariableW(var, had ? old.c_str() : nullptr);
@@ -1125,8 +1130,12 @@ int main(int argc, char** argv) {
       }
       // Under Wine (the Deck) Wine's own xinput1_3 would be used, not our helper: no menu (owner, 2026-12-04).
       WineOverride wine(L"xinput1_3=n,b");
+      WineOverride wine_debug(L"err+all,+loaddll", L"WINEDEBUG");   // (-> monitor.log: which xinput1_3 loaded, or why not)
       {
         start_log += std::string("under Wine: ") + (UnderWine() ? "yes" : "no") + "\n";
+        std::vector<wchar_t> d(32768);
+        if (GetEnvironmentVariableW(L"WINEDEBUG", d.data(), DWORD(d.size())) > 0)
+          start_log += "WINEDEBUG=" + PathUtf8(fs::path(d.data())) + "\n";
         std::vector<wchar_t> b(32768);
         if (GetEnvironmentVariableW(L"WINEDLLOVERRIDES", b.data(), DWORD(b.size())) > 0)
           start_log += "WINEDLLOVERRIDES=" + PathUtf8(fs::path(b.data())) + "\n";
