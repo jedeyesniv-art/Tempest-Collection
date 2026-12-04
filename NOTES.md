@@ -621,7 +621,8 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
     SwapDeviceContextState. After a long pause his bridge does not catch up (game_capture.cpp: nextTick = now when
     now >= nextTick + tickPeriod).
   - Bindings: controls.cpp functions fire / zap / x / y / jump (RT) / start / options (the game's Back), default
-    LB = options; dpad + sticks pass through; Back never reaches the game; buttons held when the menu closes are held
+    LB = options; hold (the game's own LB: the claw hold, level select on the title) = LT since 2026-12-04 (owner:
+    "we're missing a button"; as the Vita's L; before, nothing sent the game's LB); dpad + sticks pass through; Back never reaches the game; buttons held when the menu closes are held
     back until released. The first connected pad in ANY XInput slot is the game's slot 1.
   - Prompts patched in memory (exact strings, 0-padded): "...OR _3SELECT TO QUIT" -> LB, "PRESS SELECT TO CHANGE
     MODE" -> LB, "BACK: OPTIONS  Y: QUIT" -> "LB: ...". NOT the "<Circle> button Back" help lines: Back there means

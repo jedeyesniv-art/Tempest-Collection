@@ -321,7 +321,7 @@ bool ReadPad(XINPUT_STATE* st) {
 }
 
 // ---- controls: the game's buttons as functions ----
-enum Fn { kNone, kFire, kZap, kX, kY, kJump, kStart, kOptions, kFnCount };
+enum Fn { kNone, kFire, kZap, kX, kY, kJump, kStart, kOptions, kHold, kFnCount };
 
 // Held bits in controls:: order (a b x y lb rb lt rt start ls rs).
 uint32_t HeldBits(const XINPUT_GAMEPAD& g) {
@@ -359,12 +359,13 @@ std::string SlotInfo() {
 
 void InstallMenu() {
   // Xbox buttons as the game has them; Back opens this menu, so the game's Back (options on the title, mode change on
-  // the level select, quit from pause) moves to LB - as for the PS Vita TxK.
+  // the level select, quit from pause) moves to LB, and the game's own LB (hold the claw) to LT - as for the PS Vita
+  // TxK (owner, 2026-12-04: the hold had no button).
   //                                             a      b     x   y   lb        rb     lt     rt     start   ls     rs
-  const int defaults[controls::kButtonCount] = {kFire, kZap, kX, kY, kOptions, kNone, kNone, kJump, kStart, kNone, kNone};
+  const int defaults[controls::kButtonCount] = {kFire, kZap, kX, kY, kOptions, kNone, kHold, kJump, kStart, kNone, kNone};
   controls::Setup({{"fire", "Fire / select (A)"}, {"zap", "Superzapper / back (B)"}, {"x", "X"},
                    {"y", "Y (quit on the title)"}, {"jump", "Jump (RT)"}, {"start", "Start / pause"},
-                   {"options", "Options / mode (Back)"}},
+                   {"options", "Options / mode (Back)"}, {"hold", "Hold (the game's LB)"}},
                   defaults);
   menu::SetAccent(80 / 255.f, 200 / 255.f, 1.f);   // TxK's launcher colour
   menu::Page p;
@@ -426,6 +427,7 @@ DWORD GameState(XINPUT_STATE* out) {
   if (controls::FnHeld(held, kStart)) g.wButtons |= XINPUT_GAMEPAD_START;
   if (controls::FnHeld(held, kOptions)) g.wButtons |= XINPUT_GAMEPAD_BACK;
   if (controls::FnHeld(held, kJump)) g.bRightTrigger = 255;
+  if (controls::FnHeld(held, kHold)) g.wButtons |= XINPUT_GAMEPAD_LEFT_SHOULDER;
   if (std::memcmp(&g, &g_last_out, sizeof(g)) != 0) ++g_packet;
   g_last_out = g;
   out->dwPacketNumber = g_packet;
