@@ -109,6 +109,7 @@ VR when a VR headset's OpenXR runtime is set up).
 
 - Windows 10 / 11 (64-bit) with a Direct3D 12 capable GPU; a gamepad (Xbox layout) recommended. Keyboard works too.
 - Steam Deck: runs through Proton (see below).
+- Mac: runs in CodeWeavers CrossOver 24 or later (see below).
 
 ### Installing
 
@@ -121,6 +122,11 @@ VR when a VR headset's OpenXR runtime is set up).
 `TempestCollection.exe` to Steam as a non-Steam game and force Proton (Properties > Compatibility). In the launcher, Y
 puts the library art in place. Space Giraffe and Tempest 4000 need a one-time Steam launch option each; the launcher
 shows the exact line to paste when it is missing.
+
+**Mac (CrossOver):** unzip, put your game files in `game`, then double-click `Install in CrossOver.tie` (CrossOver
+shows it as "Untrusted" because it is not from CodeWeavers' own list) and choose the unzipped `TempestCollection`
+folder when CrossOver asks for the installer. CrossOver copies it into a new bottle and lists Tempest Collection there
+as a launcher. Game files added later go in the bottle (Open C: Drive > Tempest Collection > game).
 
 ### Per game
 
