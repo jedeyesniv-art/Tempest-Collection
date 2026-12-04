@@ -83,6 +83,8 @@ const char kDefaults[] =
     "# 0 = the 2015 demo's own (made for VR: the picture sits higher). Field of view in degrees, 45 = as made.\n"
     "camera_follow = 1\n"
     "fov = 45\n"
+    "# The camera moves just enough to keep the claw this far (% of the screen) from the edges; 0 = off.\n"
+    "claw_margin = 5\n"
     "\n"
     "# Save states (1 = on; read at the game's start: 0 runs the game exactly as without them); the menu's slot, 1 .. 5\n"
     "# (files: userdata\\states\\txkpc_slotN.state).\n"
@@ -376,6 +378,8 @@ void InstallMenu() {
   p.Choice("Camera", "camera_follow", {"1", "0"}, {"PS Vita", "Original (VR demo)"});
   p.Choice("Field of view", "fov", {"45", "50", "55", "60", "65", "70"},
            {"45 (as made)", "50", "55", "60", "65", "70"})->def_value = "45";
+  p.Choice("Keep the claw in view", "claw_margin", {"5", "10", "0"}, {"5% from the edge", "10% from the edge", "Off"})
+      ->def_value = "5";
   p.Choice("Halo (next start)", "halo", {"t4k", "original"}, {"Tempest 4000 (Frogacuda's)", "Original 2015 dot"});
   p.Choice("Game speed (next start)", "gameplay_hz", {"60", "75"}, {"Normal (60 ticks)", "Faster (75 ticks, VR)"});
   p.Header("SAVE STATES");
@@ -613,6 +617,194 @@ void __fastcall HookEyeMat(float* view, float* proj, int flag) {
   proj[5] /= k;
 }
 
+// ---- keep the claw in view (owner, 2026-12-04: "always keep the claw onscreen within ~5% of the edge"). Measured
+// (NOTES.md "CLAW MARGIN"): the playfield is drawn through eye projection x eye view (0x47ed40's outputs, after our
+// FOV) x the playfield pass's look-at (eye G+0x71a0..a8, target = eye x record +0xac / +0xb0 at z = G+0x78 + G+0x1848
+// + 6, up (0, -1, 0); 0x4340fc). The web's near rim is a table of doubles (x, y, z) at G+0x960 + 24 x vertex (the
+// claw's draw code 0x414500 reads it); the claw = player ([G+0x680]) +0x20, a double: vertex index + fraction, and it
+// spans one lane from there. Each game frame (the call at 0x433c57, after the eye and target are made, before every
+// pass) the claw's span - pushed out from the web's centre by kClawOut, the claw stands proud of the rim - is
+// projected; if a point is outside the inner (1 - 2 x margin) of the screen, eye and target move together (a pure
+// sideways shift of the camera) by just enough. Frames the bridge draws again between game ticks skip the game's eye
+// code (0x4339e3), so the eye still holds our last shift: taken out first (g_shift).
+// Measured against the drawn claw (60 shots, both cameras): it reaches 1.18 x the rim distance out from the web's
+// centre and its arms 20% of a lane past each lane edge; with these it stayed inside the computed box in every one.
+constexpr double kClawOut = 1.2, kClawSpread = 0.2;
+struct Shift { bool on = false; float wrote_x = 0, wrote_y = 0, dx = 0, dy = 0; } g_shift;
+
+struct Mat4 { double m[16]; };
+Mat4 Mul(const Mat4& a, const Mat4& b) {
+  Mat4 r{};
+  for (int i = 0; i < 4; ++i)
+    for (int j = 0; j < 4; ++j) {
+      double s = 0;
+      for (int k = 0; k < 4; ++k) s += a.m[i * 4 + k] * b.m[k * 4 + j];
+      r.m[i * 4 + j] = s;
+    }
+  return r;
+}
+Mat4 FromFloats(const float* f) { Mat4 r; for (int i = 0; i < 16; ++i) r.m[i] = f[i]; return r; }
+// The game's look-at (0x43b9f0): rows x = up x z, y = z x x, z = (target - eye) normalised; column vectors.
+Mat4 LookAt(const double e[3], const double t[3]) {
+  double z[3] = {t[0] - e[0], t[1] - e[1], t[2] - e[2]};
+  double l = std::sqrt(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]);
+  for (double& v : z) v /= l;
+  const double up[3] = {0, -1, 0};
+  double x[3] = {up[1] * z[2] - up[2] * z[1], up[2] * z[0] - up[0] * z[2], up[0] * z[1] - up[1] * z[0]};
+  l = std::sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
+  for (double& v : x) v /= l;
+  const double y[3] = {z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]};
+  Mat4 r{};
+  const double* rows[3] = {x, y, z};
+  for (int i = 0; i < 3; ++i) {
+    for (int j = 0; j < 3; ++j) r.m[i * 4 + j] = rows[i][j];
+    r.m[i * 4 + 3] = -(rows[i][0] * e[0] + rows[i][1] * e[1] + rows[i][2] * e[2]);
+  }
+  r.m[15] = 1;
+  return r;
+}
+// Screen position (-1 .. 1, y up) of a world point; false behind the eye.
+bool Project(const Mat4& m, const double p[3], double* sx, double* sy) {
+  const double w = m.m[12] * p[0] + m.m[13] * p[1] + m.m[14] * p[2] + m.m[15];
+  if (w < 0.05) return false;
+  *sx = (m.m[0] * p[0] + m.m[1] * p[1] + m.m[2] * p[2] + m.m[3]) / w;
+  *sy = (m.m[4] * p[0] + m.m[5] * p[1] + m.m[6] * p[2] + m.m[7]) / w;
+  return true;
+}
+
+double g_margin = 0.05;   // of the screen's width / height at each edge; 0 = off
+
+// The claw's span on the web (pushed outward), up to 3 points; false outside play or when unreadable.
+double g_claw_centre[3] = {0, 0, 0};   // (the web's centre, for the test log)
+int ClawPoints(BYTE* g, double pts[3][3]) {
+  __try {
+    if ((*reinterpret_cast<uint32_t*>(g + 0x64) & 0xff) != 0 || *reinterpret_cast<void**>(g + 0x70c8)) return 0;
+    BYTE* rec = *reinterpret_cast<BYTE**>(g + 0x944);
+    BYTE* player = *reinterpret_cast<BYTE**>(g + 0x680);
+    if (!rec || !player) return 0;
+    const int n = *reinterpret_cast<int*>(rec);
+    if (n < 3 || n > 64) return 0;
+    const double pos = *reinterpret_cast<double*>(player + 0x20);
+    if (!(pos > -1e6 && pos < 1e6)) return 0;
+    auto vert = [&](int k) { return reinterpret_cast<double*>(g + 0x960 + 24 * (((k % n) + n) % n)); };
+    double c[3] = {0, 0, 0};
+    for (int k = 0; k < n; ++k)
+      for (int a = 0; a < 3; ++a) c[a] += vert(k)[a] / n;
+    for (int a = 0; a < 3; ++a) g_claw_centre[a] = c[a];
+    const int i = int(std::floor(pos));
+    const double f = pos - i;
+    const double ts[3] = {0, 0.5, 1};
+    for (int s = 0; s < 3; ++s) {
+      const int k = i + int(std::floor(f + ts[s]));
+      const double u = f + ts[s] - std::floor(f + ts[s]);
+      const double* a = vert(k);
+      const double* b = vert(k + 1);
+      for (int j = 0; j < 3; ++j) {
+        const double v = a[j] + (b[j] - a[j]) * u;
+        pts[s][j] = j < 2 ? c[j] + (v - c[j]) * kClawOut : v;
+      }
+      if (!(std::abs(pts[s][0]) < 100 && std::abs(pts[s][1]) < 100)) return 0;
+    }
+    double e0[3], e2[3];   // the arms past the lane's edges
+    for (int j = 0; j < 3; ++j) {
+      e0[j] = pts[0][j] + (pts[0][j] - pts[2][j]) * kClawSpread;
+      e2[j] = pts[2][j] + (pts[2][j] - pts[0][j]) * kClawSpread;
+    }
+    for (int j = 0; j < 3; ++j) { pts[0][j] = e0[j]; pts[2][j] = e2[j]; }
+    return 3;
+  } __except (EXCEPTION_EXECUTE_HANDLER) {
+    return 0;
+  }
+}
+
+void KeepClawInView(BYTE* frame, const float* view, const float* proj) {
+  auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+  BYTE* g = *reinterpret_cast<BYTE**>(base + (0x59381c - 0x400000));
+  if (!g) return;
+  auto& ex = *reinterpret_cast<float*>(g + 0x71a0);
+  auto& ey = *reinterpret_cast<float*>(g + 0x71a4);
+  auto& tx = *reinterpret_cast<float*>(frame - 0xec);
+  auto& ty = *reinterpret_cast<float*>(frame - 0xe8);
+  // The game's own eye: our last shift taken out when the game didn't make a new one (a redrawn frame).
+  float bx = ex, by = ey;
+  if (g_shift.on && ex == g_shift.wrote_x && ey == g_shift.wrote_y) {
+    bx -= g_shift.dx;
+    by -= g_shift.dy;
+  }
+  g_shift.on = false;
+  BYTE* rec = *reinterpret_cast<BYTE**>(g + 0x944);
+  if (!rec) return;
+  const float fx = *reinterpret_cast<float*>(rec + 0xac), fy = *reinterpret_cast<float*>(rec + 0xb0);
+  tx = bx * fx;   // (as 0x433c0a makes it)
+  ty = by * fy;
+  ex = bx;
+  ey = by;
+  double pts[3][3];
+  if (g_margin <= 0 || ClawPoints(g, pts) == 0) return;
+  const double ez = *reinterpret_cast<float*>(g + 0x71a8);
+  const double tz = *reinterpret_cast<float*>(g + 0x78) + *reinterpret_cast<double*>(g + 0x1848) + 6.0;
+  const Mat4 eye = Mul(FromFloats(proj), FromFloats(view));
+  const double lim = 1 - 2 * g_margin;
+  double d[2] = {0, 0};
+  for (int iter = 0; iter < 4; ++iter) {
+    const double e3[3] = {bx + d[0], by + d[1], ez}, t3[3] = {bx * fx + d[0], by * fy + d[1], tz};
+    const Mat4 m = Mul(eye, LookAt(e3, t3));
+    double lo[2] = {1e9, 1e9}, hi[2] = {-1e9, -1e9};
+    for (auto& p : pts) {
+      double s[2];
+      if (!Project(m, p, &s[0], &s[1])) return;
+      for (int a = 0; a < 2; ++a) { lo[a] = std::min(lo[a], s[a]); hi[a] = std::max(hi[a], s[a]); }
+    }
+    bool done = true;
+    for (int a = 0; a < 2; ++a) {
+      double over = 0;   // how far the span must move on screen (+ = towards +)
+      if (hi[a] - lo[a] > 2 * lim) over = -(hi[a] + lo[a]) / 2;
+      else if (hi[a] > lim) over = lim - hi[a];
+      else if (lo[a] < -lim) over = -lim - lo[a];
+      if (std::abs(over) < 1e-4) continue;
+      done = false;
+      // Screen units per world unit of camera shift on this axis, measured at the span's middle.
+      const double eps = 0.01;
+      double e2[3] = {e3[0], e3[1], e3[2]}, t2[3] = {t3[0], t3[1], t3[2]};
+      e2[a] += eps;
+      t2[a] += eps;
+      const Mat4 m2 = Mul(eye, LookAt(e2, t2));
+      double s0[2], s1[2];
+      if (!Project(m, pts[1], &s0[0], &s0[1]) || !Project(m2, pts[1], &s1[0], &s1[1])) return;
+      const double rate = (s1[a] - s0[a]) / eps;
+      if (std::abs(rate) < 1e-3) return;
+      d[a] += over / rate;
+    }
+    if (done) break;
+  }
+  d[0] = std::clamp(d[0], -3.0, 3.0);
+  d[1] = std::clamp(d[1], -3.0, 3.0);
+  static const bool trace = std::getenv("TXKPC_CLAWLOG") != nullptr;   // (tests: the span on screen, each 100th)
+  if (trace && g_presents % 100 == 99) {
+    const double e3[3] = {bx + d[0], by + d[1], ez}, t3[3] = {bx * fx + d[0], by * fy + d[1], tz};
+    const Mat4 m = Mul(eye, LookAt(e3, t3));
+    double s[3][2] = {};
+    for (int k = 0; k < 3; ++k) Project(m, pts[k], &s[k][0], &s[k][1]);
+    double cs[2] = {0, 0};
+    Project(m, g_claw_centre, &cs[0], &cs[1]);
+    Log("claw %llu: %.3f %.3f  %.3f %.3f  %.3f %.3f  shift %.3f %.3f  centre %.3f %.3f\n", (unsigned long long)g_presents + 1, s[0][0],
+        s[0][1], s[1][0], s[1][1], s[2][0], s[2][1], d[0], d[1], cs[0], cs[1]);
+  }
+  if (d[0] == 0 && d[1] == 0) return;
+  ex = float(bx + d[0]);
+  ey = float(by + d[1]);
+  tx = float(bx * fx + d[0]);
+  ty = float(by * fy + d[1]);
+  g_shift = {true, ex, ey, float(d[0]), float(d[1])};
+}
+
+// The game's frame (0x433c57): the eye (G+0x71a0 / 0x71a4) and the look target (the caller's ebp-0xec / -0xe8; ebp
+// = view + 0x1bc) are made by now; every pass after uses them.
+void __fastcall HookEyeMatPlay(float* view, float* proj, int flag) {
+  HookEyeMat(view, proj, flag);
+  KeepClawInView(reinterpret_cast<BYTE*>(view) + 0x1bc, view, proj);
+}
+
 // A rel32 call at `at` (exe address) to `target`, pointed at `to`.
 bool RedirectCall(uintptr_t at, uintptr_t target, void* to) {
   auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
@@ -635,6 +827,7 @@ void ReadCameraSettings() {
   g_vita_camera = settings::Num("camera_follow", 1) != 0;
   const double fov = std::clamp(settings::Num("fov", 45), 30.0, 90.0);
   g_fov_tan_scale = float(std::tan(fov * 3.14159265358979 / 360) / std::tan(22.5 * 3.14159265358979 / 180));
+  g_margin = std::clamp(settings::Num("claw_margin", 5), 0.0, 20.0) / 100;
 }
 
 void InstallCamera() {
@@ -642,7 +835,8 @@ void InstallCamera() {
   auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
   g_real_eye_mat = reinterpret_cast<EyeMatFn>(base + (0x47ed40 - 0x400000));
   int n = 0;
-  for (uintptr_t at : {0x433c57u, 0x435964u}) n += RedirectCall(at, 0x47ed40, reinterpret_cast<void*>(&HookEyeMat));
+  n += RedirectCall(0x433c57, 0x47ed40, reinterpret_cast<void*>(&HookEyeMatPlay));
+  n += RedirectCall(0x435964, 0x47ed40, reinterpret_cast<void*>(&HookEyeMat));
   Log("camera: %d of 2 eye matrix calls hooked\n", n);
 }
 

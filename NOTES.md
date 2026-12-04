@@ -821,7 +821,21 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   0x47ed40 (calls 0x433c57, 0x435964; [0] / [5] divided by k). Screens narrower than 16:9 keep the Vita's 16:9 width
   (Deck 1280x800: 45 -> 49.4 deg vertical). The HUD texts are in the 3D scene and shrink with a wider FOV. Tested
   headless at 16:9 and TXKPC_TEST_DESKTOP=1280x800 (logs\txkvr\h_sheet.png, menu2). Monitor mode only (VR untouched).
-  Not done yet: the 5% edge margin (needs the drawn claw position; candidates above).
+  CLAW MARGIN (2026-12-04, helper KeepClawInView, setting claw_margin 5 (default) / 10 / 0 = off, menu GAME > "Keep
+  the claw in view"): the playfield is drawn through eye proj x eye view (0x47ed40 outputs, after our FOV) x the
+  playfield look-at (0x4340fc -> 0x47cb00: eye G+0x71a0..a8, target = eye x record +0xac / +0xb0 at z = G+0x78 +
+  G+0x1848 + 6, up (0,-1,0)) - logged and checked: rim points land on the drawn web exactly
+  (logs\txkvr\pf_overlay.png). G+0x70 is only a follow point (the old fits rms 0.08 came from it + blob centroids).
+  The claw: rim vertex table G+0x960 (3 doubles each, vertex count = [record]), position = [G+0x680]+0x20 (double,
+  vertex + fraction). Its drawn size, fitted on 60 shots (both cameras): 1.18 x the rim distance from the webs
+  centre outward, arms 20% of a lane past each edge (kClawOut 1.2, kClawSpread 0.2). Each game frame (the 0x433c57
+  hook) the span is projected; if outside the inner 1 - 2 x margin, eye + target shift sideways together by just
+  enough (Newton steps). Redrawn frames that skip the games eye code still hold our shift: g_shift takes it out.
+  Checked by the drawn claws yellow pixels in every shot (scratchpad edgecheck): Original camera without margin
+  reaches 0.994 (cut off); with 5% max 0.833 (Deck 1280x800 0.872), PS Vita 10% max 0.761 - never over the line.
+  On level 1 with the PS Vita camera at 45 deg the claw never gets within 5% (max ~0.78), so 5% only acts on big
+  webs / the demo camera / narrow screens. Test log: TXKPC_CLAWLOG=1 (each 100th Present: span, shift, centre).
+  Not tested: level 5 itself (no loadable state), jumps (the claw leaves the rim; not modelled), feel by hand.
 - SAVE STATES AND THE FOLDER PATH: the owner's level 9 state was refused in logs\txkvr ("laid the heap out
   differently", 4 words): the game keeps its folder path on the heap, so a state loads only in a game copy whose data
   folder path is as long as the saving one's (test: logs\txxxxxxxxxxxxxxxxxxxxxxxxxxx = as long as
