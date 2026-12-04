@@ -1065,13 +1065,19 @@ int main(int argc, char** argv) {
       if (!sg && UnderWine() && _wcsicmp(exe.parent_path().filename().c_str(), L"Win10") == 0 &&
           fs::exists(exe.parent_path().parent_path() / "Win7-8" / exe.filename(), ec))
         exe = exe.parent_path().parent_path() / "Win7-8" / exe.filename();   // (its music plays under Proton)
+      // Under Wine the helper DLL next to it is used only with a native-first setting: Wine's registry entry for this
+      // program (the environment way never reached a game on the Deck, see WineAppOverride).
+      std::string wine_log;
+      for (const wchar_t* dll : sg ? std::vector<const wchar_t*>{L"d3d9"}
+                                   : std::vector<const wchar_t*>{L"xinput1_3", L"xinput1_4"})
+        wine_log += WineAppOverride(exe.filename().c_str(), dll, L"native,builtin");
       if (std::getenv("LAUNCHER_DRY_URL")) {   // tests: don't really start it
-        std::fprintf(stderr, "launcher: would run %s\n", PathUtf8(exe).c_str());
+        std::fprintf(stderr, "%slauncher: would run %s\n", wine_log.c_str(), PathUtf8(exe).c_str());
         return;
       }
       starting = std::string("STARTING ") + g.title + "...";
       draw_starting();
-      WineOverride wine(sg ? L"d3d9=n,b" : L"xinput1_3,xinput1_4=n,b");   // (the helper DLL next to it)
+      WineOverride wine(sg ? L"d3d9=n,b" : L"xinput1_3,xinput1_4=n,b");   // (as well; harmless)
       AllowSetForegroundWindow(ASFW_ANY);
       STARTUPINFOW si{};
       si.cb = sizeof(si);
