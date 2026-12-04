@@ -623,12 +623,39 @@ std::string T81Version(const fs::path& base) {
 
 // An OpenXR runtime is set up (a VR headset's software: SteamVR, Meta Quest Link, WMR...): the loader's active runtime
 // in the registry, or XR_RUNTIME_JSON. LAUNCHER_FAKE_OPENXR=1 pretends there is one (tests on a PC without VR).
+// Under Proton the registry always names Proton's own wineopenxr (owner, 2026-12-04: PC BETA VR offered on the Deck,
+// which has no headset); it only passes VR on to a Linux OpenXR runtime, so there one must be set up on the Linux side:
+// the loader's active_runtime.json in the user's config ($XDG_CONFIG_HOME or ~/.config) or the system's (/etc/xdg),
+// seen through Wine's Z: drive. LAUNCHER_FAKE_OPENXR_LINUX=<dir> (tests): that folder stands for the Linux home.
+bool LinuxOpenXrRuntime() {
+  std::vector<fs::path> homes;
+  if (const char* t = std::getenv("LAUNCHER_FAKE_OPENXR_LINUX")) homes.push_back(t);
+  if (const char* w = std::getenv("WINEHOMEDIR")) {   // "\\??\\Z:\\home\\deck"
+    std::string h = w;
+    if (h.rfind("\\??\\", 0) == 0) h = h.substr(4);
+    homes.push_back(h);
+  }
+  if (const char* u = std::getenv("USER")) homes.push_back(fs::path("Z:\\home") / u);
+  std::vector<fs::path> files;
+  if (const char* x = std::getenv("XDG_CONFIG_HOME"); x && *x == '/') files.push_back(fs::path("Z:") / x / "openxr/1/active_runtime.json");
+  for (const fs::path& h : homes) files.push_back(h / ".config" / "openxr" / "1" / "active_runtime.json");
+  files.push_back("Z:\\etc\\xdg\\openxr\\1\\active_runtime.json");
+  for (const fs::path& f : files) {
+    std::error_code ec;
+    if (fs::exists(f, ec)) return true;
+  }
+  return false;
+}
 bool OpenXrRuntime() {
-  if (std::getenv("LAUNCHER_FAKE_OPENXR") || std::getenv("XR_RUNTIME_JSON")) return true;
+  // (LAUNCHER_FAKE_OPENXR=reg: only the registry entry is pretended - Proton's - the rest is checked)
+  const char* fake = std::getenv("LAUNCHER_FAKE_OPENXR");
+  if ((fake && std::strcmp(fake, "reg") != 0) || std::getenv("XR_RUNTIME_JSON")) return true;
   wchar_t buf[1024] = {};
   DWORD size = sizeof(buf);
-  return RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Khronos\\OpenXR\\1", L"ActiveRuntime", RRF_RT_REG_SZ, nullptr,
-                      buf, &size) == ERROR_SUCCESS && buf[0];
+  const bool reg = fake || (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Khronos\\OpenXR\\1", L"ActiveRuntime",
+                                         RRF_RT_REG_SZ, nullptr, buf, &size) == ERROR_SUCCESS && buf[0]);
+  if (!reg) return false;
+  return !UnderWine() || LinuxOpenXrRuntime();
 }
 
 std::vector<std::string> MissingGameFiles(const std::string& id, const fs::path& base, std::string* status) {

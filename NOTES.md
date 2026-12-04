@@ -828,6 +828,12 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   Tested: save in level 1 -> load at the title (title music paused, level 1's track from 134 s; level 2 played on with
   it, as without a load); save at the title -> load mid-game (handle 007E0005 -> 007E0009), Start: the game paused
   007E0009 and played level 1's track - one track heard throughout. Owner's states from before: need saving again.
+- TxK PC BETA VR ON THE DECK (owner, 2026-12-04: PC BETA VR offered on the Deck, not on the PC). The PC has no
+  OpenXR runtime (the registry value is empty): right. Under Proton the registry names Proton's wineopenxr in every
+  prefix (I think), which only passes VR on to a Linux OpenXR runtime. So under Wine the launcher also wants the
+  Linux side's active_runtime.json (XDG_CONFIG_HOME, WINEHOMEDIR / USER home .config/openxr/1, /etc/xdg/openxr/1,
+  through Z:). Tests: LAUNCHER_FAKE_OPENXR=reg (only the registry pretended) + LAUNCHER_FAKE_WINE=1 -> no VR;
+  + LAUNCHER_FAKE_OPENXR_LINUX=<a folder with .config/openxr/1/active_runtime.json> -> VR. Not checked on the Deck.
 - First look (owner's PC, 4K): intro + title "TxK V1.06 - ENTER THE GROOVE TUBE" at 120 fps, ~3% CPU, 105 MB.
   Not tested yet: playing with a pad (XInput slot 1 only), VR (no headset here), the Deck / Proton, the demo's needs (legacy DirectX
   runtime, VC++ x86 + x64) on a clean PC. Screen captures need a DPI-aware process (else a 1920x1080 corner of 4K).
