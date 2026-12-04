@@ -281,7 +281,22 @@ bool ReadPad(XINPUT_STATE* st) {
   std::memset(st, 0, sizeof(*st));
   bool ok = false;
   if (GetStateFn f = RealGetState())
-    for (DWORD i = 0; i < 4 && !ok; ++i) ok = f(i, st) == ERROR_SUCCESS;
+    for (DWORD i = 0; i < 4 && !ok; ++i)
+      if ((ok = f(i, st) == ERROR_SUCCESS)) {
+        // the first 60 changes in the log, like SDL's pads (Steam's virtual pad: what Steam Input sends)
+        static WORD last = 0;
+        static BYTE last_lt = 0, last_rt = 0;
+        static int logged = 0;
+        const BYTE lt = st->Gamepad.bLeftTrigger > 47, rt = st->Gamepad.bRightTrigger > 47;
+        if ((st->Gamepad.wButtons != last || lt != last_lt || rt != last_rt) && logged < 60) {
+          ++logged;
+          Log("XInput pad %lu buttons %04x lt %d rt %d (present %llu)\n", i, st->Gamepad.wButtons, lt, rt,
+              (unsigned long long)g_presents);
+        }
+        last = st->Gamepad.wButtons;
+        last_lt = lt;
+        last_rt = rt;
+      }
   if (!ok && !std::getenv("TXKPC_NO_SDL_PADS")) {
     std::memset(st, 0, sizeof(*st));
     if ((ok = ReadSdlPad(&st->Gamepad))) st->dwPacketNumber = DWORD(SDL_GetTicksNS() / 1000000);
