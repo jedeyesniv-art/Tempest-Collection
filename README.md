@@ -2,14 +2,18 @@
 
 # Tempest Collection
 
-This is the latest in a series of collections made to bring the lost games of Jeff Minter (aka Llamasoft) to modern
-PCs, following our earlier releases of the iOS [Minotaur Project](https://github.com/jedeyesniv-art/MinotaurProjectRemastered)
-and [Llamasoft's Atari ST games](https://github.com/jedeyesniv-art/Llamasoft-on-the-Atari).
+This is the latest in a series of collections made to bring the lost games of Jeff Minter (aka Llamasoft) to modern PCs,
+following our earlier releases of the iOS [Minotaur
+Project](https://github.com/jedeyesniv-art/MinotaurProjectRemastered) and [Llamasoft's Atari ST
+games](https://github.com/jedeyesniv-art/Llamasoft-on-the-Atari).
 
 This project follows a line of thought I call **Emulation++**. It is not a decompilation or a recompilation: the games
 in this collection run on a heavily modified form of emulation, in which our layer catches and interprets many of the
-calls the game makes, such as its visuals and controls. This gives us much greater freedom over the presentation
-without changing anything about the original game.
+calls the game makes, such as its visuals and controls. This gives us much greater freedom over the presentation without
+changing anything about the original game.
+
+**Update:** since initial publication, this collection now includes a PC native port of Tempest 3000 and the rare PC
+Beta for TxK thanks in large parts to the efforts of [**Frogacuda**](https://github.com/Frogacuda).
 
 The project began as a simple investigation into the workings of Tempest 2000, to see whether it could be given a
 sharper vector look - the Jaguar was never capable of the smooth presentation the game begs for. The vector lines and
@@ -19,26 +23,22 @@ widescreen, and the look is complemented by our custom CRT++ filter. Every impro
 
 Once this was done, fans of the series asked whether I was going to cover the other games in the series too, so I began
 to look into it. The PS Vita's TxK was an obvious choice given its rarity, and it was easy to include through the Vita3K
-libretro core. Very little work has gone into improving this already excellent game, but you can raise its resolution
-if your machine is capable. On the Steam Deck it needs to run at native resolution. **Update:** we have fixed visual
-bugs in TxK's particle system and added support for PKG files.
-
-**Update:** completely out of the blue, **Frogacuda** turned up a PC beta of TxK: the January 2015 TxK VR demo, made
-for the Oculus Rift. He opened it up to the full game, made it run in 2D on a normal screen as well as in VR (OpenXR),
-and gifted it to the project ([his repo](https://github.com/Frogacuda/TxK-VR-Demo-OpenXR-and-2D-Mod)). It is
-included in the release: choose PC BETA with up / down on the TxK panel. We have added our settings menu, save states,
-a camera that keeps the claw on screen on the big webs, and PlayStation pad support. Thank you again, Frogacuda!
+libretro core. Very little work has gone into improving this already excellent game, but you can raise its resolution if
+your machine is capable. On the Steam Deck it needs to run at native resolution. **Update:** we've taken PS Vita
+emulation about as far as we can with performance updates, but Frogacuda has provided us access to the rare PC Beta of
+TxK before it was cancelled and after some negotiation was followed by Tempest 4000. The PC beta now includes save
+states and performs very well. Please let us know of any bugs.
 
 The real discovery of this project was Tempest 3000 on the Nuon. Before starting, I wasn't even aware it existed, so
 finding out about it was exciting enough on its own. The Nuance emulator has recently reached the point where the game
-is fully playable, although early tests proved it challenging to get running at all, and the game generally needs a
-very powerful computer to give good results.
+is fully playable, although early tests proved it challenging to get running at all, and the game generally needs a very
+powerful computer to give good results.
 
 **Update:** the first release of this project was a mix of emulated gameplay with a redrawn renderer on top, along with
 various hacks to help performance. **Frogacuda** (who is working on an excellent port of Llamasoft's Minotaur Project:
 [OpenMinotaur](https://github.com/Frogacuda/OpenMinotaur)) has very kindly given us a fully native PC port of Tempest
-3000 that hooks into the work already done and improves on it by several orders of magnitude. All thanks and respect
-are due to him!
+3000 that hooks into the work already done and improves on it by several orders of magnitude. All thanks and respect are
+due to him!
 
 Tempest 3000 can be found online as an ISO file; this project also includes a tool that unpacks and compresses it to
 make better use of disc space.
