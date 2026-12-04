@@ -187,6 +187,27 @@ bool UnderWine() {
   return wine;
 }
 
+// Under Wine a helper DLL next to a program (xinput1_3.dll, d3d9.dll) is only used with a native-first override; a
+// program we start inherits ours. Proton has a WINEDLLOVERRIDES of its own (its graphics DLLs among them): ours goes in
+// front of it, not in its place. Put back as it was when this goes.
+struct WineOverride {
+  const wchar_t* var = L"WINEDLLOVERRIDES";
+  std::wstring old;
+  bool had = false, set = false;
+  explicit WineOverride(const wchar_t* add) {
+    if (!UnderWine()) return;
+    std::vector<wchar_t> b(32768);
+    had = GetEnvironmentVariableW(var, b.data(), DWORD(b.size())) > 0;
+    if (had) old = b.data();
+    const std::wstring now = had && !old.empty() ? std::wstring(add) + L";" + old : std::wstring(add);
+    set = SetEnvironmentVariableW(var, now.c_str()) != 0;
+    if (std::getenv("LAUNCHER_DRY_URL")) std::fprintf(stderr, "launcher: WINEDLLOVERRIDES=%ls\n", now.c_str());
+  }
+  ~WineOverride() {
+    if (set) SetEnvironmentVariableW(var, had ? old.c_str() : nullptr);
+  }
+};
+
 // Under Proton a Steam game runs in its own Wine prefix, out of our process list - but Linux's own list is on Wine's
 // Z: drive: true while some process's command line (Z:\proc\<pid>\cmdline) names `exe`. LAUNCHER_PROC_DIR replaces
 // Z:\proc (tests). False also when the list can't be read (then we never see the game).
@@ -981,11 +1002,7 @@ int main(int argc, char** argv) {
       }
       starting = std::string("STARTING ") + g.title + "...";
       draw_starting();
-      // Under Wine the helper DLL is only used with a native-first override; a program we start inherits it.
-      const wchar_t* var = L"WINEDLLOVERRIDES";
-      wchar_t old[512] = {};
-      const bool had = GetEnvironmentVariableW(var, old, 512) > 0;
-      if (UnderWine()) SetEnvironmentVariableW(var, sg ? L"d3d9=n,b" : L"xinput1_3,xinput1_4=n,b");
+      WineOverride wine(sg ? L"d3d9=n,b" : L"xinput1_3,xinput1_4=n,b");   // (the helper DLL next to it)
       AllowSetForegroundWindow(ASFW_ANY);
       STARTUPINFOW si{};
       si.cb = sizeof(si);
@@ -993,7 +1010,6 @@ int main(int argc, char** argv) {
       std::wstring cmd = L"\"" + exe.wstring() + L"\"";
       const std::wstring dir = exe.parent_path().wstring();
       const bool ok = CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, dir.c_str(), &si, &pi);
-      if (UnderWine()) SetEnvironmentVariableW(var, had ? old : nullptr);
       if (!ok) {
         starting.clear();
         message = std::string("could not start ") + PathUtf8(exe.filename());
@@ -1063,6 +1079,8 @@ int main(int argc, char** argv) {
           if (ec) std::fprintf(stderr, "launcher: TxK PC beta helper not copied: %s\n", ec.message().c_str());
         }
       }
+      // Under Wine (the Deck) Wine's own xinput1_3 would be used, not our helper: no menu (owner, 2026-12-04).
+      WineOverride wine(L"xinput1_3=n,b");
       if (std::getenv("LAUNCHER_DRY_URL")) {   // tests: don't really start it
         std::fprintf(stderr, "launcher: would run %s\n", PathUtf8(fs::path(cmd)).c_str());
         return;

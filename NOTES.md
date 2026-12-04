@@ -741,6 +741,15 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   presses made ReadPad report a pad from the first call. TXKPC_TEST_LATE=1 (test) holds the presses back until SDL's
   start: with it a game starts and the ship moves. TXKPC_TEST_OLD_CONNECT=1 (test) = the old "not connected": a state
   saved so loads, plays and quits in a fixed session (1914 heap words, as usual).
+- THE DECK (owner, 2026-12-04: "the game plays well, but we can't access the menu"): under Wine a DLL next to the
+  program is used only with a native-first override, so Wine's own xinput1_3 ran and our helper never loaded (no menu,
+  no save states / volume / bindings). The launcher now sets WINEDLLOVERRIDES for the beta's start (xinput1_3=n,b; his
+  launcher and the game inherit it) - struct WineOverride in launcher.cpp: OURS IN FRONT OF PROTON'S OWN VALUE (Proton
+  sets WINEDLLOVERRIDES itself: steam.exe=b and its graphics DLLs), put back after. The T4K / Space Giraffe start (own
+  copies) used to REPLACE the variable - now the same struct. Dry run (LAUNCHER_FAKE_WINE=1 LAUNCHER_DRY_URL=1, a
+  Proton-like WINEDLLOVERRIDES): "xinput1_3=n,b;steam.exe=b;d3d11=n;dxgi=n". The helper loads the real XInput by full
+  path in the system folder, as the T4K helper does (that one owner-verified on the Deck 2026-11-17). NOT tested on the
+  Deck: the helper itself under Proton (arena, the fixed-base relaunch, the D3D11 overlay under DXVK, SDL).
 - First look (owner's PC, 4K): intro + title "TxK V1.06 - ENTER THE GROOVE TUBE" at 120 fps, ~3% CPU, 105 MB.
   Not tested yet: playing with a pad (XInput slot 1 only), VR (no headset here), the Deck / Proton, the demo's needs (legacy DirectX
   runtime, VC++ x86 + x64) on a clean PC. Screen captures need a DPI-aware process (else a 1920x1080 corner of 4K).
