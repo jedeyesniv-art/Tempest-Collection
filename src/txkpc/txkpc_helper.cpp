@@ -258,8 +258,7 @@ bool ReadSdlPad(XINPUT_GAMEPAD* g) {
   if (w != logged && changes < 40) {   // (the first presses in the log: does the pad reach the game?)
     logged = w;
     ++changes;
-    Log("SDL pad buttons %04x (present %llu)
-", w, (unsigned long long)g_presents);
+    Log("SDL pad buttons %04x (present %llu)\n", w, (unsigned long long)g_presents);
   }
   auto axis = [](SDL_GamepadAxis a) { return int(SDL_GetGamepadAxis(g_sdl_pad, a)); };
   auto trig = [&](SDL_GamepadAxis a) { return BYTE(std::clamp(axis(a), 0, 32767) * 255 / 32767); };
