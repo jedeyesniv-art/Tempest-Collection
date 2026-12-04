@@ -86,7 +86,7 @@ const char kDefaults[] =
     "# The camera moves just enough to keep the claw this far (% of the screen) from the edges; 0 = off.\n"
     "claw_margin = 5\n"
     "# The score / lives / level texts this far (% of the screen) from the edges, at any field of view; 0 = as made.\n"
-    "hud_edge = 15\n"
+    "hud_edge = 10\n"
     "\n"
     "# Save states (1 = on; read at the game's start: 0 runs the game exactly as without them); the menu's slot, 1 .. 5\n"
     "# (files: userdata\\states\\txkpc_slotN.state).\n"
@@ -382,8 +382,9 @@ void InstallMenu() {
            {"45 (as made)", "50", "55", "60", "65", "70"})->def_value = "45";
   p.Choice("Keep the claw in view", "claw_margin", {"5", "10", "0"}, {"5% from the edge", "10% from the edge", "Off"})
       ->def_value = "5";
-  p.Choice("Score and lives", "hud_edge", {"15", "10", "0"}, {"15% from the edge", "10% from the edge", "As made"})
-      ->def_value = "15";
+  p.Choice("Score and lives", "hud_edge", {"15", "10", "5", "0"},
+           {"15% from the edge", "10% from the edge", "5% from the edge", "As made"})
+      ->def_value = "10";
   p.Choice("Halo (next start)", "halo", {"t4k", "original"}, {"Tempest 4000 (Frogacuda's)", "Original 2015 dot"});
   p.Choice("Game speed (next start)", "gameplay_hz", {"60", "75"}, {"Normal (60 ticks)", "Faster (75 ticks, VR)"});
   p.Header("SAVE STATES");
@@ -636,7 +637,7 @@ void __fastcall HookEyeMat(float* view, float* proj, int flag) {
 using PassProjFn = float*(__cdecl*)(float, float, float, float);
 PassProjFn g_real_pass_proj = nullptr;
 constexpr float kHudX = 0.656f, kHudY = 0.68f;
-float g_hud_edge = 0.15f;   // setting hud_edge (percent); 0 = where the game puts it (FOV still undone)
+float g_hud_edge = 0.10f;   // setting hud_edge (percent); 0 = where the game puts it (FOV still undone)
 float* __cdecl HookHudProj(float a, float b, float c, float d) {
   float* r = g_real_pass_proj(a, b, c, d);
   auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
@@ -900,7 +901,7 @@ void ReadCameraSettings() {
   g_vita_camera = settings::Num("camera_follow", 1) != 0;
   const double fov = std::clamp(settings::Num("fov", 45), 30.0, 90.0);
   g_fov_tan_scale = float(std::tan(fov * 3.14159265358979 / 360) / std::tan(22.5 * 3.14159265358979 / 180));
-  g_hud_edge = float(std::clamp(settings::Num("hud_edge", 15), 0.0, 30.0) / 100);
+  g_hud_edge = float(std::clamp(settings::Num("hud_edge", 10), 0.0, 30.0) / 100);
   g_margin = std::clamp(settings::Num("claw_margin", 5), 0.0, 20.0) / 100;
 }
 

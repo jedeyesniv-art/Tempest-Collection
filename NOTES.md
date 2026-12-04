@@ -846,7 +846,7 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   projection 0x43bc10 called at 0x434abb, texts from 0x434b05 at fixed positions, e.g. "LEVEL %d" 0x434be1) but go
   through the desktop eye, so our FOV shrank them. HookHudProj (on 0x434abb) scales that views x / y rows by the
   eyes FOV factor (undone) x a spread: as made at 45 deg 16:9 the lives boxes are 17.2% in (x 0.656), PURE MODE /
-  LEVEL 16% (y 0.68); x 0.656 x (16/9) / aspect on narrower screens. Setting hud_edge 15 (default) / 10 / 0 = as
+  LEVEL 16% (y 0.68); x 0.656 x (16/9) / aspect on narrower screens. Setting hud_edge 15 / 10 (default, owner) / 5 / 0 = as
   made (GAME > "Score and lives"); the texts grow with the spread (1.07 / 1.03 at 15%). Checked at 45, 70 and
   70 on 1280x800 (logs\txkvr\hud2_sheet.png): on the 15% box each time. Enemy labels (SHOOT ME) and hints stay in
   the scene (they belong to it).
