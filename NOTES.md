@@ -768,6 +768,10 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   game's C runtime sees an empty one). Diagnosis needs the Deck: the launcher now writes userdata\logs\txk_pc_start.log
   at each beta start (helper found / copied, under Wine, the WINEDLLOVERRIDES passed, the command); with the helper
   loaded the game copy has txkpc_helper.log (userdata\txk_pc\Game).
+  Owner: the Deck folder is the play folder copied whole; no helper log there after a Deck run, so the helper never
+  loaded. His installer only copies files (+ uninstall registry keys); his launcher never deletes from the game copy.
+  It sends the game's stdout / stderr to userdata\txk_pc\monitor.log: under Wine the launcher now also adds WINEDEBUG
+  err+all,+loaddll after Proton's own value, so that file shows which xinput1_3 was loaded, or the error.
 - First look (owner's PC, 4K): intro + title "TxK V1.06 - ENTER THE GROOVE TUBE" at 120 fps, ~3% CPU, 105 MB.
   Not tested yet: playing with a pad (XInput slot 1 only), VR (no headset here), the Deck / Proton, the demo's needs (legacy DirectX
   runtime, VC++ x86 + x64) on a clean PC. Screen captures need a DPI-aware process (else a 1920x1080 corner of 4K).
