@@ -797,6 +797,30 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   sets the lower-half value. Test presses gained stl / str (the left stick; the d-pad doesn't steer the claw).
   Tested headless on the owner's level 9 state: the claw stays in view along the bottom; Original = the demo's
   values. Not played by hand; other webs not checked.
+  VITA CAMERA TRACED (2026-12-04, after a player's "camera too tight, FOV slider?" + level 5 claw off screen):
+  eboot.bin text = file 0x10e0 -> 0x81000000 (data file 0x7c610 -> 0x8107c000). The "presets" are per-LEVEL records
+  (0xf8 bytes; a table of ~100 pointers at 0x810c49ec; Vita web object +4 = the record, PC G+0x944). Vita camera
+  0x81036e50: eye = claw (+0x60/64) x record (+0xa4 / +0xa8) + offsets, x scale -> +0x7ec0..c8; target = eye x
+  (+0xac / +0xb0); fov = +0x7cb4 x pi/4, near 0.1, far 20 (0x81037250); look-at up (0,-1,0), target z +6
+  (0x81037312) - ALL AS THE PC, EXCEPT the PC's "eye y - 0.2" (0x433a52: fsub [0x519c10] at 0x433a58, 6 bytes; the
+  target inherits it) - not in the Vita. That is the level 9 gap: 0.71 x 0.8 - 0.2 = 0.37, 0.34 off the claw.
+  Test TXKPC_TEST_VITACAM=1 NOPs it: level 1 bottom lane fully on screen (demo camera cuts it), camera_follow 0;
+  sheet logs\txkvr\vc_sheet.png. Even then the claw's edge is ~3-4% from the bottom (under the 5% asked).
+  PC passes: projection 0x43bc10(fov G+0x6f90 x 45 deg, aspect, 0.1, 20; output in esi) at 0x433db5 / 0x435af9 ...;
+  look-at 0x47cb00 (stdcall, renderer, eye, target, up) at 0x433f0c (background), 0x4340fc (PLAYFIELD, target z =
+  eye z + 6); 0x434e0f its own. All take eye G+0x71a0.. and target (caller ebp-0xec / -0xe8) computed before the
+  call at 0x433c57 - the place to move the camera. G+0x70 is a follow point, not the drawn claw (fit rms 0.08);
+  candidates for the drawn claw by correlation: G+0x7234 (x), G+0x7224 / 0x723c (y), 0x7204..721c.
+  Test switches added: TXKPC_TEST_LOAD=<present> (load the slot), TXKPC_LOOKLOG=1, TXKPC_TEST_PAN=dx,dy,zoom.
+  The owner's level 9 state no longer loads in logs\txxx... (heap 4 words longer at start-up; not found why).
+  BUILT (2026-12-04, helper ApplyCamera / HookEyeMat): menu GAME > Camera "PS Vita" (camera_follow = 1, default; the
+  fsub NOPed, put back for "Original (VR demo)", live) + "Field of view" 45 (as made) .. 70 (setting fov). v1.5.0's
+  1.4 follow tweak dropped (FixFollow puts 1.4 back to the record's value: old save states). The FOV that counts in
+  monitor mode is NOT the game's per-pass projection (0x43bc10 hooks: no change on screen) but the desktop "eye"
+  0x47ed40 (calls 0x433c57, 0x435964; [0] / [5] divided by k). Screens narrower than 16:9 keep the Vita's 16:9 width
+  (Deck 1280x800: 45 -> 49.4 deg vertical). The HUD texts are in the 3D scene and shrink with a wider FOV. Tested
+  headless at 16:9 and TXKPC_TEST_DESKTOP=1280x800 (logs\txkvr\h_sheet.png, menu2). Monitor mode only (VR untouched).
+  Not done yet: the 5% edge margin (needs the drawn claw position; candidates above).
 - SAVE STATES AND THE FOLDER PATH: the owner's level 9 state was refused in logs\txkvr ("laid the heap out
   differently", 4 words): the game keeps its folder path on the heap, so a state loads only in a game copy whose data
   folder path is as long as the saving one's (test: logs\txxxxxxxxxxxxxxxxxxxxxxxxxxx = as long as

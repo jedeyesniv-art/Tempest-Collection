@@ -79,8 +79,10 @@ const char kDefaults[] =
     "halo = t4k\n"
     "gameplay_hz = 60\n"
     "\n"
-    "# The camera: 1 = it follows the claw further (keeps it on screen on big webs), 0 = the demo's own camera\n"
+    "# The camera: 1 = the PS Vita's (the claw stays on screen on big webs; a screen narrower than 16:9 sees as wide),\n"
+    "# 0 = the 2015 demo's own (made for VR: the picture sits higher). Field of view in degrees, 45 = as made.\n"
     "camera_follow = 1\n"
+    "fov = 45\n"
     "\n"
     "# Save states (1 = on; read at the game's start: 0 runs the game exactly as without them); the menu's slot, 1 .. 5\n"
     "# (files: userdata\\states\\txkpc_slotN.state).\n"
@@ -370,7 +372,9 @@ void InstallMenu() {
   p.Header("GAME");
   p.Choice("Volume", "volume", {"0", "0.25", "0.5", "0.75", "1", "1.25", "1.5"},
            {"Off", "25%", "50%", "75%", "100%", "125%", "150%"})->def_value = "1";
-  p.Choice("Camera", "camera_follow", {"1", "0"}, {"Follow the claw", "Original (VR demo)"});
+  p.Choice("Camera", "camera_follow", {"1", "0"}, {"PS Vita", "Original (VR demo)"});
+  p.Choice("Field of view", "fov", {"45", "50", "55", "60", "65", "70"},
+           {"45 (as made)", "50", "55", "60", "65", "70"})->def_value = "45";
   p.Choice("Halo (next start)", "halo", {"t4k", "original"}, {"Tempest 4000 (Frogacuda's)", "Original 2015 dot"});
   p.Choice("Game speed (next start)", "gameplay_hz", {"60", "75"}, {"Normal (60 ticks)", "Faster (75 ticks, VR)"});
   p.Header("SAVE STATES");
@@ -564,56 +568,118 @@ void CamLog() {
   }
 }
 
-// ---- the camera: keep the claw on screen (owner, 2026-12-04: on big webs such as level 9 the claw left the screen;
-// "in the Vita version the camera tracks the claw and keeps it onscreen at all times"). The camera code (0x4339eb) puts
-// the camera at the claw's position (game object [0x59381c] +0x70 / +0x74) times a preset's follow fractions (x +0xa4,
-// y +0xa8), y less 0.2: 0.7 / 0.8 in the demo's three presets (0x52d600 / 0x52d6f8 / 0x52d7f0; the third 0.7 / 1.1) -
-// the same values as the Vita's eboot, made for a VR headset's view you can look around in. The 0.2 keeps the claw
-// low on the screen; with the claw in the lower half of a big web (y > 0) the camera then fell 0.2 + 0.2 y behind it,
-// off the bottom of a monitor (level 9's ring: 0.34). Measured on the owner's level 9 state: y follow 1.4 keeps it in
-// view there; in the upper half the demo's 0.8 already does (and more would push the claw down). So each Present the
-// current preset's y fraction is 1.4 while the claw is in the lower half, the demo's own above - the same camera at
-// y = 0, no jump. x stays as made (a wide screen has room). "Camera: Original" puts the demo's values back. Written only
-// where the demo's values (or ours) are found; any exe base.
-// The claw's y (0 when the game object can't be read).
-float ClawY(BYTE* base) {
-  __try {
-    if (BYTE* g = *reinterpret_cast<BYTE**>(base + (0x59381c - 0x400000))) return *reinterpret_cast<float*>(g + 0x74);
-  } __except (EXCEPTION_EXECUTE_HANDLER) {
+// ---- the camera (2026-12-04; owner + a player: the claw left the screen on big webs - levels 5 and 9 - and "the
+// camera is too tight: an FOV slider?"). Traced in both games (NOTES.md "VITA CAMERA TRACED"): the PS Vita's camera
+// code and numbers are the demo's, but for one line - the demo lowers the eye by 0.2 (0x433a52: fld eye y; fsub
+// [0x519c10] at 0x433a58; the look target follows it), which lifts the picture: the claw left the bottom of the screen
+// on big webs. "Camera: PS Vita" (camera_follow = 1, the default; the key kept from v1.5.0) takes that fsub out (6
+// NOPs, put back for "Original (VR demo)"); written at each Present, so the menu changes it at once.
+// The view: in monitor mode the screen's projection is the desktop "eye" the VR code renders through: 0x47ed40
+// (fastcall: view out, projection out, a flag; 45 degrees vertical, the window's aspect), called at 0x433c57 and
+// 0x435964. The game's own per-pass projections (0x43bc10 at 0x433db5 ...) did NOT change the picture (tested). After
+// it, HookEyeMat widens the view: (1) with the PS Vita camera, a screen narrower than 16:9 (the Deck's 16:10, 4:3)
+// keeps the Vita's 16:9 width of view (the height grows); (2) the menu's "Field of view" (setting fov, degrees vertical
+// at 16:9; 45 = as made) scales the view's size by tan(fov / 2) / tan(22.5 deg). The score / level texts are in the 3D
+// scene (a VR game): they get smaller with it.
+// v1.5.0's camera_follow = 1 raised the per-level follow fraction (record +0xa8) to 1.4 in three records while the
+// claw was in the lower half; save states from then may hold it: put back (FixFollow).
+constexpr float kVitaAspect = 16.f / 9.f;
+float g_fov_tan_scale = 1;   // tan(fov / 2) / tan(22.5 deg) from the menu's Field of view
+bool g_vita_camera = true;
+using EyeMatFn = void(__fastcall*)(float* view, float* proj, int flag);
+EyeMatFn g_real_eye_mat = nullptr;
+
+// After the game's 0x47ed40 made the desktop eye's view and projection (D3D-style perspective: [0] = 1 / (tan x
+// aspect), [5] = 1 / tan of the vertical half angle): widen it.
+void __fastcall HookEyeMat(float* view, float* proj, int flag) {
+  g_real_eye_mat(view, proj, flag);
+  if (!(proj[0] > 0.01f && proj[5] > 0.01f)) return;
+  const float aspect = proj[5] / proj[0];
+  float k = g_fov_tan_scale;   // how much larger tan(half angle) becomes
+  if (g_vita_camera && aspect < kVitaAspect - 0.001f) k *= kVitaAspect / aspect;
+  static float logged_aspect = 0, logged_k = 0;
+  static int logs = 0;
+  if ((aspect != logged_aspect || k != logged_k) && logs < 20) {
+    ++logs;
+    logged_aspect = aspect;
+    logged_k = k;
+    Log("camera: eye projection aspect %.4f, vertical fov %.2f -> %.2f deg\n", aspect,
+        2 * std::atan(1 / proj[5]) * 57.29578f, 2 * std::atan(k / proj[5]) * 57.29578f);
   }
-  return 0;
+  if (k == 1) return;
+  proj[0] /= k;
+  proj[5] /= k;
 }
-struct CamPreset { uintptr_t at; float x, y; };
-constexpr CamPreset kCamPresets[] = {{0x52d600, 0.7f, 0.8f}, {0x52d6f8, 0.7f, 0.8f}, {0x52d7f0, 0.7f, 1.1f}};
-constexpr float kFollowLowY = 1.4f;
-void ApplyCamera() {
-  static float low_y = kFollowLowY;
-  static const bool test = [] {   // TXKPC_FOLLOW=<y follow in the lower half> (tests)
-    if (const char* e = std::getenv("TXKPC_FOLLOW")) low_y = float(std::atof(e));
-    return true;
-  }();
-  (void)test;
-  const bool on = settings::Num("camera_follow", 1) != 0;
+
+// A rel32 call at `at` (exe address) to `target`, pointed at `to`.
+bool RedirectCall(uintptr_t at, uintptr_t target, void* to) {
   auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
-  auto at = [&](uintptr_t a) { return base + (a - 0x400000); };
-  const float claw_y = ClawY(base);
-  static bool told = false;
-  for (const CamPreset& c : kCamPresets) {
-    auto* v = reinterpret_cast<float*>(at(c.at) + 0xa4);
-    const float low = std::max(c.y, low_y);
-    const float want_y = on && claw_y > 0 ? low : c.y;
-    if (v[1] == want_y) continue;
-    if (v[0] != c.x || (v[1] != c.y && v[1] != low)) {   // not the demo's preset: leave it
-      if (!told) Log("camera: unexpected preset values at %08x (%.3f %.3f): left alone\n", unsigned(c.at), v[0], v[1]);
-      told = true;
-      continue;
-    }
+  BYTE* call = base + (at - 0x400000);
+  BYTE* want = base + (target - 0x400000);
+  __try {
+    if (call[0] != 0xe8 || call + 5 + *reinterpret_cast<int32_t*>(call + 1) != want) return false;
+  } __except (EXCEPTION_EXECUTE_HANDLER) {
+    return false;
+  }
+  DWORD old;
+  if (!VirtualProtect(call + 1, 4, PAGE_EXECUTE_READWRITE, &old)) return false;
+  *reinterpret_cast<int32_t*>(call + 1) = int32_t(reinterpret_cast<BYTE*>(to) - (call + 5));
+  VirtualProtect(call + 1, 4, old, &old);
+  FlushInstructionCache(GetCurrentProcess(), call, 5);
+  return true;
+}
+
+void ReadCameraSettings() {
+  g_vita_camera = settings::Num("camera_follow", 1) != 0;
+  const double fov = std::clamp(settings::Num("fov", 45), 30.0, 90.0);
+  g_fov_tan_scale = float(std::tan(fov * 3.14159265358979 / 360) / std::tan(22.5 * 3.14159265358979 / 180));
+}
+
+void InstallCamera() {
+  ReadCameraSettings();
+  auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+  g_real_eye_mat = reinterpret_cast<EyeMatFn>(base + (0x47ed40 - 0x400000));
+  int n = 0;
+  for (uintptr_t at : {0x433c57u, 0x435964u}) n += RedirectCall(at, 0x47ed40, reinterpret_cast<void*>(&HookEyeMat));
+  Log("camera: %d of 2 eye matrix calls hooked\n", n);
+}
+
+void FixFollow(BYTE* base) {
+  struct Rec { uintptr_t at; float y; };
+  static const Rec kRecs[] = {{0x52d600, 0.8f}, {0x52d6f8, 0.8f}, {0x52d7f0, 1.1f}};
+  for (const Rec& r : kRecs) {
+    auto* v = reinterpret_cast<float*>(base + (r.at - 0x400000) + 0xa8);
+    if (*v != 1.4f) continue;
     DWORD old;
-    if (VirtualProtect(&v[1], 4, PAGE_READWRITE, &old)) {
-      v[1] = want_y;
-      VirtualProtect(&v[1], 4, old, &old);
+    if (VirtualProtect(v, 4, PAGE_READWRITE, &old)) {
+      *v = r.y;
+      VirtualProtect(v, 4, old, &old);
     }
   }
+}
+
+// Each Present: the menu's choices, the eye offset in or out.
+void ApplyCamera() {
+  static const BYTE kFsub[6] = {0xdc, 0x25, 0x10, 0x9c, 0x51, 0x00};   // fsub qword ptr [0x519c10]
+  static const BYTE kNops[6] = {0x90, 0x90, 0x90, 0x90, 0x90, 0x90};
+  auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+  ReadCameraSettings();
+  FixFollow(base);
+  BYTE* at = base + (0x433a58 - 0x400000);
+  const BYTE* want = g_vita_camera ? kNops : kFsub;
+  if (std::memcmp(at, want, 6) == 0) return;
+  if (std::memcmp(at, g_vita_camera ? kFsub : kNops, 6) != 0) {   // not the demo's code: leave it
+    static bool told = false;
+    if (!told) Log("camera: unexpected bytes at 00433a58: left alone\n");
+    told = true;
+    return;
+  }
+  DWORD old;
+  if (!VirtualProtect(at, 6, PAGE_EXECUTE_READWRITE, &old)) return;
+  std::memcpy(at, want, 6);
+  VirtualProtect(at, 6, old, &old);
+  FlushInstructionCache(GetCurrentProcess(), at, 6);
+  Log("camera: %s\n", g_vita_camera ? "PS Vita (eye offset out)" : "original (VR demo)");
 }
 
 // ---- tests: another desktop size ----
@@ -1049,6 +1115,10 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* sc, UINT sync, UINT flags)
   if (!(flags & DXGI_PRESENT_TEST)) {
     ++g_presents;
     ShotsFor(sc);
+    // TXKPC_TEST_LOAD=<present> (tests): load the menu's save slot then, as its Load state does.
+    static const uint64_t test_load = std::getenv("TXKPC_TEST_LOAD") ? std::strtoull(std::getenv("TXKPC_TEST_LOAD"), nullptr, 10) : 0;
+    if (test_load && g_presents == test_load)
+      Log("test load state: %s\n", arena::LoadFile(SlotPath().string().c_str()) ? "ok" : arena::g_why.c_str());
     ApplyCamera();
     KeepImport();
     arena::MusicReport();
@@ -1125,6 +1195,7 @@ void Start() {
   InstallMenu();
   ParseTests();
   PatchPrompts();
+  InstallCamera();
   probe::Install();
   probe_d3d::Install();
   // TXKPC_TEST_DESKTOP=WxH (tests): the desktop size the game is told (the Deck's 1280x800 on a PC).
