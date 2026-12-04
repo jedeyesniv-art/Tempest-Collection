@@ -670,6 +670,26 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   didn't open" flake). Research tools: TXKPC_PROBE_D3D (probe_d3d.h), the .map.txt side file (objects, heaps, memory
   map), a crash log (vectored handler: address, registers, exe return addresses), build_txkpc\xinput1_3.map;
   scratch scripts classify / diff2 / owners / layout / relocs / textptrs / ptrpos.py (not kept).
+  TIMERS + LEVELS + DEATHS + GAME OVER (2026-12-04, scripted bot: fire held, 40-frame left / right sweeps; level 1
+  ends ~frame 19200 with it):
+  - TIMERS DON'T MATTER: TXKPC_SKEW=<s> (test) moves the exe's clocks (QPC, GetTickCount, timeGetTime,
+    GetSystemTimeAsFileTime). Saved with clocks +1 day, loaded with +0 and with +2 days: the two loads frame for frame
+    alike (the game runs on frames, not stored times).
+  - LEVEL CHANGE: saved near the end of level 1, loaded at the title: warp, bonus tunnel, "NEW RESTART BEST SET",
+    level 2. Saved on level 2 (after such a load), loaded in a fresh game mid-play on level 1: 24 shots frame for frame
+    like the session that saved. A death after the load (lives 2 -> 1), play on ~8000 frames. No input after a load:
+    game over -> title; the same state loaded again from there: back on level 2, plays on.
+  - FIXED ON THE WAY: (1) render target views are made during play (180 by level 1's end, a few alive): a creation-
+    index mapping met a stale one after the level change (crash: Release through a null vtable slot, exe+79973). Now
+    tracked like buffers (resource + description; Release hooked), saved, made again on the resource's counterpart
+    (the swap chain's back buffer recorded as kind 103). State file v2. (2) Our own D3D calls (menu overlay, test
+    screenshots) were kept alive and numbered: a 33 MB staging texture per screenshot filled the 2 GB address space
+    (free 1042 -> 144 MB), and the menu's objects shifted the creation order. Calls whose return address is in our DLL
+    are left alone (FromUs) - except during a load, whose remade buffers / views are the game's (else the next save
+    left them out and loading that save met stale buffers: crash in IASetVertexBuffers). Address space now steady
+    (~960-1000 MB free in play after a load; 1134 MB at start, the 512 MB arena reservation included).
+  - Tests: MENU_HOME=1 (src/menu.cpp: every opening at the top, sections closed: scripts that open the menu more than
+    once); the periodic XInput log line shows free address space + the largest block.
 - First look (owner's PC, 4K): intro + title "TxK V1.06 - ENTER THE GROOVE TUBE" at 120 fps, ~3% CPU, 105 MB.
   Not tested yet: playing with a pad (XInput slot 1 only), VR (no headset here), the Deck / Proton, the demo's needs (legacy DirectX
   runtime, VC++ x86 + x64) on a clean PC. Screen captures need a DPI-aware process (else a 1920x1080 corner of 4K).

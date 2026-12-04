@@ -88,6 +88,23 @@ void Log(const char* fmt, ...) {
   std::fflush(g_log);
 }
 
+// The process's address space (32-bit, 2 GB unless large address aware): free in all, the largest free block.
+std::string AddressSpace() {
+  size_t free_total = 0, largest = 0;
+  MEMORY_BASIC_INFORMATION mi{};
+  for (uintptr_t a = 0x10000; a < 0xFFFF0000u; a = uintptr_t(mi.BaseAddress) + mi.RegionSize) {
+    if (!VirtualQuery(reinterpret_cast<void*>(a), &mi, sizeof(mi))) break;
+    if (mi.State == MEM_FREE) {
+      free_total += mi.RegionSize;
+      largest = std::max<size_t>(largest, mi.RegionSize);
+    }
+    if (uintptr_t(mi.BaseAddress) + mi.RegionSize <= a) break;
+  }
+  char b[96];
+  std::snprintf(b, sizeof(b), "address space free %zu MB, largest block %zu MB", free_total >> 20, largest >> 20);
+  return b;
+}
+
 // ---- the system XInput ----
 HMODULE g_real = nullptr;
 FARPROC Real(const char* name) {
@@ -551,7 +568,10 @@ void SaveShot(ID3D11Texture2D* bb, const std::string& file) {
   sd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
   sd.MiscFlags = 0;
   ID3D11Texture2D* st = nullptr;
-  if (FAILED(g_ov.dev->CreateTexture2D(&sd, nullptr, &st))) return;
+  if (const HRESULT hr = g_ov.dev->CreateTexture2D(&sd, nullptr, &st); FAILED(hr)) {
+    Log("shot %s: staging texture %08lx; %s\n", file.c_str(), hr, AddressSpace().c_str());
+    return;
+  }
   ID3D11DeviceContext* c = nullptr;
   g_ov.dev->GetImmediateContext(&c);
   if (d.SampleDesc.Count > 1) {
@@ -690,6 +710,11 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* sc, UINT sync, UINT flags)
     Log("Present hooked: first call\n");
     arena::TakeBaseline();
     arena::Record(102, sc);
+    ID3D11Texture2D* back = nullptr;   // kind 103: the swap chain's back buffer (an RTV may view it)
+    if (SUCCEEDED(sc->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&back)))) {
+      arena::Record(103, back);
+      back->Release();
+    }
   }
   ApplyGain();
   if (!(flags & DXGI_PRESENT_TEST)) {   // Back: the menu
@@ -812,7 +837,8 @@ DWORD WINAPI XInputGetState(DWORD user, XINPUT_STATE* state) {
   HookPresentOnce();   // (here, not in DllMain: it makes a device and a window)
   static unsigned calls[4];
   if (user < 4 && (++calls[user] == 1 || calls[user] % 2000 == 0))
-    Log("XInputGetState(%lu): %u calls, present %llu\n", user, calls[user], (unsigned long long)g_presents);
+    Log("XInputGetState(%lu): %u calls, present %llu; %s\n", user, calls[user], (unsigned long long)g_presents,
+        AddressSpace().c_str());
   if (user != 0) return ERROR_DEVICE_NOT_CONNECTED;
   return GameState(state);
 }

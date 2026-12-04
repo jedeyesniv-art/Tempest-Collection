@@ -317,6 +317,12 @@ void Open(bool expand_all) {
   g_capture = 0;
   g_reset_armed = g_reset_done = -1;
   EndEdit();
+  // Tests: MENU_HOME=1 - every opening starts at the top with the sections closed (scripted presses that open the
+  // menu more than once in a run).
+  if (std::getenv("MENU_HOME")) {
+    g_open_sections.assign(g_items.size(), false);
+    g_sel = 0;
+  }
   // Tests: MENU_SELECT=N starts with the selection N rows down (screenshots of a selected value).
   if (const char* e = std::getenv("MENU_SELECT"))
     for (int k = std::atoi(e); k > 0; --k) Move(g_items, 1);

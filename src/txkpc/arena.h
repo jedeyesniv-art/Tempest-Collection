@@ -262,6 +262,26 @@ BOOL WINAPI SetInfo(HANDLE h, HEAP_INFORMATION_CLASS c, PVOID i, SIZE_T n) {
   return r_setinfo(h, c, i, n);
 }
 
+// Calls from this DLL (the menu's overlay, test screenshots) make D3D objects too: those are not the game's - not
+// kept alive (a 33 MB screenshot texture each time filled the 2 GB address space) and not numbered (the menu opened a
+// different number of times would shift the creation order).
+// (Except while a load makes the game's buffers and views again: those are the game's, tracked like any other - else
+// the next save leaves them out and a load of that save meets them stale.)
+bool g_loading = false;
+bool FromUs(const void* ret) {
+  if (g_loading) return false;
+  static HMODULE self = [] {
+    HMODULE m = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       reinterpret_cast<LPCWSTR>(&FromUs), &m);
+    return m;
+  }();
+  HMODULE m = nullptr;
+  GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                     static_cast<LPCWSTR>(ret), &m);
+  return m == self;
+}
+
 // The session's outside objects, in creation order (research: what the saved memory points at outside the arena).
 // kind: a D3D device method's vtable index (3 buffer .. 27 deferred context), 100 device, 101 immediate context,
 // 102 swap chain, 200 FMOD system, 201 sound, 202 stream (name kept).
@@ -289,7 +309,7 @@ template <int I, int N> struct DevHook;
     static inline HRESULT(STDMETHODCALLTYPE* real)(ID3D11Device* PARAMS, void**) = nullptr;                   \
     static HRESULT STDMETHODCALLTYPE Fn(ID3D11Device* d PARAMS, void** out) {                                 \
       const HRESULT hr = real(d ARGS, out);                                                                   \
-      if (SUCCEEDED(hr) && out) Record(I, *out);                                                              \
+      if (SUCCEEDED(hr) && out && !FromUs(_ReturnAddress())) Record(I, *out);                                 \
       return hr;                                                                                              \
     }                                                                                                         \
   };
@@ -337,7 +357,7 @@ ULONG STDMETHODCALLTYPE BufRelease(IUnknown* o) {
 }
 HRESULT STDMETHODCALLTYPE KeepBuf(ID3D11Device* d, const D3D11_BUFFER_DESC* a, const D3D11_SUBRESOURCE_DATA* b, ID3D11Buffer** c) {
   const HRESULT hr = r_cbuf(d, a, b, c);
-  if (SUCCEEDED(hr) && c && *c) {
+  if (SUCCEEDED(hr) && c && *c && !FromUs(_ReturnAddress())) {
     if (!r_buf_release) {   // the buffers' shared vtable: Release (2)
       void** vt = *reinterpret_cast<void***>(*c);
       DWORD old;
@@ -355,12 +375,49 @@ HRESULT STDMETHODCALLTYPE KeepBuf(ID3D11Device* d, const D3D11_BUFFER_DESC* a, c
 }
 HRESULT STDMETHODCALLTYPE KeepTex(ID3D11Device* d, const D3D11_TEXTURE2D_DESC* a, const D3D11_SUBRESOURCE_DATA* b, ID3D11Texture2D** c) {
   const HRESULT hr = r_ctex(d, a, b, c);
-  if (SUCCEEDED(hr) && c && *c) { (*c)->AddRef(); ++g_kept; Record(5, *c); }
+  if (SUCCEEDED(hr) && c && *c && !FromUs(_ReturnAddress())) { (*c)->AddRef(); ++g_kept; Record(5, *c); }
   return hr;
 }
 HRESULT STDMETHODCALLTYPE KeepSrv(ID3D11Device* d, ID3D11Resource* a, const D3D11_SHADER_RESOURCE_VIEW_DESC* b, ID3D11ShaderResourceView** c) {
   const HRESULT hr = r_csrv(d, a, b, c);
-  if (SUCCEEDED(hr) && c && *c) { (*c)->AddRef(); ++g_kept; Record(7, *c); }
+  if (SUCCEEDED(hr) && c && *c && !FromUs(_ReturnAddress())) { (*c)->AddRef(); ++g_kept; Record(7, *c); }
+  return hr;
+}
+// Render target views: the one kind besides buffers the game makes during play (created and released over and over;
+// a load after a level change met a stale one: crash). The live ones are kept with their resource and description; a
+// load makes them again on that resource's counterpart.
+struct LiveRtv { ID3D11Resource* res; bool has_desc; D3D11_RENDER_TARGET_VIEW_DESC desc; };
+std::map<ID3D11RenderTargetView*, LiveRtv> g_rtvs;
+using CreateRtvFn = HRESULT(STDMETHODCALLTYPE*)(ID3D11Device*, ID3D11Resource*, const D3D11_RENDER_TARGET_VIEW_DESC*,
+                                                 ID3D11RenderTargetView**);
+CreateRtvFn r_crtv;
+ReleaseFn r_rtv_release;
+ULONG STDMETHODCALLTYPE RtvRelease(IUnknown* o) {
+  const ULONG n = r_rtv_release(o);
+  if (n == 0) {
+    AcquireSRWLockExclusive(&g_buf_lock);
+    g_rtvs.erase(reinterpret_cast<ID3D11RenderTargetView*>(o));
+    ReleaseSRWLockExclusive(&g_buf_lock);
+  }
+  return n;
+}
+HRESULT STDMETHODCALLTYPE KeepRtv(ID3D11Device* d, ID3D11Resource* r, const D3D11_RENDER_TARGET_VIEW_DESC* desc,
+                                  ID3D11RenderTargetView** out) {
+  const HRESULT hr = r_crtv(d, r, desc, out);
+  if (SUCCEEDED(hr) && out && *out && !FromUs(_ReturnAddress())) {
+    if (!r_rtv_release) {
+      void** vt = *reinterpret_cast<void***>(*out);
+      DWORD old;
+      VirtualProtect(&vt[2], sizeof(void*), PAGE_READWRITE, &old);
+      r_rtv_release = reinterpret_cast<ReleaseFn>(vt[2]);
+      vt[2] = reinterpret_cast<void*>(&RtvRelease);
+      VirtualProtect(&vt[2], sizeof(void*), old, &old);
+    }
+    AcquireSRWLockExclusive(&g_buf_lock);
+    g_rtvs[*out] = {r, desc != nullptr, desc ? *desc : D3D11_RENDER_TARGET_VIEW_DESC{}};
+    ReleaseSRWLockExclusive(&g_buf_lock);
+    Record(9, *out);
+  }
   return hr;
 }
 using D3DCreateFn = HRESULT(WINAPI*)(IDXGIAdapter*, D3D_DRIVER_TYPE, HMODULE, UINT, const D3D_FEATURE_LEVEL*, UINT, UINT,
@@ -383,7 +440,9 @@ HRESULT WINAPI D3DCreate(IDXGIAdapter* a, D3D_DRIVER_TYPE t, HMODULE m, UINT f, 
     VirtualProtect(&vt[3], sizeof(void*) * 5, old, &old);
     VirtualProtect(&vt[4], sizeof(void*) * 24, PAGE_READWRITE, &old);
     HookDev<4, 2>(vt); HookDev<6, 2>(vt);
-    HookDev<8, 2>(vt); HookDev<9, 2>(vt); HookDev<10, 2>(vt);
+    HookDev<8, 2>(vt); HookDev<10, 2>(vt);
+    r_crtv = reinterpret_cast<CreateRtvFn>(vt[9]);
+    vt[9] = reinterpret_cast<void*>(&KeepRtv);
     HookDev<11, 4>(vt);
     HookDev<12, 3>(vt); HookDev<13, 3>(vt); HookDev<14, 8>(vt); HookDev<15, 3>(vt); HookDev<16, 3>(vt);
     HookDev<17, 3>(vt); HookDev<18, 3>(vt); HookDev<19, 0>(vt);
@@ -472,8 +531,45 @@ FreeEnvFn r_freeenv;
 LPWCH WINAPI GetEnv() { return g_empty_env; }
 BOOL WINAPI FreeEnv(LPWCH p) { return p == g_empty_env ? TRUE : r_freeenv(p); }
 
+// TXKPC_SKEW=<seconds> (tests): the exe's clocks run that far ahead (QueryPerformanceCounter, GetTickCount,
+// timeGetTime, GetSystemTimeAsFileTime) - a load after a long gap, or "back in time" after a reboot, in one sitting.
+double g_skew = 0;
+using QpcFn = BOOL(WINAPI*)(LARGE_INTEGER*);
+using TickFn = DWORD(WINAPI*)();
+using FileTimeFn = void(WINAPI*)(LPFILETIME);
+QpcFn r_qpc;
+TickFn r_tick, r_tgt;
+FileTimeFn r_ftime;
+BOOL WINAPI SkewQpc(LARGE_INTEGER* c) {
+  const BOOL ok = r_qpc(c);
+  LARGE_INTEGER f;
+  QueryPerformanceFrequency(&f);
+  if (ok && c) c->QuadPart += LONGLONG(g_skew * double(f.QuadPart));
+  return ok;
+}
+DWORD WINAPI SkewTick() { return r_tick() + DWORD(g_skew * 1000.0); }
+DWORD WINAPI SkewTgt() { return r_tgt() + DWORD(g_skew * 1000.0); }
+void WINAPI SkewFileTime(LPFILETIME t) {
+  r_ftime(t);
+  ULARGE_INTEGER u{{t->dwLowDateTime, t->dwHighDateTime}};
+  u.QuadPart += ULONGLONG(g_skew * 1e7);
+  t->dwLowDateTime = u.LowPart;
+  t->dwHighDateTime = u.HighPart;
+}
+void InstallSkew() {
+  const char* e = std::getenv("TXKPC_SKEW");
+  if (!e) return;
+  g_skew = std::atof(e);
+  bool ok = HookImport("kernel32.dll", "QueryPerformanceCounter", reinterpret_cast<void*>(&SkewQpc), reinterpret_cast<void**>(&r_qpc));
+  ok &= HookImport("kernel32.dll", "GetTickCount", reinterpret_cast<void*>(&SkewTick), reinterpret_cast<void**>(&r_tick));
+  ok &= HookImport("winmm.dll", "timeGetTime", reinterpret_cast<void*>(&SkewTgt), reinterpret_cast<void**>(&r_tgt));
+  ok &= HookImport("kernel32.dll", "GetSystemTimeAsFileTime", reinterpret_cast<void*>(&SkewFileTime), reinterpret_cast<void**>(&r_ftime));
+  Log("arena: clocks %+.0f s ahead (%s)\n", g_skew, ok ? "all hooked" : "NOT all hooked");
+}
+
 void Install() {
   if (!std::getenv("TXKPC_ARENA")) return;
+  InstallSkew();
   AddVectoredExceptionHandler(1, &CrashLog);
   // At a fixed address (the same in every session: pointers into it mean the same next time), else anywhere.
   g_base = static_cast<BYTE*>(VirtualAlloc(reinterpret_cast<void*>(kFixedBase), kReserve, MEM_RESERVE, PAGE_READWRITE));
@@ -611,9 +707,9 @@ void TakeBaseline() {
 }
 
 struct FileHeader {
-  uint32_t magic = 0x534b5854, version = 1;
+  uint32_t magic = 0x534b5854, version = 2;
   uint32_t exe, exe_size, arena;
-  uint32_t heap_words, data_words, base_heap_words, base_data_words, nbufs;
+  uint32_t heap_words, data_words, base_heap_words, base_data_words, nbufs, nrtvs;
 };
 
 // Research side file: the session's objects and its memory map (each region: base, size, allocation base, type, module).
@@ -699,6 +795,11 @@ bool SaveFile(const char* path) {
   fh.base_heap_words = uint32_t(g_baseline.heap.size());
   fh.base_data_words = uint32_t(g_baseline.data.size());
   fh.nbufs = uint32_t(live.size());
+  std::vector<std::pair<ID3D11RenderTargetView*, LiveRtv>> rtvs;
+  AcquireSRWLockExclusive(&g_buf_lock);
+  for (auto& [v, lr] : g_rtvs) rtvs.push_back({v, lr});
+  ReleaseSRWLockExclusive(&g_buf_lock);
+  fh.nrtvs = uint32_t(rtvs.size());
   std::fwrite(&fh, sizeof(fh), 1, f);
   std::fwrite(g_base, 4, fh.heap_words, f);
   std::fwrite(d, 4, fh.data_words, f);
@@ -728,6 +829,13 @@ bool SaveFile(const char* path) {
     std::fwrite(&desc, sizeof(desc), 1, f);
     std::fwrite(bytes.data(), 1, bytes.size(), f);
   }
+  for (auto& [v, lr] : rtvs) {
+    const uint32_t ov = uint32_t(uintptr_t(v)), orr = uint32_t(uintptr_t(lr.res)), hd = lr.has_desc;
+    std::fwrite(&ov, 4, 1, f);
+    std::fwrite(&orr, 4, 1, f);
+    std::fwrite(&hd, 4, 1, f);
+    std::fwrite(&lr.desc, sizeof(lr.desc), 1, f);
+  }
   ctx->Release();
   std::fclose(f);
   WriteMap((std::string(path) + ".map.txt").c_str());
@@ -741,7 +849,7 @@ bool LoadFile(const char* path) {
   FILE* f = std::fopen(path, "rb");
   if (!f) return false;
   FileHeader fh;
-  bool ok = std::fread(&fh, sizeof(fh), 1, f) == 1 && fh.magic == FileHeader{}.magic && fh.version == 1 &&
+  bool ok = std::fread(&fh, sizeof(fh), 1, f) == 1 && fh.magic == FileHeader{}.magic && fh.version == 2 &&
             fh.arena == uint32_t(uintptr_t(g_base));
   size_t dn = 0;
   BYTE* d = DataSection(&dn);
@@ -783,6 +891,8 @@ bool LoadFile(const char* path) {
     Log("arena: start-up layouts alike (%zu blocks)\n", blocks);
   }
   // the saved buffers, made again
+  g_loading = true;
+  struct LoadingOff { ~LoadingOff() { g_loading = false; } } loading_off;
   std::map<uint32_t, uint32_t> bufmap;
   for (uint32_t i = 0; ok && i < fh.nbufs; ++i) {
     uint32_t old = 0;
@@ -795,6 +905,11 @@ bool LoadFile(const char* path) {
     ID3D11Buffer* nb = nullptr;
     if (SUCCEEDED(g_device->CreateBuffer(&desc, &init, &nb))) bufmap[old] = uint32_t(uintptr_t(nb));
   }
+  struct SavedRtv { uint32_t view, res, has_desc; D3D11_RENDER_TARGET_VIEW_DESC desc; };
+  std::vector<SavedRtv> saved_rtvs(ok ? fh.nrtvs : 0);
+  for (SavedRtv& r : saved_rtvs)
+    ok = ok && std::fread(&r.view, 4, 1, f) == 1 && std::fread(&r.res, 4, 1, f) == 1 &&
+         std::fread(&r.has_desc, 4, 1, f) == 1 && std::fread(&r.desc, sizeof(r.desc), 1, f) == 1;
   std::fclose(f);
   if (!ok) { Log("arena: state file %s unusable\n", path); return false; }
   const std::vector<uint32_t>& BB = g_baseline.heap;
@@ -843,10 +958,27 @@ bool LoadFile(const char* path) {
         if (found) objmap[o.ptr] = found; else ++n_obj_missing;
         continue;
       }
+      if (o.kind == 9) continue;   // render target views: made again below
       auto& v = now_by_kind[o.kind];
-      if (k < v.size()) objmap[o.ptr] = v[k]; else ++n_obj_missing;
+      if (k < v.size()) objmap[o.ptr] = v[k];
+      else { ++n_obj_missing; Log("arena: no counterpart for object kind %d #%zu (%08x)\n", o.kind, k, o.ptr); }
     }
   }
+  size_t n_rtv = 0;
+  for (const SavedRtv& r : saved_rtvs) {
+    auto it = objmap.find(r.res);
+    ID3D11RenderTargetView* nv = nullptr;
+    if (it != objmap.end() &&
+        SUCCEEDED(g_device->CreateRenderTargetView(reinterpret_cast<ID3D11Resource*>(uintptr_t(it->second)),
+                                                   r.has_desc ? &r.desc : nullptr, &nv))) {
+      objmap[r.view] = uint32_t(uintptr_t(nv));
+      ++n_rtv;
+    } else {
+      Log("arena: render target view %08x on %08x: no counterpart\n", r.view, r.res);
+      ++n_obj_missing;
+    }
+  }
+  Log("arena: %zu of %zu render target views made again\n", n_rtv, saved_rtvs.size());
   size_t n_base = 0, n_exe = 0, n_buf = 0, n_map = 0;
   auto fix = [&](uint32_t v) -> uint32_t {
     if (v >= exe_lo && v < exe_hi) { if (delta) ++n_exe; return v + delta; }
