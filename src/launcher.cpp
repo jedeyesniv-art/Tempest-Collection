@@ -17,7 +17,7 @@
 // --steam-button presses Y at start (logs the result); LAUNCHER_STEAM_NOT_RUNNING=1 never closes the real Steam (tests).
 // Steam entries say what to do when not set up: buy / install (A opens the store page), a missing helper, or on the
 // Deck the launch option to add (read from Steam's localconfig.vdf; Steam rewrites it, so we can't set it).
-// Keys: Left / Right (d-pad, left stick) choose, Up / Down the variant (Space Giraffe: Acid / Nuxx; TxK: PS Vita / the 2015 PC beta), Enter / A start,
+// Keys: Left / Right (d-pad, left stick) choose, Up / Down the variant (Space Giraffe: Acid / Nuxx; TxK: PS Vita / the 2015 PC beta / its VR mode), Enter / A start,
 // Y (keyboard S) adds the collection to Steam with its library art (Steam is closed for it and started again), or
 // when it is in Steam already (always on the Deck) writes the art (steam_shortcut.cpp). F11 fullscreen, Esc / B quit. Steam games: Tempest 4000; Space Giraffe (the helper d3d9.dll is copied next to the game
 // and its flavour written to sg_helper.txt there before Steam starts it).
@@ -58,8 +58,9 @@ const char kDefaults[] =
     "# Space Giraffe flavour: acid or nuxx (UP / DOWN on its entry changes and remembers).\n"
     "sg_flavour = acid\n"
     "\n"
-    "# TxK: vita (the PS Vita game in Vita3K) or pc (the January 2015 PC beta, the Oculus demo opened up to the full\n"
-    "# game and 2D play by Frogacuda's TxKLauncher; UP / DOWN on its entry changes it when the beta is there).\n"
+    "# TxK: vita (the PS Vita game in Vita3K), pc (the January 2015 PC beta, the Oculus demo opened up to the full\n"
+    "# game and 2D play by Frogacuda's TxKLauncher) or vr (the PC beta in a VR headset, through OpenXR: SteamVR,\n"
+    "# Meta Quest Link ...). UP / DOWN on its entry changes it when the beta is there (vr: when a headset runtime is).\n"
     "txk_version = vita\n"
     "\n"
     "# Tempest 3000's disc: 1 = on starting it, offer to compress the .iso (743 MB -> ~196 MB), then to delete the\n"
@@ -513,7 +514,20 @@ fs::path FindTxkPc(const fs::path& base) {
   }
   return {};
 }
-bool TxkPcChosen() { return settings::Str("txk_version", "vita") == "pc"; }
+std::string TxkVersion() {   // vita, pc or vr
+  const std::string v = settings::Str("txk_version", "vita");
+  return v == "pc" || v == "vr" ? v : "vita";
+}
+bool TxkPcChosen() { return TxkVersion() != "vita"; }
+// An OpenXR runtime is set up (a VR headset's software: SteamVR, Meta Quest Link, WMR...): the loader's active runtime
+// in the registry, or XR_RUNTIME_JSON. LAUNCHER_FAKE_OPENXR=1 pretends there is one (tests on a PC without VR).
+bool OpenXrRuntime() {
+  if (std::getenv("LAUNCHER_FAKE_OPENXR") || std::getenv("XR_RUNTIME_JSON")) return true;
+  wchar_t buf[1024] = {};
+  DWORD size = sizeof(buf);
+  return RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Khronos\\OpenXR\\1", L"ActiveRuntime", RRF_RT_REG_SZ, nullptr,
+                      buf, &size) == ERROR_SUCCESS && buf[0];
+}
 
 std::vector<std::string> MissingGameFiles(const std::string& id, const fs::path& base, std::string* status) {
   const fs::path dirs[] = {base, base / "game", base.parent_path().parent_path()};
@@ -605,9 +619,10 @@ std::vector<Game> MakeGames(const fs::path& base) {
   const bool txk_pc_there = !FindTxkPc(base).empty();
   for (auto& x : g) {
     if (std::strcmp(x.id, "txk") == 0 && (txk_pc_there || TxkPcChosen())) {
-      x.variant = TxkPcChosen() ? "PC BETA" : "PS VITA";
+      const std::string v = TxkVersion();
+      x.variant = v == "vr" ? "PC BETA VR" : v == "pc" ? "PC BETA" : "PS VITA";
       if (TxkPcChosen()) {
-        x.detail = "2015 - PC BETA";
+        x.detail = v == "vr" ? "2015 - PC BETA - VR" : "2015 - PC BETA";
         x.target = "TxKLauncher.exe";
         const fs::path dir = FindTxkPc(base);
         if (dir.empty()) {
@@ -618,6 +633,11 @@ std::vector<Game> MakeGames(const fs::path& base) {
           x.status = "TxKLauncher.exe not found";
           x.help = {"Needs Frogacuda's TxKLauncher.exe (github.com/Frogacuda/", "TxK-VR-Demo-OpenXR-and-2D-Mod) in",
                     "    " + PathUtf8(dir)};
+        } else if (v == "vr" && !OpenXrRuntime()) {
+          x.status = "no VR runtime";
+          x.help = {"VR needs a headset and its OpenXR runtime set up (SteamVR, Meta Quest",
+                    "Link, Windows Mixed Reality ...; the headset's app makes it the active one).",
+                    "(or UP / DOWN: PC BETA on the monitor)"};
         }
         continue;
       }
@@ -1001,9 +1021,11 @@ int main(int argc, char** argv) {
       }
       return;
     }
-    if (std::strcmp(g.id, "txk") == 0 && TxkPcChosen()) {   // the 2015 PC beta: Frogacuda's launcher, on the monitor
+    if (std::strcmp(g.id, "txk") == 0 && TxkPcChosen()) {   // the 2015 PC beta: Frogacuda's launcher (monitor / VR)
+      const bool vr = TxkVersion() == "vr";
       const fs::path dir = FindTxkPc(base), exe = dir / "TxKLauncher.exe";
-      std::wstring cmd = L"\"" + exe.wstring() + L"\" --launch monitor --source \"" + dir.wstring() +
+      // (both modes share the data folder: one save; VR renders through his txk_openxr_probe.exe host)
+      std::wstring cmd = L"\"" + exe.wstring() + L"\" --launch " + (vr ? L"vr" : L"monitor") + L" --source \"" + dir.wstring() +
                          L"\" --data-dir \"" + (udir / "txk_pc").wstring() + L"\"";
       if (std::getenv("LAUNCHER_DRY_URL")) {   // tests: don't really start it
         std::fprintf(stderr, "launcher: would run %s\n", PathUtf8(fs::path(cmd)).c_str());
@@ -1023,7 +1045,9 @@ int main(int argc, char** argv) {
       }
       CloseHandle(pi.hThread);
       child = pi.hProcess;   // (it waits for the game and ends with it)
-      child_window_exe = L"TxK-Desktop.exe";   // its patched copy of the game, whose window comes to the front
+      // its patched copy of the game, whose window comes to the front (in VR the picture is in the headset; the pad
+      // is read through XInput, which needs no focus)
+      child_window_exe = vr ? L"TxK-Stereo-Capture.exe" : L"TxK-Desktop.exe";
       child_started = SDL_GetTicksNS();
       child_pushed = 0;
       return;
@@ -1230,9 +1254,13 @@ int main(int argc, char** argv) {
     go(i);
   };
   // UP / DOWN: the selected game's variant (Space Giraffe's flavour; TxK: PS Vita / the 2015 PC beta).
-  auto variant = [&](int) {
+  auto variant = [&](int d) {
     if (std::strcmp(games[sel].id, "txk") == 0 && !games[sel].variant.empty()) {
-      settings::Save("txk_version", TxkPcChosen() ? "vita" : "pc");
+      std::vector<std::string> versions = {"vita", "pc"};
+      if (OpenXrRuntime() || TxkVersion() == "vr") versions.push_back("vr");
+      const int n = int(versions.size());
+      const int at = int(std::find(versions.begin(), versions.end(), TxkVersion()) - versions.begin());
+      settings::Save("txk_version", versions[((at + (d < 0 ? -1 : 1)) % n + n) % n]);
       reload_games();
       message.clear();
       return;

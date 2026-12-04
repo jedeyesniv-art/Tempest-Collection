@@ -587,8 +587,15 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   Its game window belongs to the grandchild TxK-Desktop.exe: child_window_exe makes the launcher push that window to the
   front; TxKLauncher ends with the game, so the launcher comes back by itself (tested: front = TxK-Desktop at 15 s,
   launcher front again after the game ended). Packaging hard-links the folder into game\.
+- VR (added 2026-12-04, owner's request for players with headsets; UNTESTED, no headset here): txk_version = vr,
+  UP / DOWN cycles PS VITA -> PC BETA -> PC BETA VR, the VR step only offered when an OpenXR runtime is active
+  (HKLM\SOFTWARE\Khronos\OpenXR\1 ActiveRuntime, or XR_RUNTIME_JSON; LAUNCHER_FAKE_OPENXR=1 pretends, for tests).
+  Chosen without one: "no VR runtime" + help, it doesn't start. Runs `--launch vr` (his txk_openxr_probe.exe host
+  starts TxK-Stereo-Capture.exe; that is the window pushed to the front; XInput needs no focus). Same data folder =
+  same save as monitor mode. His launcher's defaults: 2x supersampling, 60 ticks. In VR: LB recentres, Start pauses,
+  Y quits from the title. To check with a player's report: the launcher's full screen stays on the monitor meanwhile.
 - First look (owner's PC, 4K): intro + title "TxK V1.06 - ENTER THE GROOVE TUBE" at 120 fps, ~3% CPU, 105 MB.
-  Not tested yet: playing with a pad (XInput slot 1 only), VR, the Deck / Proton, the demo's needs (legacy DirectX
+  Not tested yet: playing with a pad (XInput slot 1 only), VR (no headset here), the Deck / Proton, the demo's needs (legacy DirectX
   runtime, VC++ x86 + x64) on a clean PC. Screen captures need a DPI-aware process (else a 1920x1080 corner of 4K).
 
 ### TxK performance: surface sync off, picture on the GPU (2026-12-03; a player: too slow from level 54 "Lucky")

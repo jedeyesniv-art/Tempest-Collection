@@ -69,7 +69,9 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
 
 ## Where we are (2026-12-04)
 - 2026-12-04: **TxK 2015 PC beta** (Frogacuda's gift; NOTES.md "TxK 2015 PC beta"): the Jan 2015 TxK VR demo +
-  his TxKLauncher in `TxK VR Demo\` (gitignored), chosen with UP / DOWN on the TxK entry. Not released / pushed yet;
+  his TxKLauncher in `TxK VR Demo\` (gitignored), chosen with UP / DOWN on the TxK entry (PC BETA, and PC BETA VR
+  when an OpenXR runtime is there - untested, no headset). Play folder refreshed (launcher + game\TxK VR Demo, before
+  the VR step). Not released / pushed yet;
   owner to play-test (pad, VR) and decide on the tile art and shipping his launcher.
 - 2026-12-03: **v1.4.2 released** (latest): TxK performance (surface sync off, GPU present, --perf; NOTES.md "TxK
   performance"), no shader notice, Vulkan held; arcade Tempest spinner direction; T3K pad buttons in Mouse mode,
