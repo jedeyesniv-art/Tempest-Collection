@@ -719,6 +719,20 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   (16 handles, ~150 pointers, ~1870 encoded values), 118 objects mapped, plays 18 shots alike, quits cleanly. Rule for
   only the handles: quits, but a crash logged at exit (stale encoded pointers); for only pointers: crash in d3d11
   (buffers, before the objects-first order). Owner's states need no new save (the rule works on any v3 file).
+- PLAYSTATION / OTHER PADS (2026-12-04; owner: "I can't make my dualsense work" - the game reads only XInput): the
+  helper reads SDL's HIDAPI gamepads (DualSense, DualShock 4, Switch Pro ...) as an Xbox pad when no XInput pad is
+  connected (ReadSdlPad; by position: Cross = A, Circle = B; Create AND the touchpad click = Back = our menu; Options =
+  Start). Only HIDAPI: SDL's XInput, RawInput, DirectInput and WGI hints off (DirectInput / WGI would CoInitialize the
+  game's thread). Events off (SDL_UpdateGamepads, at most every 2 ms; a new pad looked for twice a second). The first
+  40 button changes are logged ("SDL pad buttons"). TXKPC_NO_SDL_PADS=1 turns it off. Found here: the owner's
+  DualSense over Bluetooth, also with Steam running; presses NOT tested by me (no hands) - the owner's log will say.
+  SAVE STATES PITFALL: SDL started at the first XInput call (before the start-up baseline) changed the baseline (83K
+  words) and a load from a session without it crashed in Frogacuda's txk_game_capture.dll. Now SDL starts at the first
+  Present, right after the baseline, whatever pads there are: loads across the change fine (1915 words as before).
+  Also measured: a new helper build does NOT move the game's DLLs (87 modules at the same places, slot4 / slot5 maps);
+  ~80K heap words point into the helper itself (76K = return addresses in arena::Alloc, 4K = &g_lock, a few SDL
+  blitters): stale stack contents the game copies into heap blocks, never used - they change with every helper build
+  and the heap rule gives them this session's values (harmless).
 - First look (owner's PC, 4K): intro + title "TxK V1.06 - ENTER THE GROOVE TUBE" at 120 fps, ~3% CPU, 105 MB.
   Not tested yet: playing with a pad (XInput slot 1 only), VR (no headset here), the Deck / Proton, the demo's needs (legacy DirectX
   runtime, VC++ x86 + x64) on a clean PC. Screen captures need a DPI-aware process (else a 1920x1080 corner of 4K).

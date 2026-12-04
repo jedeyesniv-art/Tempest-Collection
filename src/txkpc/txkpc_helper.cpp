@@ -185,11 +185,103 @@ void ParseTests() {
 }
 
 // The pad now: the first connected one (any slot), with the test presses. False: none (and no test).
+// ---- other pads: PlayStation (DualSense, DualShock 4), Switch Pro and the like, through SDL's HIDAPI drivers, read as
+// an Xbox pad (the game knows only XInput). Only when no XInput pad is connected. Only HIDAPI: SDL's XInput / RawInput
+// (XInput pads are read above), DirectInput and Windows.Gaming.Input stay off - DirectInput and WGI would initialise
+// COM on the game's thread.
+SDL_Gamepad* g_sdl_pad = nullptr;
+bool g_sdl_tried = false, g_sdl_ok = false;
+// SDL starts at the first Present, after the save states' start-up baseline, whatever pads there are: started earlier
+// (at the first XInput call) it loaded Windows DLLs before the game's own, which then came at other places - a state
+// from a session without it was full of stale DLL pointers (crash in the bridge DLL, 2026-12-04). Started at one fixed
+// point every session places everything alike.
+bool g_sdl_start = false;
+uint64_t g_sdl_update = 0, g_sdl_scan = 0;
+
+bool ReadSdlPad(XINPUT_GAMEPAD* g) {
+  if (!g_sdl_start) return false;
+  if (!g_sdl_tried) {
+    g_sdl_tried = true;
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");   // (the game's window is not SDL's)
+    SDL_SetHint(SDL_HINT_XINPUT_ENABLED, "0");
+    SDL_SetHint(SDL_HINT_JOYSTICK_RAWINPUT, "0");
+    SDL_SetHint(SDL_HINT_JOYSTICK_DIRECTINPUT, "0");
+    SDL_SetHint(SDL_HINT_JOYSTICK_WGI, "0");
+    SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI, "1");
+    g_sdl_ok = SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+    if (g_sdl_ok) {
+      SDL_SetGamepadEventsEnabled(false);   // (read directly; no event queue to empty)
+      SDL_SetJoystickEventsEnabled(false);
+    }
+    Log("SDL gamepads (HIDAPI): %s\n", g_sdl_ok ? "on" : SDL_GetError());
+  }
+  if (!g_sdl_ok) return false;
+  const uint64_t now = SDL_GetTicksNS();
+  if (now - g_sdl_update >= 2000000ull) {   // (the game and the menu ask several times a frame)
+    g_sdl_update = now;
+    SDL_UpdateGamepads();
+  }
+  if (g_sdl_pad && !SDL_GamepadConnected(g_sdl_pad)) {
+    Log("SDL pad gone\n");
+    SDL_CloseGamepad(g_sdl_pad);
+    g_sdl_pad = nullptr;
+  }
+  if (!g_sdl_pad && now - g_sdl_scan >= 500000000ull) {   // (look for one twice a second)
+    g_sdl_scan = now;
+    int n = 0;
+    if (SDL_JoystickID* ids = SDL_GetGamepads(&n)) {
+      if (n > 0 && (g_sdl_pad = SDL_OpenGamepad(ids[0])) != nullptr)
+        Log("SDL pad: %s\n", SDL_GetGamepadName(g_sdl_pad) ? SDL_GetGamepadName(g_sdl_pad) : "?");
+      SDL_free(ids);
+    }
+  }
+  if (!g_sdl_pad) return false;
+  auto b = [](SDL_GamepadButton x) { return SDL_GetGamepadButton(g_sdl_pad, x); };
+  WORD w = 0;
+  if (b(SDL_GAMEPAD_BUTTON_SOUTH)) w |= XINPUT_GAMEPAD_A;   // (by position: Cross on PlayStation = A)
+  if (b(SDL_GAMEPAD_BUTTON_EAST)) w |= XINPUT_GAMEPAD_B;
+  if (b(SDL_GAMEPAD_BUTTON_WEST)) w |= XINPUT_GAMEPAD_X;
+  if (b(SDL_GAMEPAD_BUTTON_NORTH)) w |= XINPUT_GAMEPAD_Y;
+  if (b(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)) w |= XINPUT_GAMEPAD_LEFT_SHOULDER;
+  if (b(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)) w |= XINPUT_GAMEPAD_RIGHT_SHOULDER;
+  if (b(SDL_GAMEPAD_BUTTON_START)) w |= XINPUT_GAMEPAD_START;
+  if (b(SDL_GAMEPAD_BUTTON_BACK) || b(SDL_GAMEPAD_BUTTON_TOUCHPAD)) w |= XINPUT_GAMEPAD_BACK;   // Create / touchpad
+  if (b(SDL_GAMEPAD_BUTTON_LEFT_STICK)) w |= XINPUT_GAMEPAD_LEFT_THUMB;
+  if (b(SDL_GAMEPAD_BUTTON_RIGHT_STICK)) w |= XINPUT_GAMEPAD_RIGHT_THUMB;
+  if (b(SDL_GAMEPAD_BUTTON_DPAD_UP)) w |= XINPUT_GAMEPAD_DPAD_UP;
+  if (b(SDL_GAMEPAD_BUTTON_DPAD_DOWN)) w |= XINPUT_GAMEPAD_DPAD_DOWN;
+  if (b(SDL_GAMEPAD_BUTTON_DPAD_LEFT)) w |= XINPUT_GAMEPAD_DPAD_LEFT;
+  if (b(SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) w |= XINPUT_GAMEPAD_DPAD_RIGHT;
+  g->wButtons = w;
+  static WORD logged = 0;
+  static int changes = 0;
+  if (w != logged && changes < 40) {   // (the first presses in the log: does the pad reach the game?)
+    logged = w;
+    ++changes;
+    Log("SDL pad buttons %04x (present %llu)
+", w, (unsigned long long)g_presents);
+  }
+  auto axis = [](SDL_GamepadAxis a) { return int(SDL_GetGamepadAxis(g_sdl_pad, a)); };
+  auto trig = [&](SDL_GamepadAxis a) { return BYTE(std::clamp(axis(a), 0, 32767) * 255 / 32767); };
+  auto up = [&](SDL_GamepadAxis a) { return SHORT(std::clamp(-axis(a), -32768, 32767)); };   // (SDL: down is +)
+  g->bLeftTrigger = trig(SDL_GAMEPAD_AXIS_LEFT_TRIGGER);
+  g->bRightTrigger = trig(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
+  g->sThumbLX = SHORT(axis(SDL_GAMEPAD_AXIS_LEFTX));
+  g->sThumbLY = up(SDL_GAMEPAD_AXIS_LEFTY);
+  g->sThumbRX = SHORT(axis(SDL_GAMEPAD_AXIS_RIGHTX));
+  g->sThumbRY = up(SDL_GAMEPAD_AXIS_RIGHTY);
+  return true;
+}
+
 bool ReadPad(XINPUT_STATE* st) {
   std::memset(st, 0, sizeof(*st));
   bool ok = false;
   if (GetStateFn f = RealGetState())
     for (DWORD i = 0; i < 4 && !ok; ++i) ok = f(i, st) == ERROR_SUCCESS;
+  if (!ok && !std::getenv("TXKPC_NO_SDL_PADS")) {
+    std::memset(st, 0, sizeof(*st));
+    if ((ok = ReadSdlPad(&st->Gamepad))) st->dwPacketNumber = DWORD(SDL_GetTicksNS() / 1000000);
+  }
   if (!g_test.empty()) {
     if (!ok) std::memset(st, 0, sizeof(*st));
     ok = true;
@@ -752,6 +844,9 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* sc, UINT sync, UINT flags)
     first = false;
     Log("Present hooked: first call\n");
     arena::TakeBaseline();
+    g_sdl_start = true;   // (other pads: from here on, see ReadSdlPad)
+    XINPUT_GAMEPAD unused;
+    ReadSdlPad(&unused);
     arena::Record(102, sc);
     ID3D11Texture2D* back = nullptr;   // kind 103: the swap chain's back buffer (an RTV may view it)
     if (SUCCEEDED(sc->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&back)))) {
