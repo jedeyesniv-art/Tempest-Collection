@@ -470,6 +470,16 @@ bool HookImport(const char* dll, const char* name, void* fn, void** orig) {
 #include "arena.h"
 #include "probe_d3d.h"
 
+// ---- tests: another desktop size ----
+int g_test_w = 0, g_test_h = 0;
+using DesktopRectFn = BOOL(WINAPI*)(HWND, RECT*);
+DesktopRectFn g_real_desktop_rect = nullptr;
+BOOL WINAPI HookDesktopRect(HWND desktop, RECT* r) {
+  const BOOL ok = g_real_desktop_rect(desktop, r);
+  if (ok && r) *r = {0, 0, g_test_w, g_test_h};
+  return ok;
+}
+
 // ---- sound: FMOD's master volume ----
 void* g_fmod_system = nullptr;
 using SysCreateFn = int(WINAPI*)(void**);
@@ -967,6 +977,11 @@ void Start() {
   PatchPrompts();
   probe::Install();
   probe_d3d::Install();
+  // TXKPC_TEST_DESKTOP=WxH (tests): the desktop size the game is told (the Deck's 1280x800 on a PC).
+  if (const char* e = std::getenv("TXKPC_TEST_DESKTOP"); e && std::sscanf(e, "%dx%d", &g_test_w, &g_test_h) == 2 &&
+      HookImport("txk_game_capture.dll", "_TxkDesktopRect@8", reinterpret_cast<void*>(&HookDesktopRect),
+                 reinterpret_cast<void**>(&g_real_desktop_rect)))
+    Log("desktop size for tests: %dx%d\n", g_test_w, g_test_h);
   if (HookImport("fmod.dll", "FMOD_System_Create", reinterpret_cast<void*>(&HookSysCreate),
                  reinterpret_cast<void**>(&g_real_sys_create)))
     Log("FMOD_System_Create hooked\n");

@@ -1110,17 +1110,36 @@ int main(int argc, char** argv) {
       if (FileSetting(own, "gameplay_hz", "60") == "75") cmd += L" --gameplay-hz 75";
       // Our helper (the menu on Back, the bindings, the volume): xinput1_3.dll into the game copy his launcher makes
       // there (it leaves other files alone); the game loads it from its own folder.
+      // userdata\logs\txk_pc_start.log: what this start did (the Deck showed no menu and nothing told why).
+      std::string start_log;
       {
         std::error_code ec;
         const fs::path helper = base / "txkpc" / "xinput1_3.dll", game_dir = udir / "txk_pc" / "Game";
+        start_log += "helper " + PathUtf8(helper) + (fs::exists(helper, ec) ? " found\n" : " NOT FOUND\n");
         if (fs::exists(helper, ec) && !std::getenv("LAUNCHER_DRY_URL")) {   // (tests: nothing written)
           fs::create_directories(game_dir, ec);
           fs::copy_file(helper, game_dir / "xinput1_3.dll", fs::copy_options::overwrite_existing, ec);
           if (ec) std::fprintf(stderr, "launcher: TxK PC beta helper not copied: %s\n", ec.message().c_str());
+          start_log += "copied to " + PathUtf8(game_dir / "xinput1_3.dll") + ": " + (ec ? ec.message() : "ok") + "\n";
         }
       }
       // Under Wine (the Deck) Wine's own xinput1_3 would be used, not our helper: no menu (owner, 2026-12-04).
       WineOverride wine(L"xinput1_3=n,b");
+      {
+        start_log += std::string("under Wine: ") + (UnderWine() ? "yes" : "no") + "\n";
+        std::vector<wchar_t> b(32768);
+        if (GetEnvironmentVariableW(L"WINEDLLOVERRIDES", b.data(), DWORD(b.size())) > 0)
+          start_log += "WINEDLLOVERRIDES=" + PathUtf8(fs::path(b.data())) + "\n";
+        else
+          start_log += "WINEDLLOVERRIDES not set\n";
+        start_log += "run " + PathUtf8(fs::path(cmd)) + "\n";
+        std::error_code ec;
+        fs::create_directories(udir / "logs", ec);
+        if (std::FILE* f = _wfopen((udir / "logs" / "txk_pc_start.log").c_str(), L"wb")) {
+          std::fwrite(start_log.data(), 1, start_log.size(), f);
+          std::fclose(f);
+        }
+      }
       if (std::getenv("LAUNCHER_DRY_URL")) {   // tests: don't really start it
         std::fprintf(stderr, "launcher: would run %s\n", PathUtf8(fs::path(cmd)).c_str());
         return;

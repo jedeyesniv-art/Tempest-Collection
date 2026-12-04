@@ -762,6 +762,12 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   Proton-like WINEDLLOVERRIDES): "xinput1_3=n,b;steam.exe=b;d3d11=n;dxgi=n". The helper loads the real XInput by full
   path in the system folder, as the T4K helper does (that one owner-verified on the Deck 2026-11-17). NOT tested on the
   Deck: the helper itself under Proton (arena, the fixed-base relaunch, the D3D11 overlay under DXVK, SDL).
+- DECK, STILL NO MENU (owner, 2026-12-04, after the WINEDLLOVERRIDES change): original controls, and the intro
+  triangle off centre. Not reproduced here: at a faked 1280x800 desktop (helper TXKPC_TEST_DESKTOP=WxH hooks the game's
+  _TxkDesktopRect@8) the triangle is centred, as at 4K. The fixed-base relaunch passes the environment on (only the
+  game's C runtime sees an empty one). Diagnosis needs the Deck: the launcher now writes userdata\logs\txk_pc_start.log
+  at each beta start (helper found / copied, under Wine, the WINEDLLOVERRIDES passed, the command); with the helper
+  loaded the game copy has txkpc_helper.log (userdata\txk_pc\Game).
 - First look (owner's PC, 4K): intro + title "TxK V1.06 - ENTER THE GROOVE TUBE" at 120 fps, ~3% CPU, 105 MB.
   Not tested yet: playing with a pad (XInput slot 1 only), VR (no headset here), the Deck / Proton, the demo's needs (legacy DirectX
   runtime, VC++ x86 + x64) on a clean PC. Screen captures need a DPI-aware process (else a 1920x1080 corner of 4K).
