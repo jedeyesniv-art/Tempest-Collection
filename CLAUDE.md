@@ -17,6 +17,9 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
 - Never in git or a release: game images / ROMs / BIOS / Vita firmware / save states / owner userdata / dist\ / art\
   source pictures. Jeff Minter has blessed work on these games: game-CODE reconstructions (native T3K) may go in the
   repo; game data never. The Nuance core stays built WITHOUT AOT (the AOT modules are translated game code).
+  ONE EXCEPTION (owner, 2026-12-04): the RELEASE ships TxK's 2015 PC beta (`TxK VR Demo\`: the free Jan 2015 demo +
+  Frogacuda's TxKLauncher, his gift; his repo carries both) - never in git; the release check allows only that folder,
+  as installed (demo hash checked, no uninstall.exe / play files). Credit Frogacuda for it; the launcher links his repo.
 - Credit native T3K to **Frogacuda** (never his real name), linking https://github.com/Frogacuda/OpenMinotaur.
 - Sources are in the main repo: vendored cores (third_party/virtualjaguar, NuanceResurrection; changes committed here);
   MAME + Vita3K are fetched git clones with our commits as third_party/patches/<core>/*.patch - re-export after a

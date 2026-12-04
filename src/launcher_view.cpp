@@ -679,10 +679,12 @@ void Draw(SDL_Renderer* ren, int sel, double dt_in, const std::string& message) 
   std::string hints = e.variant.empty() ? "< >  CHOOSE     A  " + e.action
                                          : "< >  CHOOSE     ^ v  " + std::string(e.id == "sg" ? "FLAVOUR" : "VERSION") +
                                                "     A  " + e.action;
+  if (!e.link_hint.empty()) hints += "     " + e.link_hint;
   if (!g_extra_hint.empty()) hints += "     " + g_extra_hint;
   hints += "     BACK  SETTINGS     B  QUIT";
-  Text(hints,
-       w / 2, h - h * 0.04f, u * 0.8f, {120 / 255.f, 200 / 255.f, 1}, 0.8f);
+  float hu = u * 0.8f;   // (smaller when the row is wider than the screen: the Deck's 16:10 with the PC beta's X hint)
+  if (const float tw = TextWidth(hints, hu); tw > w * 0.96f) hu *= w * 0.96f / tw;
+  Text(hints, w / 2, h - h * 0.04f, hu, {120 / 255.f, 200 / 255.f, 1}, 0.8f);
 
   // the start warp: beams rushing out of the panel, then white
   if (g_warp >= 0) {

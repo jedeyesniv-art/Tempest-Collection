@@ -128,15 +128,23 @@ The Tempest Collection comes without any games. Put your own copies in this fold
                           or <name>.pkg           <name>.pkg with its licence beside it (the zRIF text in a .zrif
                                                   file, or work.bin / a .rif); TxK also needs the PS Vita firmware:
                                                   see ..\vita_firmware\
-  TxK (2015 PC beta)      TxK VR Demo\            the January 2015 TxK VR demo's folder (TxK-DK2.exe ...) with
-                                                  Frogacuda's TxKLauncher.exe in it (github.com/Frogacuda/
-                                                  TxK-VR-Demo-OpenXR-and-2D-Mod); UP / DOWN on the TxK entry
-                                                  chooses it
+
+TxK's 2015 PC beta is already here (TxK VR Demo\: the January 2015 TxK VR demo with Frogacuda's TxKLauncher, his
+gift to the project - github.com/Frogacuda/TxK-VR-Demo-OpenXR-and-2D-Mod). UP / DOWN on the TxK entry chooses it.
 
 The launcher greys out a game until its files are here, and says what it is looking for.
 Space Giraffe and Tempest 4000 are not files: install them in Steam, or anywhere else (Amazon Games, GOG: the
 launcher finds them, or choose the game's program in its settings: "Games from outside Steam").
 "@ | Set-Content -Encoding ascii (Join-Path $dist "game\PUT YOUR GAMES HERE.txt")
+    # TxK's 2015 PC beta SHIPS (owner, 2026-12-04: the free January 2015 demo, a historical artefact, with Frogacuda's
+    # TxKLauncher - his gift; his repo carries both): the installed demo folder, without the installer's uninstall.exe.
+    $txkPcSrc = Join-Path $repo "TxK VR Demo"
+    if (-not (Test-Path (Join-Path $txkPcSrc "TxKLauncher.exe"))) { Write-Error "the release needs $txkPcSrc (the demo + TxKLauncher.exe)" }
+    Get-ChildItem $txkPcSrc -Recurse -File | Where-Object { $_.Name -ne "uninstall.exe" } | ForEach-Object {
+        $to = Join-Path $dist ("game\TxK VR Demo\" + $_.FullName.Substring($txkPcSrc.Length + 1))
+        New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
+        Copy-Item $_.FullName $to
+    }
     $vf = Join-Path $dist "vita_firmware"
     New-Item -ItemType Directory -Force $vf | Out-Null
 @"
@@ -396,9 +404,16 @@ if ($Release) {
     # Safety: nothing of the owner's may be in a public package.
     $bad = $files | Where-Object { $_.Extension -in @(".jag", ".j64", ".rom", ".iso", ".mdf", ".mds", ".nuz", ".chd", ".pup",
                                                        ".state", ".eeprom", ".bak") -or $_.Name -eq "tempest.zip" -or
-                                   $_.Name -eq "eboot.bin" -or $_.Name -eq "TxK-DK2.exe" -or $_.FullName -match "\\TxK VR Demo\\" -or $_.FullName -match "\\system\\vita3k\\" -or
+                                   $_.Name -eq "eboot.bin" -or $_.Name -eq "uninstall.exe" -or $_.FullName -match "\\system\\vita3k\\" -or
                                    $_.FullName -match "\\userdata\\" }
     if ($bad) { $bad | ForEach-Object { Write-Host "  NOT ALLOWED: $($_.FullName)" }; Write-Error "game or owner files in the release" }
+    # TxK's PC beta: the demo exactly as released (Frogacuda's launcher checks the same hash), nothing of a play
+    $demo = Join-Path $dist "game\TxK VR Demo\TxK-DK2.exe"
+    if (-not (Test-Path $demo) -or (Get-FileHash $demo -Algorithm SHA256).Hash -ne "6D5ED0CC9C99F91ABA064D587B4648F8C8A7435CFF1245492C77D01261BECCC0") {
+        Write-Error "game\TxK VR Demo\TxK-DK2.exe missing or not the January 2015 demo"
+    }
+    $stray = $files | Where-Object { $_.FullName -match "\\TxK VR Demo\\" -and ($_.Extension -in @(".log", ".state", ".dat") -or $_.Name -like "txkpc*") }
+    if ($stray) { $stray | ForEach-Object { Write-Host "  NOT ALLOWED: $($_.FullName)" }; Write-Error "play files in game\TxK VR Demo" }
     $zip = Join-Path $repo ("dist\TempestCollection-{0}.zip" -f (Get-Date -Format "yyyy-MM-dd"))
     . (Join-Path $PSScriptRoot "zip_folder.ps1")
     Write-ZipFolder $dist $zip

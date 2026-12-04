@@ -23,6 +23,12 @@ libretro core. Very little work has gone into improving this already excellent g
 if your machine is capable. On the Steam Deck it needs to run at native resolution. **Update:** we have fixed visual
 bugs in TxK's particle system and added support for PKG files.
 
+**Update:** completely out of the blue, **Frogacuda** turned up a PC beta of TxK: the January 2015 TxK VR demo, made
+for the Oculus Rift. He opened it up to the full game, made it run in 2D on a normal screen as well as in VR (OpenXR),
+and gifted it to the project ([his repo](https://github.com/Frogacuda/TxK-VR-Demo-OpenXR-and-2D-Mod)). It is
+included in the release: choose PC BETA with up / down on the TxK panel. We have added our settings menu, save states,
+a camera that keeps the claw on screen on the big webs, and PlayStation pad support. Thank you again, Frogacuda!
+
 The real discovery of this project was Tempest 3000 on the Nuon. Before starting, I wasn't even aware it existed, so
 finding out about it was exciting enough on its own. The Nuance emulator has recently reached the point where the game
 is fully playable, although early tests proved it challenging to get running at all, and the game generally needs a
@@ -72,6 +78,7 @@ settings menu, which pauses the game.
 | Tempest 3000 (2000) | Nuon | Native reconstruction by Frogacuda + our GPU renderer |
 | Space Giraffe (2008) | PC | Your copy (Steam or elsewhere), started and patched by the launcher |
 | TxK (2014) | PS Vita | Vita3K core |
+| TxK (2015 PC beta) | PC | The January 2015 TxK VR demo opened up to the full game, in 2D or VR: Frogacuda's mod + our helper. **Included** |
 | Tempest 4000 (2018) | PC | Your copy (Steam, Amazon, GOG...), started and patched by the launcher |
 
 The last panel, **More Llamasoft**, lists Jeff Minter's games on Steam, our other collections and Frogacuda's
@@ -93,6 +100,10 @@ greys that game out and tells you exactly which file it is looking for and where
 | Space Giraffe, Tempest 4000 | Install them in Steam, or anywhere else | Not installed? The launcher's A button opens their store page. A copy from elsewhere (Amazon Games, GOG) is found in those stores' usual folders, or choose its program in the launcher's settings (Back): "Games from outside Steam". |
 
 Tempest 3000 needs only its disc image: no Nuon BIOS and no emulator (the game runs as native C++).
+
+TxK's 2015 PC beta is the one game that comes with the release (`game\TxK VR Demo\`: the free January 2015 demo with
+Frogacuda's TxKLauncher, his gift to the project). Up / down on the TxK panel chooses PS VITA or PC BETA (and PC BETA
+VR when a VR headset's OpenXR runtime is set up).
 
 ### Requirements
 
@@ -162,6 +173,17 @@ shows the exact line to paste when it is missing.
 - The picture goes to the window on the GPU, and Vita3K's surface sync is off, so the busiest late levels run much
   lighter (`present = copy` in `userdata\txk_settings.txt` restores the old way).
 
+**TxK 2015 PC beta** (Frogacuda's mod of the January 2015 TxK VR demo)
+- Frogacuda's TxKLauncher runs it on the monitor (2D) or in VR (OpenXR: SteamVR, Quest Link, WMR ...); the first start
+  makes a copy of the game in `userdata\txk_pc` (about 150 MB).
+- Our helper (`txkpc\xinput1_3.dll`, copied into that copy) adds the settings menu on Back (the game's own Back moves
+  to LB, and its prompts say so), button remapping, even loudness, and PlayStation pads (DualSense, DualShock 4) with
+  Steam Input on or off.
+- Save states in five slots, kept between sessions, with the music where it was. They load only in the copy that made
+  them (a state from the PC won't load on the Deck).
+- Camera: Follow the claw (default) keeps the claw on screen on the big webs; Original is the VR demo's own camera.
+- Halo (Frogacuda's Tempest 4000 halo or the original dot) and game speed (75 ticks, for 75 Hz headsets).
+
 **Tempest 4000** (Steam)
 - A small helper (a proxy `xinput1_4.dll`) skips the start-up video mode window and starts at your desktop's
   resolution and refresh rate (including 4K at 120 Hz, which the game's own list can't reach).
@@ -178,6 +200,7 @@ shows the exact line to paste when it is missing.
 
 - Space Giraffe: the in-game "hi-res objects" option is not remembered between sessions (a bug in the game itself).
 - TxK: touchscreen input on the Steam Deck is untested.
+- TxK PC beta: VR is untested (no headset here), and so is loading a save state after the PC restarts.
 - Tempest 3000: at 60Hz / 120Hz the framebuffer effects (trails, zooms) are tuned approximations of the original's;
   Original framerate uses the exact per-tick effects.
 
@@ -192,7 +215,9 @@ Git Bash, Python 3 with Pillow for the art tools.
    use and applies our patches. Unzip Strawberry Perl Portable 5.42.3.1 (64-bit) to `third_party/strawberry`.
 2. `build.bat` - the launcher and the four programs into `build\` (Virtual Jaguar is built into `t2k.exe`).
 3. `bash tools/build_mame.sh` (the arcade core, the Tempest driver only),
-   `tools\build_vita3k.bat` (TxK's core), `tools\build_t4k_helper.bat` and `tools\build_sg_helper.bat` (the Steam helpers).
+   `tools\build_vita3k.bat` (TxK's core), `tools\build_t4k_helper.bat` and `tools\build_sg_helper.bat` (the Steam helpers),
+   `tools\build_txkpc_helper.bat` (the TxK PC beta's helper). The release also needs the PC beta in `TxK VR Demo\`
+   (from Frogacuda's repo: the demo installed there, with his `TxKLauncher.exe`).
 4. The launcher's art and sounds are in `art/` already. To remake them: `tools/launcher_art.py` and
    `tools/more_art.py` (from source pictures in `art/`, not in git), `tools/steam_art.py`, `tools/github_art.py`,
    `tools/launcher_sounds.py` (from the games' files).
@@ -206,6 +231,9 @@ Git Bash, Python 3 with Pillow for the art tools.
   cover art and plays a few of their sounds.
 - Tempest 3000's native reconstruction: [Frogacuda](https://github.com/Frogacuda) - see also his
   [OpenMinotaur](https://github.com/Frogacuda/OpenMinotaur).
+- TxK's 2015 PC beta: found, opened up to the full game and made to run in 2D and VR by
+  [Frogacuda](https://github.com/Frogacuda) ([TxK-VR-Demo-OpenXR-and-2D-Mod](https://github.com/Frogacuda/TxK-VR-Demo-OpenXR-and-2D-Mod)),
+  who gifted it to the project. The demo itself: Jeff Minter, Llamasoft, 2015.
 - [Virtual Jaguar libretro](https://github.com/libretro/virtualjaguar-libretro) (GPL-3.0),
   [MAME](https://github.com/libretro/mame) (GPL-2.0+),
   [Vita3K libretro](https://github.com/WizzardSK/vita3k-libretro) (GPL-2.0),

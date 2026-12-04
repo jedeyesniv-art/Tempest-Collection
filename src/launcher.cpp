@@ -129,7 +129,13 @@ struct Game {
   bool store = false;   // a Steam game not installed: A opens its Steam store page
   fs::path exe;         // a Steam game from elsewhere (OwnCopy): the launcher runs this program itself
   std::string variant;  // TxK: "PS VITA" / "PC BETA" when the PC beta is there (UP / DOWN change it)
+  std::string page;     // a web page X opens (TxK's PC beta: Frogacuda's repo), with its hint
+  std::string page_hint;
 };
+
+// TxK's 2015 PC beta is Frogacuda's: the January 2015 TxK VR demo opened up to the full game, made to run in 2D and
+// in VR (OpenXR) by his TxKLauncher - his gift to the project. The launcher credits him and X opens his repo.
+constexpr const char* kFrogacudaTxkRepo = "https://github.com/Frogacuda/TxK-VR-Demo-OpenXR-and-2D-Mod";
 
 // The program a Steam game runs as (the launcher waits for it to hand it the front and to come back when it quits).
 const wchar_t* SteamExe(const char* app) {
@@ -758,6 +764,9 @@ std::vector<Game> MakeGames(const fs::path& base) {
       x.variant = v == "vr" ? "PC BETA VR" : v == "pc" ? "PC BETA" : "PS VITA";
       if (TxkPcChosen()) {
         x.detail = v == "vr" ? "2015 - PC BETA - VR" : "2015 - PC BETA";
+        x.by = "LLAMASOFT - 2D / VR MOD BY FROGACUDA";
+        x.page = kFrogacudaTxkRepo;
+        x.page_hint = "X  FROGACUDA'S PAGE";
         x.target = "TxKLauncher.exe";
         const fs::path dir = FindTxkPc(base);
         if (dir.empty()) {
@@ -902,6 +911,7 @@ std::vector<lview::Entry> ViewEntries(const std::vector<Game>& games) {
       e.variant = settings::Str("sg_flavour", "acid") == "acid" ? "ACID" : "NUXX";
     if (!g.variant.empty()) e.variant = g.variant;
     if (std::strcmp(g.id, "txk") == 0 && g.variant.rfind("PC BETA", 0) == 0) e.art = "txk_pc";   // (purple, "PC BETA")
+    if (!g.page.empty()) e.link_hint = g.page_hint;
     out.push_back(e);
   }
   return out;
@@ -1287,6 +1297,11 @@ int main(int argc, char** argv) {
     lview::SetExtraHint(hint);
   };
   refresh_steam();
+  // X / F: the selected entry's web page (TxK's PC beta: Frogacuda's repo), in the browser
+  auto open_page = [&] {
+    if (sel < 0 || sel >= int(games.size()) || games[sel].page.empty()) return;
+    message = SDL_OpenURL(games[sel].page.c_str()) ? "opening " + games[sel].page : "could not open " + games[sel].page;
+  };
   auto steam_button = [&] {
     message.clear();
     if (shortcut.config.empty()) { message = "Steam not found"; return; }
@@ -1701,6 +1716,7 @@ int main(int argc, char** argv) {
           case SDL_SCANCODE_DOWN: variant(1); break;
           case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: case SDL_SCANCODE_SPACE: request_start(sel); break;
           case SDL_SCANCODE_S: steam_button(); break;
+          case SDL_SCANCODE_F: open_page(); break;
           case SDL_SCANCODE_ESCAPE: if (!e.key.repeat && pending < 0) open_menu(); break;
           case SDL_SCANCODE_F11: {
             const bool on = !(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN);
@@ -1718,6 +1734,7 @@ int main(int argc, char** argv) {
           case SDL_GAMEPAD_BUTTON_DPAD_DOWN: variant(1); break;
           case SDL_GAMEPAD_BUTTON_SOUTH: case SDL_GAMEPAD_BUTTON_START: request_start(sel); break;
           case SDL_GAMEPAD_BUTTON_NORTH: steam_button(); break;
+          case SDL_GAMEPAD_BUTTON_WEST: open_page(); break;
           case SDL_GAMEPAD_BUTTON_EAST: running = false; break;
           case SDL_GAMEPAD_BUTTON_BACK: if (pending < 0) open_menu(); break;
           default: break;
