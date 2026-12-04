@@ -560,6 +560,38 @@ std::string FileSetting(const fs::path& file, const std::string& key, const std:
   }
   return def;
 }
+// Sets key = value in another program's settings file, keeping its other lines (a new file if there is none).
+void SaveFileSetting(const fs::path& file, const std::string& key, const std::string& value) {
+  std::vector<std::string> lines;
+  {
+    std::ifstream f(file);
+    for (std::string line; std::getline(f, line);) {
+      if (!line.empty() && line.back() == '\r') line.pop_back();
+      lines.push_back(line);
+    }
+  }
+  bool done = false;
+  for (auto& line : lines) {
+    std::string k = line.substr(0, std::min(line.find('='), line.find('#')));
+    while (!k.empty() && std::isspace(static_cast<unsigned char>(k.back()))) k.pop_back();
+    size_t i = 0;
+    while (i < k.size() && std::isspace(static_cast<unsigned char>(k[i]))) ++i;
+    if (line.find('=') != std::string::npos && k.substr(i) == key && !done) {
+      line = key + " = " + value;
+      done = true;
+    }
+  }
+  if (!done) lines.push_back(key + " = " + value);
+  std::ofstream o(file, std::ios::binary | std::ios::trunc);
+  for (const auto& line : lines) o << line << "\n";
+}
+// Arcade Tempest's version: t81.exe's own setting (userdata\t81_settings.txt "version"; its menu has it too), chosen
+// on the launcher's tile with UP / DOWN (owner, 2026-12-04): tempest = rev 3, temptube = Tempest Tubes.
+fs::path T81Settings(const fs::path& base) { return base / "userdata" / "t81_settings.txt"; }
+std::string T81Version(const fs::path& base) {
+  return FileSetting(T81Settings(base), "version", "tempest") == "temptube" ? "temptube" : "tempest";
+}
+
 // An OpenXR runtime is set up (a VR headset's software: SteamVR, Meta Quest Link, WMR...): the loader's active runtime
 // in the registry, or XR_RUNTIME_JSON. LAUNCHER_FAKE_OPENXR=1 pretends there is one (tests on a PC without VR).
 bool OpenXrRuntime() {
@@ -659,6 +691,12 @@ std::vector<Game> MakeGames(const fs::path& base) {
   };
   const bool txk_pc_there = !FindTxkPc(base).empty();
   for (auto& x : g) {
+    if (std::strcmp(x.id, "t81") == 0 && T81Version(base) == "temptube") {
+      x.variant = "TEMPEST TUBES";
+      x.detail = "1981 - ARCADE - TEMPEST TUBES";
+    } else if (std::strcmp(x.id, "t81") == 0) {
+      x.variant = "REV 3";
+    }
     if (std::strcmp(x.id, "txk") == 0 && (txk_pc_there || TxkPcChosen())) {
       const std::string v = TxkVersion();
       x.variant = v == "vr" ? "PC BETA VR" : v == "pc" ? "PC BETA" : "PS VITA";
@@ -851,6 +889,7 @@ int main(int argc, char** argv) {
   std::string shot;   // --shot=<file.bmp>: draw one frame, save it, exit (tests)
   int select_arg = -1;   // --select=N: start with entry N selected (tests: its instructions in --shot)
   bool steam_button_arg = false;   // --steam-button: press Y (add to Steam / its art) at start (tests)
+  bool press_down = false;
   bool press_start = false;        // --press-start: press A on the selected entry at start (tests: its questions)
   std::string compress_test;       // --compress-test=<iso>
   // Tests of the T3K disc questions (with --press-start): --answers=<y|n per question, in order; c = cancel the
@@ -867,6 +906,7 @@ int main(int argc, char** argv) {
     if (std::string(argv[i]).rfind("--select=", 0) == 0) select_arg = std::atoi(argv[i] + 9);
     if (std::string(argv[i]) == "--steam-button") steam_button_arg = true;
     if (std::string(argv[i]) == "--press-start") press_start = true;
+    if (std::string(argv[i]) == "--press-down") press_down = true;   // (tests: UP / DOWN once on the selected entry)
     if (std::string(argv[i]).rfind("--compress-test=", 0) == 0) compress_test = argv[i] + 16;
     if (std::string(argv[i]).rfind("--answers=", 0) == 0) answers_arg = argv[i] + 10;
     if (std::string(argv[i]).rfind("--prompt-shots=", 0) == 0) prompt_shots = argv[i] + 15;
@@ -1307,8 +1347,15 @@ int main(int argc, char** argv) {
     if (ask != Ask::None || disc_question(i)) return;
     go(i);
   };
-  // UP / DOWN: the selected game's variant (Space Giraffe's flavour; TxK: PS Vita / the 2015 PC beta).
+  // UP / DOWN: the selected game's variant (Space Giraffe's flavour; TxK: PS Vita / the 2015 PC beta; arcade
+  // Tempest: rev 3 / Tempest Tubes).
   auto variant = [&](int d) {
+    if (std::strcmp(games[sel].id, "t81") == 0) {   // rev 3 / Tempest Tubes (t81.exe's own setting)
+      SaveFileSetting(T81Settings(base), "version", T81Version(base) == "temptube" ? "tempest" : "temptube");
+      reload_games();
+      message.clear();
+      return;
+    }
     if (std::strcmp(games[sel].id, "txk") == 0 && !games[sel].variant.empty()) {
       std::vector<std::string> versions = {"vita", "pc"};
       if (OpenXrRuntime() || TxkVersion() == "vr") versions.push_back("vr");
@@ -1726,6 +1773,7 @@ int main(int argc, char** argv) {
       menu::DrawToast(ren, ow, oh, SDL_GetTicksNS());
     }
     ++frames;
+    if (press_down && frames == 1) variant(1);
     if (press_start && frames == 2) request_start(sel);
     if (!menu_action.empty() && frames == 2) ask_from_menu(menu_action == "delete" ? Ask::Delete : Ask::Compress);
     if ((press_start || !menu_action.empty()) && (!answers_arg.empty() || !prompt_shots.empty()) && frames > 2) {

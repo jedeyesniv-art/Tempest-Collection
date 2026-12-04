@@ -88,6 +88,18 @@ PLAN.md "Tempest Collection" and "Collection status and open items".
 - src/lr_host.cpp: the shared libretro host for DLL cores (txk.exe: Vita3K, OpenGL on demand; t81.exe: MAME,
   software frames, mouse deltas for the spinner, save states). GET_VARIABLE answers the defaults the core declared
   (MAME takes a missing answer as an empty value). LR_LOG_DEBUG=1 shows the cores' debug log.
+- T81 SPINNER DIRECTION (2026-12-03 / 04): a positive mouse x turns MAME's claw clockwise, so right went left along the
+  near rim; SpinDelta negates it in play (owner: "left is right"). That also reversed the game's own choosing screens
+  (owner 2026-12-04), where clockwise = right already: now not negated while QSTATE (RAM 0x0000; Atari's source
+  ALCOMN.MAC / ALEXEC.MAC ROUTAD, github.com/historicalsource/tempest) is CREQRAT 0x16 (RATE YOURSELF) or CGETINI 0x12
+  (high-score initials). Other codes seen: 04 play, 0A pause (QNXTSTA in 0x0001), 02 new life, 20 / 18 / 08 end of
+  game, 1A dladr. RAM via our core patch 0002 llama_mame_ram(addr) (the main CPU's program space; libretro's
+  retro_get_memory_data guesses Tempest's vector RAM, all zeros). T81_RAMDUMP=n (headless): RAM 0x00-0x1F every n
+  frames to stderr. Tested headless: level 9 chosen with the stick right; in play right still = right on the near rim.
+- T81 VERSION ON THE LAUNCHER TILE (2026-12-04, owner): UP / DOWN = REV 3 / TEMPEST TUBES, written to t81.exe's own
+  userdata\t81_settings.txt "version" (SaveFileSetting keeps the other lines; t81's menu shows the same setting). Tile
+  hint "VERSION" for every variant but Space Giraffe's "FLAVOUR". Missing Tubes ROMs: t81 already falls back to the
+  main set with a toast. Test switch --press-down (one UP / DOWN on the selected tile at start).
 - src/host.cpp: libretro host (env callbacks, options, video XRGB8888, audio, input, save states).
 - src/main.cpp: SDL3 window + headless test mode.
 - Shared by the programs: src/menu.cpp (the settings menu, below), src/pixfont.cpp (the launcher's glowing 5x7 font and

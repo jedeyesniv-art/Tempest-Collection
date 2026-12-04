@@ -219,8 +219,15 @@ int SpinDelta(float stick_x, bool left, bool right) {
   const double want = x * 4.8 * settings::Num("spinner_speed", 1.0) + carry;
   const int d = int(want);   // toward zero; the rest waits for the next frame
   carry = want - d;
-  // Negated: a positive mouse x turns MAME's Tempest claw clockwise, so right went left along the near rim (owner,
-  // 2026-12-03: "left is right"). Now right = counterclockwise = rightwards at the bottom of the web, as in T2K.
+  // Negated in play: a positive mouse x turns MAME's Tempest claw clockwise, so right went left along the near rim
+  // (owner, 2026-12-03: "left is right"). Now right = counterclockwise = rightwards at the bottom of the web, as in
+  // T2K. Not on the game's own choosing screens, where clockwise = right already (owner, 2026-12-04: the reversal had
+  // reversed "the menu"): QSTATE (RAM 0x0000; Atari's ALCOMN.MAC) CREQRAT 0x16 = RATE YOURSELF, CGETINI 0x12 = the
+  // high-score initials.
+  using RamFn = const uint8_t* (*)(uint32_t);   // (our MAME core patch: the main CPU's memory)
+  const auto ram = reinterpret_cast<RamFn>(lr::CoreProc("llama_mame_ram"));   // (each time: a version change reloads)
+  const uint8_t* qstate = ram ? ram(0x0000) : nullptr;
+  if (qstate && (*qstate == 0x16 || *qstate == 0x12)) return d;
   return -d;
 }
 
@@ -427,6 +434,15 @@ int main(int argc, char** argv) {
       for (auto& s : loadstates)
         if (s.frame == f && !LoadStateFile(s.path)) std::fprintf(stderr, "loadstate %s failed\n", s.path.c_str());
       lr::RunFrame();
+      if (static const char* rd = std::getenv("T81_RAMDUMP"); rd && f % std::max(1, std::atoi(rd)) == 0) {   // (research)
+        using RamFn = const uint8_t* (*)(uint32_t);   // (our core patch: the main CPU's memory)
+        auto rf = reinterpret_cast<RamFn>(lr::CoreProc("llama_mame_ram"));
+        const uint8_t* ram = rf ? rf(0) : nullptr;
+        const size_t n = ram ? 0x800 : 0;
+        std::fprintf(stderr, "ram f%d size %zu:", f, n);
+        for (size_t i = 0; ram && i < 32 && i < n; ++i) std::fprintf(stderr, " %02x", ram[i]);
+        std::fprintf(stderr, "\n");
+      }
       auto& au = lr::Audio();
       if (!wav.empty()) wav_samples.insert(wav_samples.end(), au.begin(), au.end());
       au.clear();
