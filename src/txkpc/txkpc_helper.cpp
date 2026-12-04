@@ -424,13 +424,14 @@ std::string SlotInfo() {
 
 void InstallMenu() {
   // Xbox buttons as the game has them; Back opens this menu, so the game's Back (options on the title, mode change on
-  // the level select, quit from pause) moves to LB, and the game's own LB (hold the claw) to LT - as for the PS Vita
-  // TxK (owner, 2026-12-04: the hold had no button).
+  // the level select, quit from pause) moves to LB. The hold (the Vita's L) is the game's left trigger: its button map
+  // (0x406230) makes LB a second Start (0x100 -> 0x2000, as Start 0x10), and LT past half is its bit 0x10 (0x40647a;
+  // RT 0x20 = jump). Owner, 2026-12-04: sending LB for the hold made LT act as Start.
   //                                             a      b     x   y   lb        rb     lt     rt     start   ls     rs
   const int defaults[controls::kButtonCount] = {kFire, kZap, kX, kY, kOptions, kNone, kHold, kJump, kStart, kNone, kNone};
   controls::Setup({{"fire", "Fire / select (A)"}, {"zap", "Superzapper / back (B)"}, {"x", "X"},
                    {"y", "Y (quit on the title)"}, {"jump", "Jump (RT)"}, {"start", "Start / pause"},
-                   {"options", "Options / mode (Back)"}, {"hold", "Hold (the game's LB)"}},
+                   {"options", "Options / mode (Back)"}, {"hold", "Hold (the game's LT)"}},
                   defaults);
   // Keys as the PS Vita TxK's (txk_menu.cpp): Z fire, X Superzapper, A / S the other two, W jump (R), Q hold (L),
   // Enter start, Tab options (Select).
@@ -522,7 +523,7 @@ DWORD GameState(XINPUT_STATE* out) {
   if (controls::FnHeld(held, kStart)) g.wButtons |= XINPUT_GAMEPAD_START;
   if (controls::FnHeld(held, kOptions)) g.wButtons |= XINPUT_GAMEPAD_BACK;
   if (controls::FnHeld(held, kJump)) g.bRightTrigger = 255;
-  if (controls::FnHeld(held, kHold)) g.wButtons |= XINPUT_GAMEPAD_LEFT_SHOULDER;
+  if (controls::FnHeld(held, kHold)) g.bLeftTrigger = 255;
   if (!g_menu_request) {   // the movement keys as the d-pad
     if (controls::DirHeld(controls::kUp)) g.wButtons |= XINPUT_GAMEPAD_DPAD_UP;
     if (controls::DirHeld(controls::kDown)) g.wButtons |= XINPUT_GAMEPAD_DPAD_DOWN;
