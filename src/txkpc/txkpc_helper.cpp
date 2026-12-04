@@ -281,7 +281,9 @@ bool ReadPad(XINPUT_STATE* st) {
     std::memset(st, 0, sizeof(*st));
     if ((ok = ReadSdlPad(&st->Gamepad))) st->dwPacketNumber = DWORD(SDL_GetTicksNS() / 1000000);
   }
-  if (!g_test.empty()) {
+  // (TXKPC_TEST_LATE=1: the test presses only from where SDL's pads start - a pad that comes late, like a DualSense)
+  static const bool late = std::getenv("TXKPC_TEST_LATE") != nullptr;
+  if (!g_test.empty() && !(late && !g_sdl_start)) {
     if (!ok) std::memset(st, 0, sizeof(*st));
     ok = true;
     for (const TestPress& t : g_test)
@@ -374,7 +376,14 @@ XINPUT_GAMEPAD g_last_out{};
 
 DWORD GameState(XINPUT_STATE* out) {
   XINPUT_STATE st;
-  if (!ReadPad(&st)) return ERROR_DEVICE_NOT_CONNECTED;
+  // Pad 1 is always reported connected (idle without a pad): the game asks once at its start and, told "not
+  // connected", never again - SDL's pads (a DualSense) come only after the first Present, so they never reached it
+  // (owner, 2026-12-04). Also every session starts alike, pad or none (save states).
+  if (!ReadPad(&st)) {
+    static const bool old = std::getenv("TXKPC_TEST_OLD_CONNECT") != nullptr;   // (test: "not connected" as before)
+    if (old) return ERROR_DEVICE_NOT_CONNECTED;
+    std::memset(&st, 0, sizeof(st));
+  }
   const WORD w = st.Gamepad.wButtons;
   uint32_t held = HeldBits(st.Gamepad);
   g_latch &= held;

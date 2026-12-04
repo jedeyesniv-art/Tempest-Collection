@@ -733,6 +733,14 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   ~80K heap words point into the helper itself (76K = return addresses in arena::Alloc, 4K = &g_lock, a few SDL
   blitters): stale stack contents the game copies into heap blocks, never used - they change with every helper build
   and the heap rule gives them this session's values (harmless).
+  OWNER'S TEST (2026-12-04, Steam Input off): Create opened the menu, nothing else worked - yet the log had every
+  press ("SDL pad buttons 1000 / 0008 / 0100 ..."). The log also had ONE XInputGetState call (present 0): the game asks
+  once at its start and, told "not connected", never asks again (Steam Input works: its virtual pad is there from the
+  start). SDL's pads start at the first Present, too late. FIX: pad 1 is always reported connected (idle without a
+  pad) - the game asks every frame; also every session starts alike, pad or none. My tests had missed it: TXKPC_TEST
+  presses made ReadPad report a pad from the first call. TXKPC_TEST_LATE=1 (test) holds the presses back until SDL's
+  start: with it a game starts and the ship moves. TXKPC_TEST_OLD_CONNECT=1 (test) = the old "not connected": a state
+  saved so loads, plays and quits in a fixed session (1914 heap words, as usual).
 - First look (owner's PC, 4K): intro + title "TxK V1.06 - ENTER THE GROOVE TUBE" at 120 fps, ~3% CPU, 105 MB.
   Not tested yet: playing with a pad (XInput slot 1 only), VR (no headset here), the Deck / Proton, the demo's needs (legacy DirectX
   runtime, VC++ x86 + x64) on a clean PC. Screen captures need a DPI-aware process (else a 1920x1080 corner of 4K).
