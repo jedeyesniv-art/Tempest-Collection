@@ -85,6 +85,8 @@ const char kDefaults[] =
     "fov = 45\n"
     "# The camera moves just enough to keep the claw this far (% of the screen) from the edges; 0 = off.\n"
     "claw_margin = 5\n"
+    "# The score / lives / level texts this far (% of the screen) from the edges, at any field of view; 0 = as made.\n"
+    "hud_edge = 15\n"
     "\n"
     "# Save states (1 = on; read at the game's start: 0 runs the game exactly as without them); the menu's slot, 1 .. 5\n"
     "# (files: userdata\\states\\txkpc_slotN.state).\n"
@@ -380,6 +382,8 @@ void InstallMenu() {
            {"45 (as made)", "50", "55", "60", "65", "70"})->def_value = "45";
   p.Choice("Keep the claw in view", "claw_margin", {"5", "10", "0"}, {"5% from the edge", "10% from the edge", "Off"})
       ->def_value = "5";
+  p.Choice("Score and lives", "hud_edge", {"15", "10", "0"}, {"15% from the edge", "10% from the edge", "As made"})
+      ->def_value = "15";
   p.Choice("Halo (next start)", "halo", {"t4k", "original"}, {"Tempest 4000 (Frogacuda's)", "Original 2015 dot"});
   p.Choice("Game speed (next start)", "gameplay_hz", {"60", "75"}, {"Normal (60 ticks)", "Faster (75 ticks, VR)"});
   p.Header("SAVE STATES");
@@ -590,6 +594,7 @@ void CamLog() {
 // v1.5.0's camera_follow = 1 raised the per-level follow fraction (record +0xa8) to 1.4 in three records while the
 // claw was in the lower half; save states from then may hold it: put back (FixFollow).
 constexpr float kVitaAspect = 16.f / 9.f;
+float g_eye_k = 1, g_eye_aspect = 16.0f / 9;   // the FOV factor HookEyeMat applied last + the aspect (for the HUD)
 float g_fov_tan_scale = 1;   // tan(fov / 2) / tan(22.5 deg) from the menu's Field of view
 bool g_vita_camera = true;
 using EyeMatFn = void(__fastcall*)(float* view, float* proj, int flag);
@@ -612,9 +617,45 @@ void __fastcall HookEyeMat(float* view, float* proj, int flag) {
     Log("camera: eye projection aspect %.4f, vertical fov %.2f -> %.2f deg\n", aspect,
         2 * std::atan(1 / proj[5]) * 57.29578f, 2 * std::atan(k / proj[5]) * 57.29578f);
   }
+  g_eye_k = k;
+  g_eye_aspect = aspect;
   if (k == 1) return;
   proj[0] /= k;
   proj[5] /= k;
+}
+
+// ---- the HUD (owner, 2026-12-04: "quite far into the centre ... moves in with FOV changes; always eg 15% from the
+// edge, even when we change FOV"). The score / lives / PURE MODE / LEVEL texts are a pass of their own (0x434a60: its
+// view into the renderer's pass block +0x918, then its projection 0x43bc10 called at 0x434abb; the texts follow from
+// 0x434b05, fixed positions such as "LEVEL %d" at 0x434be1). On screen it goes through the desktop eye like the rest,
+// so our FOV shrinks it towards the centre. After that call its view's x and y rows are scaled by g_eye_k (the FOV
+// undone: the HUD as made at 45 deg) x a spread from the centre that puts its outer edges g_hud_edge from the
+// screen's edges. As made (measured, 45 deg, 16:9): left edge (the lives boxes) 17.2% in = x 0.656, top (PURE MODE)
+// and bottom (LEVEL) 16% = y 0.68; x grows on screens narrower than 16:9 (x 0.656 x (16/9) / aspect). The texts grow
+// by the same spread (1.07 / 1.03 for 15%).
+using PassProjFn = float*(__cdecl*)(float, float, float, float);
+PassProjFn g_real_pass_proj = nullptr;
+constexpr float kHudX = 0.656f, kHudY = 0.68f;
+float g_hud_edge = 0.15f;   // setting hud_edge (percent); 0 = where the game puts it (FOV still undone)
+float* __cdecl HookHudProj(float a, float b, float c, float d) {
+  float* r = g_real_pass_proj(a, b, c, d);
+  auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+  BYTE* rend = *reinterpret_cast<BYTE**>(base + (0x593824 - 0x400000));
+  float sx = 1, sy = 1;
+  if (g_hud_edge > 0) {
+    sx = (1 - 2 * g_hud_edge) / (kHudX * (16.0f / 9) / g_eye_aspect);
+    sy = (1 - 2 * g_hud_edge) / kHudY;
+  }
+  sx *= g_eye_k;
+  sy *= g_eye_k;
+  if (rend && (sx != 1 || sy != 1)) {
+    const int e = *reinterpret_cast<int*>(rend + 0x20e8);
+    auto* view = reinterpret_cast<float*>(
+        rend + (((*reinterpret_cast<int*>(rend + e * 4 + 0x20d8) + e * 8) * 3) << 6) + 0x918);
+    for (int i = 0; i < 4; ++i) view[i] *= sx;       // row x
+    for (int i = 4; i < 8; ++i) view[i] *= sy;       // row y
+  }
+  return r;
 }
 
 // ---- keep the claw in view (owner, 2026-12-04: "always keep the claw onscreen within ~5% of the edge"). Measured
@@ -717,6 +758,14 @@ int ClawPoints(BYTE* g, double pts[3][3]) {
   }
 }
 
+// Softness (owner, 2026-12-04: "a marked switch in modes when we move the camera directly ... a lot softer"): the
+// camera starts easing in kSoftZone (screen units) inside the line and the claw is squeezed towards the line
+// (lim_in + k tanh(x / k): no kink where it starts, never past the line); and the shift itself glides (kGlide s time
+// constant, by the clock), also back to nothing when the claw leaves the zone or play stops.
+constexpr double kSoftZone = 0.2, kGlide = 0.35;
+double g_glide[2] = {0, 0};
+LARGE_INTEGER g_glide_at{};
+
 void KeepClawInView(BYTE* frame, const float* view, const float* proj) {
   auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
   BYTE* g = *reinterpret_cast<BYTE**>(base + (0x59381c - 0x400000));
@@ -739,58 +788,82 @@ void KeepClawInView(BYTE* frame, const float* view, const float* proj) {
   ty = by * fy;
   ex = bx;
   ey = by;
+  // The time since the last frame, for the glide.
+  LARGE_INTEGER now, freq;
+  QueryPerformanceCounter(&now);
+  QueryPerformanceFrequency(&freq);
+  const double dt = g_glide_at.QuadPart ? std::clamp(double(now.QuadPart - g_glide_at.QuadPart) / freq.QuadPart, 0.0, 0.1)
+                                        : 0.0;
+  g_glide_at = now;
+  const double blend = 1 - std::exp(-dt / kGlide);
+  double want[2] = {0, 0};   // the shift wanted now (0 = none)
   double pts[3][3];
-  if (g_margin <= 0 || ClawPoints(g, pts) == 0) return;
+  const bool in_play = g_margin > 0 && ClawPoints(g, pts) != 0;
   const double ez = *reinterpret_cast<float*>(g + 0x71a8);
   const double tz = *reinterpret_cast<float*>(g + 0x78) + *reinterpret_cast<double*>(g + 0x1848) + 6.0;
   const Mat4 eye = Mul(FromFloats(proj), FromFloats(view));
-  const double lim = 1 - 2 * g_margin;
-  double d[2] = {0, 0};
-  for (int iter = 0; iter < 4; ++iter) {
+  auto span = [&](const double d[2], double lo[2], double hi[2]) {
     const double e3[3] = {bx + d[0], by + d[1], ez}, t3[3] = {bx * fx + d[0], by * fy + d[1], tz};
     const Mat4 m = Mul(eye, LookAt(e3, t3));
-    double lo[2] = {1e9, 1e9}, hi[2] = {-1e9, -1e9};
+    lo[0] = lo[1] = 1e9;
+    hi[0] = hi[1] = -1e9;
     for (auto& p : pts) {
-      double s[2];
-      if (!Project(m, p, &s[0], &s[1])) return;
-      for (int a = 0; a < 2; ++a) { lo[a] = std::min(lo[a], s[a]); hi[a] = std::max(hi[a], s[a]); }
+      double sc[2];
+      if (!Project(m, p, &sc[0], &sc[1])) return false;
+      for (int k = 0; k < 2; ++k) { lo[k] = std::min(lo[k], sc[k]); hi[k] = std::max(hi[k], sc[k]); }
     }
-    bool done = true;
-    for (int a = 0; a < 2; ++a) {
-      double over = 0;   // how far the span must move on screen (+ = towards +)
-      if (hi[a] - lo[a] > 2 * lim) over = -(hi[a] + lo[a]) / 2;
-      else if (hi[a] > lim) over = lim - hi[a];
-      else if (lo[a] < -lim) over = -lim - lo[a];
-      if (std::abs(over) < 1e-4) continue;
-      done = false;
-      // Screen units per world unit of camera shift on this axis, measured at the span's middle.
-      const double eps = 0.01;
-      double e2[3] = {e3[0], e3[1], e3[2]}, t2[3] = {t3[0], t3[1], t3[2]};
-      e2[a] += eps;
-      t2[a] += eps;
-      const Mat4 m2 = Mul(eye, LookAt(e2, t2));
-      double s0[2], s1[2];
-      if (!Project(m, pts[1], &s0[0], &s0[1]) || !Project(m2, pts[1], &s1[0], &s1[1])) return;
-      const double rate = (s1[a] - s0[a]) / eps;
-      if (std::abs(rate) < 1e-3) return;
-      d[a] += over / rate;
+    return true;
+  };
+  const double lim = 1 - 2 * g_margin;
+  const double zone = std::min(kSoftZone, lim * 0.5), lim_in = lim - zone;
+  double lo0[2], hi0[2];
+  const double none[2] = {0, 0};
+  if (in_play && span(none, lo0, hi0)) {
+    // Where each edge of the claw's span should be: squeezed softly towards the line once inside the zone.
+    auto squeeze = [&](double v) { return v <= lim_in ? v : lim_in + zone * std::tanh((v - lim_in) / zone); };
+    double goal[2];
+    bool act[2] = {false, false};
+    for (int k = 0; k < 2; ++k) {
+      if (hi0[k] - lo0[k] > 2 * lim) { goal[k] = 0; act[k] = true; continue; }   // (wider than the screen: centred)
+      if (hi0[k] > lim_in) { goal[k] = squeeze(hi0[k]) - hi0[k]; act[k] = true; }
+      else if (lo0[k] < -lim_in) { goal[k] = -squeeze(-lo0[k]) - lo0[k]; act[k] = true; }
     }
-    if (done) break;
+    // The shift that moves the span by goal on screen (Newton steps: the rate is measured each time).
+    double d[2] = {0, 0};
+    for (int iter = 0; iter < 4 && (act[0] || act[1]); ++iter) {
+      double lo[2], hi[2];
+      if (!span(d, lo, hi)) break;
+      for (int k = 0; k < 2; ++k) {
+        if (!act[k]) continue;
+        const double moved = hi0[k] - lo0[k] > 2 * lim ? (hi[k] + lo[k]) / 2 - goal[k]
+                                                       : (hi0[k] > lim_in ? hi[k] - hi0[k] : lo[k] - lo0[k]);
+        const double target = hi0[k] - lo0[k] > 2 * lim ? -(hi0[k] + lo0[k]) / 2 : goal[k];
+        const double miss = hi0[k] - lo0[k] > 2 * lim ? -((hi[k] + lo[k]) / 2) : target - moved;
+        if (std::abs(miss) < 1e-4) continue;
+        const double eps = 0.01;
+        double d2[2] = {d[0], d[1]};
+        d2[k] += eps;
+        double lo2[2], hi2[2];
+        if (!span(d2, lo2, hi2)) break;
+        const double rate = ((hi2[k] + lo2[k]) - (hi[k] + lo[k])) / 2 / eps;
+        if (std::abs(rate) < 1e-3) break;
+        d[k] += miss / rate;
+      }
+    }
+    want[0] = std::clamp(d[0], -3.0, 3.0);
+    want[1] = std::clamp(d[1], -3.0, 3.0);
   }
-  d[0] = std::clamp(d[0], -3.0, 3.0);
-  d[1] = std::clamp(d[1], -3.0, 3.0);
-  static const bool trace = std::getenv("TXKPC_CLAWLOG") != nullptr;   // (tests: the span on screen, each 100th)
-  if (trace && g_presents % 100 == 99) {
-    const double e3[3] = {bx + d[0], by + d[1], ez}, t3[3] = {bx * fx + d[0], by * fy + d[1], tz};
-    const Mat4 m = Mul(eye, LookAt(e3, t3));
-    double s[3][2] = {};
-    for (int k = 0; k < 3; ++k) Project(m, pts[k], &s[k][0], &s[k][1]);
-    double cs[2] = {0, 0};
-    Project(m, g_claw_centre, &cs[0], &cs[1]);
-    Log("claw %llu: %.3f %.3f  %.3f %.3f  %.3f %.3f  shift %.3f %.3f  centre %.3f %.3f\n", (unsigned long long)g_presents + 1, s[0][0],
-        s[0][1], s[1][0], s[1][1], s[2][0], s[2][1], d[0], d[1], cs[0], cs[1]);
+  for (int k = 0; k < 2; ++k) g_glide[k] += (want[k] - g_glide[k]) * blend;
+  if (std::abs(g_glide[0]) < 1e-5 && std::abs(g_glide[1]) < 1e-5) { g_glide[0] = g_glide[1] = 0; return; }
+  const double d[2] = {g_glide[0], g_glide[1]};
+  // (tests: TXKPC_CLAWLOG=N logs the span on screen each Nth Present)
+  static const int trace = std::getenv("TXKPC_CLAWLOG") ? std::max(1, std::atoi(std::getenv("TXKPC_CLAWLOG"))) : 0;
+  if (trace && in_play && g_presents % trace == uint64_t(trace - 1)) {
+    double lo[2], hi[2];
+    if (span(d, lo, hi))
+      Log("claw %llu: x %.3f .. %.3f  y %.3f .. %.3f  shift %.3f %.3f  wanted %.3f %.3f\n",
+          (unsigned long long)g_presents + 1, lo[0], hi[0], lo[1], hi[1], d[0], d[1], want[0], want[1]);
   }
-  if (d[0] == 0 && d[1] == 0) return;
   ex = float(bx + d[0]);
   ey = float(by + d[1]);
   tx = float(bx * fx + d[0]);
@@ -827,6 +900,7 @@ void ReadCameraSettings() {
   g_vita_camera = settings::Num("camera_follow", 1) != 0;
   const double fov = std::clamp(settings::Num("fov", 45), 30.0, 90.0);
   g_fov_tan_scale = float(std::tan(fov * 3.14159265358979 / 360) / std::tan(22.5 * 3.14159265358979 / 180));
+  g_hud_edge = float(std::clamp(settings::Num("hud_edge", 15), 0.0, 30.0) / 100);
   g_margin = std::clamp(settings::Num("claw_margin", 5), 0.0, 20.0) / 100;
 }
 
@@ -837,6 +911,8 @@ void InstallCamera() {
   int n = 0;
   n += RedirectCall(0x433c57, 0x47ed40, reinterpret_cast<void*>(&HookEyeMatPlay));
   n += RedirectCall(0x435964, 0x47ed40, reinterpret_cast<void*>(&HookEyeMat));
+  g_real_pass_proj = reinterpret_cast<PassProjFn>(base + (0x43bc10 - 0x400000));
+  if (!RedirectCall(0x434abb, 0x43bc10, reinterpret_cast<void*>(&HookHudProj))) Log("camera: HUD hook FAILED\n");
   Log("camera: %d of 2 eye matrix calls hooked\n", n);
 }
 

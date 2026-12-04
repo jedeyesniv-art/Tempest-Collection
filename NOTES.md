@@ -836,6 +836,20 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   On level 1 with the PS Vita camera at 45 deg the claw never gets within 5% (max ~0.78), so 5% only acts on big
   webs / the demo camera / narrow screens. Test log: TXKPC_CLAWLOG=1 (each 100th Present: span, shift, centre).
   Not tested: level 5 itself (no loadable state), jumps (the claw leaves the rim; not modelled), feel by hand.
+  SOFTER (owner: "a marked switch in modes when we move the camera directly"): the camera eases in from kSoftZone
+  0.2 inside the line (the claw squeezed towards it by lim_in + k tanh(x / k)) and the shift glides (kGlide 0.35 s,
+  by the clock; back to none when play stops). Owner on level 5: "the lag feels right", the claw stayed on screen
+  "just at the edge of it" (the glide lets a fast swing past the line for a moment). Owner: level 5 is the test for
+  this, level 1 runs are pointless (the claw hardly reaches the margin there).
+  HUD (owner: "quite far into the centre ... moves in with FOV changes; always eg 15% from the edge"): the score /
+  lives / PURE MODE / LEVEL texts are a pass of their own (0x434a60 writes its view to the pass block +0x918, its
+  projection 0x43bc10 called at 0x434abb, texts from 0x434b05 at fixed positions, e.g. "LEVEL %d" 0x434be1) but go
+  through the desktop eye, so our FOV shrank them. HookHudProj (on 0x434abb) scales that views x / y rows by the
+  eyes FOV factor (undone) x a spread: as made at 45 deg 16:9 the lives boxes are 17.2% in (x 0.656), PURE MODE /
+  LEVEL 16% (y 0.68); x 0.656 x (16/9) / aspect on narrower screens. Setting hud_edge 15 (default) / 10 / 0 = as
+  made (GAME > "Score and lives"); the texts grow with the spread (1.07 / 1.03 at 15%). Checked at 45, 70 and
+  70 on 1280x800 (logs\txkvr\hud2_sheet.png): on the 15% box each time. Enemy labels (SHOOT ME) and hints stay in
+  the scene (they belong to it).
 - SAVE STATES AND THE FOLDER PATH: the owner's level 9 state was refused in logs\txkvr ("laid the heap out
   differently", 4 words): the game keeps its folder path on the heap, so a state loads only in a game copy whose data
   folder path is as long as the saving one's (test: logs\txxxxxxxxxxxxxxxxxxxxxxxxxxx = as long as
