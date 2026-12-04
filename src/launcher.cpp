@@ -1440,7 +1440,11 @@ int main(int argc, char** argv) {
         const uint64_t t = SDL_GetTicksNS() - child_started;
         auto game_window = [&]() -> HWND {
           if (!child_window_exe) return FindProcessWindow(GetProcessId(child));
-          HANDLE p = FindProcess(child_window_exe);
+          // (the TxK PC beta's helper may run the game from a copy beside it: TxK-Desktop.fixed.exe)
+          std::wstring fixed(child_window_exe);
+          fixed.insert(fixed.size() - 4, L".fixed");
+          HANDLE p = FindProcess(fixed.c_str());
+          if (!p) p = FindProcess(child_window_exe);
           if (!p) return nullptr;
           const HWND w = FindProcessWindow(GetProcessId(p));
           CloseHandle(p);

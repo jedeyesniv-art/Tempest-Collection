@@ -32,6 +32,7 @@
 #define XInputGetBatteryInformation XInputGetBatteryInformation_decl
 #define XInputGetKeystroke XInputGetKeystroke_decl
 #include <xinput.h>
+#include <intrin.h>
 #undef XInputGetState
 #undef XInputSetState
 #undef XInputGetCapabilities
@@ -47,6 +48,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <map>
+#include <unordered_map>
 #include <string>
 #include <vector>
 
@@ -140,6 +144,8 @@ void ParseTests() {
       tp.lt = name == "lt";
       tp.rt = name == "rt";
       g_test.push_back(tp);
+      Log("test press: %llu %s (%04x) for %llu\n", (unsigned long long)tp.at, name.c_str(), tp.button,
+          (unsigned long long)tp.len);
     }
   }
   if (const char* t = std::getenv("TXKPC_SHOT")) {
@@ -224,7 +230,8 @@ void InstallMenu() {
 
 // ---- the game's XInput: bindings applied, Back held back for the menu ----
 bool g_menu_request = false;   // Back pressed: the menu opens at the next Present
-WORD g_prev_buttons = 0;
+WORD g_prev_buttons = 0;       // the pad's buttons at the last Present (Back is looked for there: every frame, also
+                               // when the game doesn't read the pad - on some title transitions it doesn't)
 uint32_t g_latch = 0;          // buttons held when the menu closed: kept from the game until released
 DWORD g_packet = 0;
 XINPUT_GAMEPAD g_last_out{};
@@ -233,8 +240,6 @@ DWORD GameState(XINPUT_STATE* out) {
   XINPUT_STATE st;
   if (!ReadPad(&st)) return ERROR_DEVICE_NOT_CONNECTED;
   const WORD w = st.Gamepad.wButtons;
-  if ((w & XINPUT_GAMEPAD_BACK) && !(g_prev_buttons & XINPUT_GAMEPAD_BACK) && !g_latch) g_menu_request = true;
-  g_prev_buttons = w;
   uint32_t held = HeldBits(st.Gamepad);
   g_latch &= held;
   held &= ~g_latch;
@@ -318,6 +323,7 @@ bool HookImport(const char* dll, const char* name, void* fn, void** orig) {
 
 #include "probe.h"
 #include "arena.h"
+#include "probe_d3d.h"
 
 // ---- sound: FMOD's master volume ----
 void* g_fmod_system = nullptr;
@@ -325,7 +331,7 @@ using SysCreateFn = int(WINAPI*)(void**);
 SysCreateFn g_real_sys_create = nullptr;
 int WINAPI HookSysCreate(void** sys) {
   const int r = g_real_sys_create(sys);
-  if (r == 0 && sys) g_fmod_system = *sys;
+  if (r == 0 && sys) { g_fmod_system = *sys; arena::Record(200, *sys); }
   Log("FMOD_System_Create: %d\n", r);
   // TXKPC_WAV=1 (tests: its loudness for volume.cpp): FMOD's own WAV writer instead of the sound card, in real time
   // (FMOD_OUTPUTTYPE_WAVWRITER = 3 in this FMOD); it writes fmodoutput.wav in the game's folder.
@@ -392,8 +398,12 @@ void FreeSized() {
 bool PrepareOverlay(IDXGISwapChain* sc, ID3D11Texture2D* bb) {
   D3D11_TEXTURE2D_DESC bd;
   bb->GetDesc(&bd);
-  if (!g_ov.dev) {
-    if (FAILED(sc->GetDevice(__uuidof(ID3D11Device), reinterpret_cast<void**>(&g_ov.dev)))) return false;
+  if (!g_ov.ctx) {   // (not g_ov.dev: a test screenshot before the first menu sets that one alone)
+    if (const HRESULT hr = g_ov.dev ? S_OK : sc->GetDevice(__uuidof(ID3D11Device), reinterpret_cast<void**>(&g_ov.dev));
+        FAILED(hr)) {
+      Log("overlay: GetDevice %08lx\n", hr);
+      return false;
+    }
     ID3D11DeviceContext* c = nullptr;
     g_ov.dev->GetImmediateContext(&c);
     c->QueryInterface(__uuidof(ID3D11DeviceContext1), reinterpret_cast<void**>(&g_ov.ctx));
@@ -649,8 +659,9 @@ void RunMenu(IDXGISwapChain* sc, UINT sync, ID3D11Texture2D* bb_first) {
       Log("menu: return to launcher\n");
       PostMessageW(hwnd, WM_CLOSE, 0, 0);
     }
-    if (action == menu::kSaveState) Log("save state: %s\n", arena::Save() ? "ok" : "FAILED");
-    if (action == menu::kLoadState) Log("load state: %s\n", arena::Load() ? "ok" : "FAILED");
+    const std::string state_file = (g_udir / "txkpc_state_test.bin").string();
+    if (action == menu::kSaveState) Log("save state: %s\n", arena::SaveFile(state_file.c_str()) ? "ok" : "FAILED");
+    if (action == menu::kLoadState) Log("load state: %s\n", arena::LoadFile(state_file.c_str()) ? "ok" : "FAILED");
     if (action != menu::kNone) Log("menu action %d\n", action);
     settings::Reload();
     ApplyGain();
@@ -677,24 +688,43 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* sc, UINT sync, UINT flags)
   if (first) {
     first = false;
     Log("Present hooked: first call\n");
+    arena::TakeBaseline();
+    arena::Record(102, sc);
   }
   ApplyGain();
+  if (!(flags & DXGI_PRESENT_TEST)) {   // Back: the menu
+    XINPUT_STATE pad;
+    if (ReadPad(&pad)) {
+      const WORD w = pad.Gamepad.wButtons;
+      if ((w & XINPUT_GAMEPAD_BACK) && !(g_prev_buttons & XINPUT_GAMEPAD_BACK)) {
+        g_menu_request = true;
+        Log("Back at present %llu\n", (unsigned long long)g_presents);
+      }
+      g_prev_buttons = w;
+    }
+  }
   if (g_menu_request && !(flags & DXGI_PRESENT_TEST)) {
     g_menu_request = false;
     ID3D11Texture2D* bb = nullptr;
-    if (SUCCEEDED(sc->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&bb)))) {
+    const HRESULT hr = sc->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&bb));
+    if (SUCCEEDED(hr)) {
       if (PrepareOverlay(sc, bb)) {
         RunMenu(sc, sync, bb);
         bb->Release();
         return S_OK;   // (the game's frame was shown under the menu)
       }
+      Log("menu: the overlay could not be prepared\n");
       bb->Release();
+    } else {
+      Log("menu: GetBuffer %08lx\n", hr);
     }
   }
   if (!(flags & DXGI_PRESENT_TEST)) {
     ++g_presents;
     ShotsFor(sc);
     probe::Tick(sc, g_presents);
+    arena::DumpTick(g_presents);
+    probe_d3d::Tick(g_presents);
   }
   return g_real_present(sc, sync, flags);
 }
@@ -749,7 +779,9 @@ void Start() {
   GetModuleFileNameW(nullptr, exe, MAX_PATH);
   const fs::path game(exe);
   g_log = _wfopen((game.parent_path() / L"txkpc_helper.log").c_str(), L"w");
-  g_active = _wcsicmp(game.filename().c_str(), L"TxK-Desktop.exe") == 0 && !std::getenv("TXKPC_OFF");
+  g_active = (_wcsicmp(game.filename().c_str(), L"TxK-Desktop.exe") == 0 ||
+              _wcsicmp(game.filename().c_str(), L"TxK-Desktop.fixed.exe") == 0) &&   // (arena.h: RelaunchFixed)
+             !std::getenv("TXKPC_OFF");
   Log("TxK PC beta helper: %ls, %s\n", game.filename().c_str(), g_active ? "menu on" : "forwarding only");
   if (!g_active) return;
   arena::Install();
@@ -762,6 +794,7 @@ void Start() {
   ParseTests();
   PatchPrompts();
   probe::Install();
+  probe_d3d::Install();
   if (HookImport("fmod.dll", "FMOD_System_Create", reinterpret_cast<void*>(&HookSysCreate),
                  reinterpret_cast<void**>(&g_real_sys_create)))
     Log("FMOD_System_Create hooked\n");

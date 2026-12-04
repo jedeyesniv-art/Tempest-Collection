@@ -1,4 +1,4 @@
-// arena.h - the TxK PC beta's heap, made ours (for save states). The game's C runtime makes one private heap
+﻿// arena.h - the TxK PC beta's heap, made ours (for save states). The game's C runtime makes one private heap
 // (HeapCreate at start-up) and every allocation of the game goes there (probe.h: ~104 MB live in play, ~1500
 // allocations a second). Its HeapCreate / HeapAlloc / HeapReAlloc / HeapFree / HeapSize / HeapSetInformation imports are
 // pointed here: that heap is served from one reserved address range of ours, so its whole state - the blocks and this
@@ -13,8 +13,9 @@
 
 namespace arena {
 
-constexpr size_t kReserve = size_t(1) << 30;   // 1 GB of address space (the exe is large address aware? see Install)
+constexpr size_t kReserve = size_t(512) << 20;   // 512 MB of address space (the exe is not large address aware: 2 GB)
 constexpr size_t kCommitStep = size_t(4) << 20;
+constexpr uintptr_t kFixedBase = 0x20000000;
 constexpr int kClasses = 256;
 
 struct Header {        // 16 bytes before each block
@@ -31,6 +32,12 @@ struct State {         // at the start of the range: saved and restored with it
   uint32_t free_head[kClasses];
   uint64_t allocs, frees;
 };
+
+uintptr_t ExeBase() { return reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)); }
+size_t ExeSize() {
+  auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+  return reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew)->OptionalHeader.SizeOfImage;
+}
 
 BYTE* g_base = nullptr;
 State* g_st = nullptr;
@@ -104,14 +111,103 @@ HeapReAllocFn r_realloc;
 HeapSizeFn r_size;
 HeapSetInfoFn r_setinfo;
 
+// Research: the exe's allocations in other heaps (the process heap, via GetProcessHeap) - not in the arena.
+struct OtherHeaps { long allocs = 0, frees = 0, live = 0; int64_t bytes = 0, peak = 0; std::map<HANDLE, long> by_heap;
+                    std::map<uint32_t, long> by_caller; };
+OtherHeaps g_other;
+std::map<void*, SIZE_T> g_other_live;
+SRWLOCK g_other_lock = SRWLOCK_INIT;
+void OtherAlloc(HANDLE h, void* p, SIZE_T n, void* ret) {
+  if (!p) return;
+  AcquireSRWLockExclusive(&g_other_lock);
+  ++g_other.allocs; ++g_other.live; g_other.bytes += n; g_other.peak = std::max(g_other.peak, g_other.bytes);
+  ++g_other.by_heap[h];
+  ++g_other.by_caller[uint32_t(uintptr_t(ret) - reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)))];
+  g_other_live[p] = n;
+  ReleaseSRWLockExclusive(&g_other_lock);
+}
+void OtherFree(void* p) {
+  AcquireSRWLockExclusive(&g_other_lock);
+  if (auto it = g_other_live.find(p); it != g_other_live.end()) {
+    ++g_other.frees; --g_other.live; g_other.bytes -= it->second;
+    g_other_live.erase(it);
+  }
+  ReleaseSRWLockExclusive(&g_other_lock);
+}
+void LogOtherHeaps() {
+  AcquireSRWLockExclusive(&g_other_lock);
+  Log("arena: other heaps: %ld allocs, %ld frees, %ld live = %lld bytes (peak %lld); process heap %p\n", g_other.allocs,
+      g_other.frees, g_other.live, (long long)g_other.bytes, (long long)g_other.peak, GetProcessHeap());
+  for (auto& [h, c] : g_other.by_heap) Log("arena:    heap %p: %ld allocs\n", h, c);
+  for (auto& [r, c] : g_other.by_caller) Log("arena:    from exe+%06x: %ld\n", r, c);
+  ReleaseSRWLockExclusive(&g_other_lock);
+}
+
+// The exe at the same address in every session. The game's heap is full of pointers into the exe (vtables, the
+// return addresses its allocator records), and the exe may load anywhere (ASLR: a new place after a reboot or when the
+// file is rewritten). Telling those pointers from data that only looks like one is not safe (measured with two saves
+// of one moment at two bases: ~170 data words in the exe's range, in the same objects as real pointers - moving them
+// broke the enemies). So the exe always runs at its own base, 0x400000: at the C runtime's first call (no loader lock
+// any more) a process started from TxK-Desktop.exe writes TxK-Desktop.fixed.exe beside it - the same bytes with the
+// "dynamic base" flag cleared (and the manifest) - starts it with the same command line, folder and handles, waits and
+// leaves with its exit code. Frogacuda's launcher (which rewrites TxK-Desktop.exe each start) sees no difference.
+void RelaunchFixed() {
+  wchar_t self[MAX_PATH];
+  if (!GetModuleFileNameW(nullptr, self, MAX_PATH)) return;
+  const std::filesystem::path exe(self);
+  if (exe.filename().wstring().find(L".fixed.") != std::wstring::npos) return;   // we are the copy
+  std::ifstream in(exe, std::ios::binary);
+  std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  if (bytes.size() < 0x400) return;
+  const uint32_t pe = *reinterpret_cast<uint32_t*>(&bytes[0x3c]);
+  if (pe + 0x60 > bytes.size()) return;
+  auto& dllch = *reinterpret_cast<uint16_t*>(&bytes[pe + 24 + 70]);
+  dllch &= uint16_t(~IMAGE_DLLCHARACTERISTICS_DYNAMIC_BASE);
+  const std::filesystem::path fixed = exe.parent_path() / (exe.stem().wstring() + L".fixed.exe");
+  std::error_code ec;
+  bool same = std::filesystem::file_size(fixed, ec) == bytes.size() && !ec;
+  if (same) {
+    std::ifstream f(fixed, std::ios::binary);
+    std::vector<char> have((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    same = have == bytes;
+  }
+  if (!same) {
+    std::ofstream out(fixed, std::ios::binary | std::ios::trunc);
+    out.write(bytes.data(), std::streamsize(bytes.size()));
+    if (!out) { Log("arena: could not write %ls\n", fixed.c_str()); return; }
+  }
+  std::filesystem::copy_file(exe.wstring() + L".manifest", fixed.wstring() + L".manifest",
+                             std::filesystem::copy_options::overwrite_existing, ec);
+  STARTUPINFOW si{};
+  GetStartupInfoW(&si);
+  si.cb = sizeof(si);
+  PROCESS_INFORMATION pi{};
+  std::wstring cmd = GetCommandLineW();
+  if (!CreateProcessW(fixed.c_str(), cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+    Log("arena: could not start %ls (%lu): this session goes on at a random base\n", fixed.c_str(), GetLastError());
+    return;
+  }
+  Log("arena: started %ls (pid %lu); waiting\n", fixed.c_str(), pi.dwProcessId);
+  CloseHandle(pi.hThread);
+  WaitForSingleObject(pi.hProcess, INFINITE);
+  DWORD code = 0;
+  GetExitCodeProcess(pi.hProcess, &code);
+  TerminateProcess(GetCurrentProcess(), code);
+}
+
 HANDLE WINAPI Create(DWORD o, SIZE_T i, SIZE_T m) {
   if (g_fake) return r_create(o, i, m);   // (only the first one: the C runtime's)
+  if (ExeBase() != 0x400000) RelaunchFixed();
   g_fake = reinterpret_cast<HANDLE>(uintptr_t(0x7a6b0000));
   Log("arena: the game's heap is ours (HeapCreate %lu %lu %lu)\n", o, (unsigned long)i, (unsigned long)m);
   return g_fake;
 }
 LPVOID WINAPI Alloc(HANDLE h, DWORD f, SIZE_T n) {
-  if (h != g_fake) return r_alloc(h, f, n);
+  if (h != g_fake) {
+    void* p = r_alloc(h, f, n);
+    OtherAlloc(h, p, n, _ReturnAddress());
+    return p;
+  }
   AcquireSRWLockExclusive(&g_lock);
   void* p = AllocLocked(n, (f & HEAP_ZERO_MEMORY) != 0);
   ReleaseSRWLockExclusive(&g_lock);
@@ -119,7 +215,10 @@ LPVOID WINAPI Alloc(HANDLE h, DWORD f, SIZE_T n) {
   return p;
 }
 BOOL WINAPI Free(HANDLE h, DWORD f, LPVOID p) {
-  if (h != g_fake) return r_free(h, f, p);
+  if (h != g_fake) {
+    OtherFree(p);
+    return r_free(h, f, p);
+  }
   if (!p) return TRUE;
   if (!Ours(p)) return FALSE;
   AcquireSRWLockExclusive(&g_lock);
@@ -133,7 +232,12 @@ SIZE_T WINAPI Size(HANDLE h, DWORD f, LPCVOID p) {
   return (static_cast<const Header*>(p) - 1)->size;
 }
 LPVOID WINAPI ReAlloc(HANDLE h, DWORD f, LPVOID p, SIZE_T n) {
-  if (h != g_fake) return r_realloc(h, f, p, n);
+  if (h != g_fake) {
+    OtherFree(p);
+    void* q = r_realloc(h, f, p, n);
+    OtherAlloc(h, q, n, _ReturnAddress());
+    return q;
+  }
   if (!p) return Alloc(h, f, n);
   if (!Ours(p)) return nullptr;
   AcquireSRWLockExclusive(&g_lock);
@@ -158,10 +262,57 @@ BOOL WINAPI SetInfo(HANDLE h, HEAP_INFORMATION_CLASS c, PVOID i, SIZE_T n) {
   return r_setinfo(h, c, i, n);
 }
 
-// Kept alive: a state saved earlier may hold pointers to D3D objects or FMOD sounds the game has let go of since
-// (a level's buffers, the last track's stream). Every buffer / 2D texture / view the device makes gets one more
-// reference that is never given back, and Sound::release does nothing: nothing an old state points at goes away.
-// (Measured: no D3D objects are made during play; streams one per track: a small, bounded leak.)
+// The session's outside objects, in creation order (research: what the saved memory points at outside the arena).
+// kind: a D3D device method's vtable index (3 buffer .. 27 deferred context), 100 device, 101 immediate context,
+// 102 swap chain, 200 FMOD system, 201 sound, 202 stream (name kept).
+struct Obj { int kind; uint32_t ptr; std::string name; };
+std::vector<Obj> g_objs;
+SRWLOCK g_obj_lock = SRWLOCK_INIT;
+void Record(int kind, const void* p, const char* name = nullptr) {
+  if (!p) return;
+  AcquireSRWLockExclusive(&g_obj_lock);
+  g_objs.push_back({kind, uint32_t(uintptr_t(p)), name ? name : ""});
+  ReleaseSRWLockExclusive(&g_obj_lock);
+}
+void RecordOnce(int kind, const void* p) {
+  AcquireSRWLockExclusive(&g_obj_lock);
+  bool seen = false;
+  for (const Obj& o : g_objs) seen |= o.kind == kind && o.ptr == uint32_t(uintptr_t(p));
+  ReleaseSRWLockExclusive(&g_obj_lock);
+  if (!seen) Record(kind, p);
+}
+
+// Any other device Create method: every argument is 4 bytes on x86 and the object comes back through the last one.
+template <int I, int N> struct DevHook;
+#define TXKPC_DEVHOOK(N, PARAMS, ARGS)                                                                       \
+  template <int I> struct DevHook<I, N> {                                                                    \
+    static inline HRESULT(STDMETHODCALLTYPE* real)(ID3D11Device* PARAMS, void**) = nullptr;                   \
+    static HRESULT STDMETHODCALLTYPE Fn(ID3D11Device* d PARAMS, void** out) {                                 \
+      const HRESULT hr = real(d ARGS, out);                                                                   \
+      if (SUCCEEDED(hr) && out) Record(I, *out);                                                              \
+      return hr;                                                                                              \
+    }                                                                                                         \
+  };
+#define TXKPC_C ,
+TXKPC_DEVHOOK(0, , )
+TXKPC_DEVHOOK(1, TXKPC_C void* a, TXKPC_C a)
+TXKPC_DEVHOOK(2, TXKPC_C void* a TXKPC_C void* b, TXKPC_C a TXKPC_C b)
+TXKPC_DEVHOOK(3, TXKPC_C void* a TXKPC_C void* b TXKPC_C void* c, TXKPC_C a TXKPC_C b TXKPC_C c)
+TXKPC_DEVHOOK(4, TXKPC_C void* a TXKPC_C void* b TXKPC_C void* c TXKPC_C void* d2, TXKPC_C a TXKPC_C b TXKPC_C c TXKPC_C d2)
+TXKPC_DEVHOOK(8, TXKPC_C void* a TXKPC_C void* b TXKPC_C void* c TXKPC_C void* d2 TXKPC_C void* e TXKPC_C void* f
+                     TXKPC_C void* g TXKPC_C void* h,
+              TXKPC_C a TXKPC_C b TXKPC_C c TXKPC_C d2 TXKPC_C e TXKPC_C f TXKPC_C g TXKPC_C h)
+#undef TXKPC_C
+#undef TXKPC_DEVHOOK
+template <int I, int N> void HookDev(void** vt) {
+  DevHook<I, N>::real = reinterpret_cast<decltype(DevHook<I, N>::real)>(vt[I]);
+  vt[I] = reinterpret_cast<void*>(&DevHook<I, N>::Fn);
+}
+
+// D3D objects. Buffers (all dynamic vertex / constant buffers made at one place in the exe, ~150 a second on the title,
+// 37-52 alive: probe_d3d.h) are TRACKED: the live ones with their description; a save reads their contents back and a
+// load makes them again (new pointers, swapped in). 2D textures and views (made at start-up only) are KEPT ALIVE
+// (one more reference never given back). Sound::release does nothing (a state may point at the last track's stream).
 using CreateBufferFn = HRESULT(STDMETHODCALLTYPE*)(ID3D11Device*, const D3D11_BUFFER_DESC*, const D3D11_SUBRESOURCE_DATA*, ID3D11Buffer**);
 using CreateTex2DFn = HRESULT(STDMETHODCALLTYPE*)(ID3D11Device*, const D3D11_TEXTURE2D_DESC*, const D3D11_SUBRESOURCE_DATA*, ID3D11Texture2D**);
 using CreateSrvFn = HRESULT(STDMETHODCALLTYPE*)(ID3D11Device*, ID3D11Resource*, const D3D11_SHADER_RESOURCE_VIEW_DESC*, ID3D11ShaderResourceView**);
@@ -169,19 +320,47 @@ CreateBufferFn r_cbuf;
 CreateTex2DFn r_ctex;
 CreateSrvFn r_csrv;
 long g_kept = 0;
+ID3D11Device* g_device = nullptr;
+struct LiveBuf { D3D11_BUFFER_DESC desc; };
+std::map<ID3D11Buffer*, LiveBuf> g_bufs;
+SRWLOCK g_buf_lock = SRWLOCK_INIT;
+using ReleaseFn = ULONG(STDMETHODCALLTYPE*)(IUnknown*);
+ReleaseFn r_buf_release;
+ULONG STDMETHODCALLTYPE BufRelease(IUnknown* o) {
+  const ULONG n = r_buf_release(o);
+  if (n == 0) {
+    AcquireSRWLockExclusive(&g_buf_lock);
+    g_bufs.erase(reinterpret_cast<ID3D11Buffer*>(o));
+    ReleaseSRWLockExclusive(&g_buf_lock);
+  }
+  return n;
+}
 HRESULT STDMETHODCALLTYPE KeepBuf(ID3D11Device* d, const D3D11_BUFFER_DESC* a, const D3D11_SUBRESOURCE_DATA* b, ID3D11Buffer** c) {
   const HRESULT hr = r_cbuf(d, a, b, c);
-  if (SUCCEEDED(hr) && c && *c) { (*c)->AddRef(); ++g_kept; }
+  if (SUCCEEDED(hr) && c && *c) {
+    if (!r_buf_release) {   // the buffers' shared vtable: Release (2)
+      void** vt = *reinterpret_cast<void***>(*c);
+      DWORD old;
+      VirtualProtect(&vt[2], sizeof(void*), PAGE_READWRITE, &old);
+      r_buf_release = reinterpret_cast<ReleaseFn>(vt[2]);
+      vt[2] = reinterpret_cast<void*>(&BufRelease);
+      VirtualProtect(&vt[2], sizeof(void*), old, &old);
+    }
+    AcquireSRWLockExclusive(&g_buf_lock);
+    g_bufs[*c] = {*a};
+    ReleaseSRWLockExclusive(&g_buf_lock);
+    Record(3, *c);
+  }
   return hr;
 }
 HRESULT STDMETHODCALLTYPE KeepTex(ID3D11Device* d, const D3D11_TEXTURE2D_DESC* a, const D3D11_SUBRESOURCE_DATA* b, ID3D11Texture2D** c) {
   const HRESULT hr = r_ctex(d, a, b, c);
-  if (SUCCEEDED(hr) && c && *c) { (*c)->AddRef(); ++g_kept; }
+  if (SUCCEEDED(hr) && c && *c) { (*c)->AddRef(); ++g_kept; Record(5, *c); }
   return hr;
 }
 HRESULT STDMETHODCALLTYPE KeepSrv(ID3D11Device* d, ID3D11Resource* a, const D3D11_SHADER_RESOURCE_VIEW_DESC* b, ID3D11ShaderResourceView** c) {
   const HRESULT hr = r_csrv(d, a, b, c);
-  if (SUCCEEDED(hr) && c && *c) { (*c)->AddRef(); ++g_kept; }
+  if (SUCCEEDED(hr) && c && *c) { (*c)->AddRef(); ++g_kept; Record(7, *c); }
   return hr;
 }
 using D3DCreateFn = HRESULT(WINAPI*)(IDXGIAdapter*, D3D_DRIVER_TYPE, HMODULE, UINT, const D3D_FEATURE_LEVEL*, UINT, UINT,
@@ -191,6 +370,7 @@ HRESULT WINAPI D3DCreate(IDXGIAdapter* a, D3D_DRIVER_TYPE t, HMODULE m, UINT f, 
                          UINT sdk, ID3D11Device** dev, D3D_FEATURE_LEVEL* got, ID3D11DeviceContext** ctx) {
   const HRESULT hr = r_d3dcreate(a, t, m, f, fl, n, sdk, dev, got, ctx);
   if (SUCCEEDED(hr) && dev && *dev && !r_cbuf) {
+    g_device = *dev;
     void** vt = *reinterpret_cast<void***>(*dev);
     DWORD old;
     VirtualProtect(&vt[3], sizeof(void*) * 5, PAGE_READWRITE, &old);
@@ -201,7 +381,18 @@ HRESULT WINAPI D3DCreate(IDXGIAdapter* a, D3D_DRIVER_TYPE t, HMODULE m, UINT f, 
     r_csrv = reinterpret_cast<CreateSrvFn>(vt[7]);
     vt[7] = reinterpret_cast<void*>(&KeepSrv);
     VirtualProtect(&vt[3], sizeof(void*) * 5, old, &old);
-    Log("arena: D3D objects kept alive from device creation\n");
+    VirtualProtect(&vt[4], sizeof(void*) * 24, PAGE_READWRITE, &old);
+    HookDev<4, 2>(vt); HookDev<6, 2>(vt);
+    HookDev<8, 2>(vt); HookDev<9, 2>(vt); HookDev<10, 2>(vt);
+    HookDev<11, 4>(vt);
+    HookDev<12, 3>(vt); HookDev<13, 3>(vt); HookDev<14, 8>(vt); HookDev<15, 3>(vt); HookDev<16, 3>(vt);
+    HookDev<17, 3>(vt); HookDev<18, 3>(vt); HookDev<19, 0>(vt);
+    HookDev<20, 1>(vt); HookDev<21, 1>(vt); HookDev<22, 1>(vt); HookDev<23, 1>(vt); HookDev<24, 1>(vt);
+    HookDev<25, 1>(vt); HookDev<26, 1>(vt); HookDev<27, 1>(vt);
+    VirtualProtect(&vt[4], sizeof(void*) * 24, old, &old);
+    Record(100, *dev);
+    if (ctx) Record(101, *ctx);
+    Log("arena: D3D buffers tracked, textures / views kept alive, from device creation\n");
   }
   return hr;
 }
@@ -213,9 +404,83 @@ int WINAPI SoundRelease(void*) {
   return 0;   // FMOD_OK, the sound stays
 }
 
+using CreateSoundFn = int(WINAPI*)(void*, const char*, unsigned, void*, void**);
+CreateSoundFn r_create_sound, r_create_stream;
+int WINAPI CreateSound(void* sys, const char* name, unsigned mode, void* ex, void** out) {
+  const int r = r_create_sound(sys, name, mode, ex, out);
+  if (r == 0 && out) Record(201, *out, (mode & 0x800) ? "(memory)" : name);   // FMOD_OPENMEMORY 0x800
+  return r;
+}
+int WINAPI CreateStream(void* sys, const char* name, unsigned mode, void* ex, void** out) {
+  const int r = r_create_stream(sys, name, mode, ex, out);
+  if (r == 0 && out) Record(202, *out, (mode & 0x800) ? "(memory)" : name);
+  return r;
+}
+
+// Research: a crash after a load, logged (where, what it touched, the registers, return addresses on the stack).
+LONG CALLBACK CrashLog(EXCEPTION_POINTERS* e) {
+  const DWORD code = e->ExceptionRecord->ExceptionCode;
+  if (code != EXCEPTION_ACCESS_VIOLATION && code != EXCEPTION_ILLEGAL_INSTRUCTION && code != STATUS_STACK_BUFFER_OVERRUN &&
+      code != EXCEPTION_INT_DIVIDE_BY_ZERO && code != 0xc0000409)
+    return EXCEPTION_CONTINUE_SEARCH;
+  static bool once = false;
+  if (once) return EXCEPTION_CONTINUE_SEARCH;
+  once = true;
+  const uintptr_t exe = ExeBase();
+  auto rel = [&](uintptr_t a) -> std::string {
+    HMODULE m = nullptr;
+    char full[MAX_PATH] = "?";
+    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           reinterpret_cast<LPCSTR>(a), &m))
+      GetModuleFileNameA(m, full, MAX_PATH);
+    else return "";
+    const char* b = std::strrchr(full, '\\');
+    char out[300];
+    std::snprintf(out, sizeof(out), "%s+%x", b ? b + 1 : full, unsigned(a - uintptr_t(m)));
+    return out;
+  };
+  const CONTEXT* c = e->ContextRecord;
+  Log("CRASH %08lx at %08x (%s)", code, unsigned(uintptr_t(e->ExceptionRecord->ExceptionAddress)),
+      rel(uintptr_t(e->ExceptionRecord->ExceptionAddress)).c_str());
+  if (e->ExceptionRecord->NumberParameters >= 2)
+    Log(" %s %08x", e->ExceptionRecord->ExceptionInformation[0] ? "writing" : "reading",
+        unsigned(e->ExceptionRecord->ExceptionInformation[1]));
+  Log("\n  eax %08lx ebx %08lx ecx %08lx edx %08lx esi %08lx edi %08lx ebp %08lx esp %08lx\n", c->Eax, c->Ebx, c->Ecx,
+      c->Edx, c->Esi, c->Edi, c->Ebp, c->Esp);
+  const uint32_t* sp = reinterpret_cast<const uint32_t*>(uintptr_t(c->Esp));
+  int shown = 0;
+  for (int i = 0; i < 2048 && shown < 14; ++i) {
+    MEMORY_BASIC_INFORMATION mi{};
+    if (!VirtualQuery(sp + i, &mi, sizeof(mi)) || mi.State != MEM_COMMIT) break;
+    const uint32_t v = sp[i];
+    if (v >= exe && v < exe + ExeSize()) { Log("  stack+%03x: exe+%x\n", i * 4, unsigned(v - exe)); ++shown; }
+  }
+  (void)exe;
+  return EXCEPTION_CONTINUE_SEARCH;
+}
+
+// The same heap layout every session. Start-up and play allocate the same blocks in the same order (measured: three
+// sessions saved at the same moment had all 63435 blocks alike), but the C runtime copies the environment into the
+// heap first, and any difference there (a variable more or longer) moves every block after it. The exe reads no
+// variable by name (none in its strings), so its runtime gets an empty environment: Windows and the other DLLs still
+// see the real one.
+wchar_t g_empty_env[2] = {0, 0};
+using GetEnvFn = LPWCH(WINAPI*)();
+using FreeEnvFn = BOOL(WINAPI*)(LPWCH);
+GetEnvFn r_getenv;
+FreeEnvFn r_freeenv;
+LPWCH WINAPI GetEnv() { return g_empty_env; }
+BOOL WINAPI FreeEnv(LPWCH p) { return p == g_empty_env ? TRUE : r_freeenv(p); }
+
 void Install() {
   if (!std::getenv("TXKPC_ARENA")) return;
-  g_base = static_cast<BYTE*>(VirtualAlloc(nullptr, kReserve, MEM_RESERVE, PAGE_READWRITE));
+  AddVectoredExceptionHandler(1, &CrashLog);
+  // At a fixed address (the same in every session: pointers into it mean the same next time), else anywhere.
+  g_base = static_cast<BYTE*>(VirtualAlloc(reinterpret_cast<void*>(kFixedBase), kReserve, MEM_RESERVE, PAGE_READWRITE));
+  if (!g_base) {
+    Log("arena: %08x is taken\n", unsigned(kFixedBase));
+    g_base = static_cast<BYTE*>(VirtualAlloc(nullptr, kReserve, MEM_RESERVE, PAGE_READWRITE));
+  }
   if (!g_base) { Log("arena: could not reserve %u MB\n", unsigned(kReserve >> 20)); return; }
   VirtualAlloc(g_base, kCommitStep, MEM_COMMIT, PAGE_READWRITE);
   g_st = reinterpret_cast<State*>(g_base);
@@ -233,6 +498,16 @@ void Install() {
   if (HookImport("fmod.dll", "?release@Sound@FMOD@@QAG?AW4FMOD_RESULT@@XZ", reinterpret_cast<void*>(&SoundRelease),
                  reinterpret_cast<void**>(&r_sound_release)))
     Log("arena: Sound::release held back\n");
+  HookImport("fmod.dll", "?createSound@System@FMOD@@QAG?AW4FMOD_RESULT@@PBDIPAUFMOD_CREATESOUNDEXINFO@@PAPAVSound@2@@Z",
+             reinterpret_cast<void*>(&CreateSound), reinterpret_cast<void**>(&r_create_sound));
+  HookImport("fmod.dll", "?createStream@System@FMOD@@QAG?AW4FMOD_RESULT@@PBDIPAUFMOD_CREATESOUNDEXINFO@@PAPAVSound@2@@Z",
+             reinterpret_cast<void*>(&CreateStream), reinterpret_cast<void**>(&r_create_stream));
+  if (HookImport("kernel32.dll", "GetEnvironmentStringsW", reinterpret_cast<void*>(&GetEnv), reinterpret_cast<void**>(&r_getenv)) &&
+      HookImport("kernel32.dll", "FreeEnvironmentStringsW", reinterpret_cast<void*>(&FreeEnv), reinterpret_cast<void**>(&r_freeenv)))
+    Log("arena: the game's runtime gets an empty environment\n");
+  else
+    ok = false;
+  Log("arena: command line: %s\n", GetCommandLineA());
   g_on = ok;
   Log("arena: %s, %u MB reserved at %p\n", ok ? "on" : "NOT all hooked", unsigned(kReserve >> 20), g_base);
 }
@@ -271,6 +546,28 @@ bool Save() {
       unsigned(dn >> 10), (unsigned long long)g_st->allocs, (unsigned long long)g_st->frees);
   return true;
 }
+// TXKPC_DUMP=<present>:<file> (research): the heap range and .data as they are, with a small header.
+void DumpTo(const char* file) {
+  size_t dn = 0;
+  BYTE* d = DataSection(&dn);
+  FILE* f = std::fopen(file, "wb");
+  if (!f || !d) return;
+  AcquireSRWLockExclusive(&g_lock);
+  const uint32_t hdr[6] = {0x504d5544, uint32_t(uintptr_t(g_base)), uint32_t(g_st->bump), uint32_t(uintptr_t(d)),
+                           uint32_t(dn), uint32_t(g_st->allocs)};
+  std::fwrite(hdr, sizeof(hdr), 1, f);
+  std::fwrite(g_base, 1, g_st->bump, f);
+  std::fwrite(d, 1, dn, f);
+  ReleaseSRWLockExclusive(&g_lock);
+  std::fclose(f);
+  Log("arena: dumped to %s (bump %u, allocs %u)\n", file, hdr[2], hdr[5]);
+}
+void DumpTick(uint64_t presents) {
+  static const char* spec = std::getenv("TXKPC_DUMP");
+  if (!spec || !g_on) return;
+  if (std::strtoull(spec, nullptr, 10) == presents) DumpTo(std::strchr(spec, ':') + 1);
+}
+
 bool Load() {
   if (!g_on || !g_snap.valid) return false;
   size_t dn = 0;
@@ -284,6 +581,297 @@ bool Load() {
   std::memcpy(d, g_snap.data.data(), dn);
   ReleaseSRWLockExclusive(&g_lock);
   Log("arena: loaded %u KB heap + %u KB data\n", unsigned(g_snap.heap.size() >> 10), unsigned(dn >> 10));
+  return true;
+}
+
+// ---- across sessions (research) ----
+// Baseline: the heap and .data at the first Present of every session (start-up is repeatable: the same allocations
+// at the same places; what differs between sessions is the exe's place (ASLR), per-process encoded values and the
+// session's objects / handles). A state file holds the state, its session's baseline, the exe's place then and the
+// live buffers (description + contents). Loading in another session, word by word: unchanged since that baseline ->
+// this session's baseline word; changed -> the saved word with exe pointers moved, the saved buffers' pointers swapped
+// for new ones made from them, and other values that were session pointers at the baseline (old baseline value ->
+// this baseline's value at the same place) swapped.
+struct Image { std::vector<uint32_t> heap, data; uintptr_t exe = 0; };
+Image g_baseline;
+
+void TakeBaseline() {
+  if (!g_on || !g_baseline.heap.empty()) return;
+  size_t dn = 0;
+  BYTE* d = DataSection(&dn);
+  AcquireSRWLockExclusive(&g_lock);
+  const uint32_t* h = reinterpret_cast<const uint32_t*>(g_base);
+  g_baseline.heap.assign(h, h + g_st->bump / 4);
+  ReleaseSRWLockExclusive(&g_lock);
+  const uint32_t* dd = reinterpret_cast<const uint32_t*>(d);
+  g_baseline.data.assign(dd, dd + dn / 4);
+  g_baseline.exe = ExeBase();
+  Log("arena: baseline taken: %u KB heap, %u allocs, exe at %08x\n", unsigned(g_baseline.heap.size() / 256),
+      unsigned(g_st->allocs), unsigned(g_baseline.exe));
+}
+
+struct FileHeader {
+  uint32_t magic = 0x534b5854, version = 1;
+  uint32_t exe, exe_size, arena;
+  uint32_t heap_words, data_words, base_heap_words, base_data_words, nbufs;
+};
+
+// Research side file: the session's objects and its memory map (each region: base, size, allocation base, type, module).
+void WriteMap(const char* path) {
+  FILE* f = std::fopen(path, "w");
+  if (!f) return;
+  std::fprintf(f, "exe %08x arena %08x\n", unsigned(ExeBase()), unsigned(uintptr_t(g_base)));
+  {   // the process's heaps: handle = the heap's first segment
+    HANDLE hs[256];
+    const DWORD nh = GetProcessHeaps(256, hs);
+    for (DWORD i = 0; i < nh && i < 256; ++i)
+      std::fprintf(f, "heap %08x%s\n", unsigned(uintptr_t(hs[i])), hs[i] == GetProcessHeap() ? " process" : "");
+    // which module made each heap is not known; the CRT heaps of modules are found by their _crtheap-like globals:
+    // a module's data section holding a heap handle
+    for (DWORD i = 0; i < nh && i < 256; ++i) {
+      MEMORY_BASIC_INFORMATION mi{};
+      for (uintptr_t a = 0x10000; a < 0x80000000; a = uintptr_t(mi.BaseAddress) + mi.RegionSize) {
+        if (!VirtualQuery(reinterpret_cast<void*>(a), &mi, sizeof(mi))) break;
+        if (mi.Type != MEM_IMAGE || mi.State != MEM_COMMIT || mi.Protect != PAGE_READWRITE) continue;
+        const uint32_t* w = static_cast<const uint32_t*>(mi.BaseAddress);
+        for (size_t k = 0; k < mi.RegionSize / 4; ++k)
+          if (w[k] == uint32_t(uintptr_t(hs[i]))) {
+            HMODULE h = nullptr;
+            char full[MAX_PATH] = "?";
+            if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                   reinterpret_cast<LPCSTR>(&w[k]), &h))
+              GetModuleFileNameA(h, full, MAX_PATH);
+            const char* b = std::strrchr(full, '\\');
+            std::fprintf(f, "heapref %08x %s\n", unsigned(uintptr_t(hs[i])), b ? b + 1 : full);
+          }
+      }
+    }
+  }
+  AcquireSRWLockExclusive(&g_obj_lock);
+  for (size_t i = 0; i < g_objs.size(); ++i)
+    std::fprintf(f, "obj %zu %d %08x %s\n", i, g_objs[i].kind, g_objs[i].ptr, g_objs[i].name.c_str());
+  ReleaseSRWLockExclusive(&g_obj_lock);
+  for (uintptr_t a = 0x10000; a < 0x80000000;) {
+    MEMORY_BASIC_INFORMATION mi{};
+    if (!VirtualQuery(reinterpret_cast<void*>(a), &mi, sizeof(mi))) break;
+    if (mi.State == MEM_COMMIT) {
+      char mod[MAX_PATH] = "-";
+      if (mi.Type == MEM_IMAGE) {
+        HMODULE h = nullptr;
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               static_cast<LPCSTR>(mi.BaseAddress), &h)) {
+          char full[MAX_PATH];
+          if (GetModuleFileNameA(h, full, MAX_PATH)) {
+            const char* b = std::strrchr(full, '\\');
+            std::snprintf(mod, sizeof(mod), "%s", b ? b + 1 : full);
+          }
+        }
+      }
+      std::fprintf(f, "reg %08x %08x %08x %s %x %s\n", unsigned(uintptr_t(mi.BaseAddress)), unsigned(mi.RegionSize),
+                   unsigned(uintptr_t(mi.AllocationBase)),
+                   mi.Type == MEM_IMAGE ? "img" : mi.Type == MEM_MAPPED ? "map" : "prv", unsigned(mi.Protect), mod);
+    }
+    a = uintptr_t(mi.BaseAddress) + mi.RegionSize;
+  }
+  std::fclose(f);
+}
+
+bool SaveFile(const char* path) {
+  if (!g_on || g_baseline.heap.empty() || !g_device) return false;
+  size_t dn = 0;
+  BYTE* d = DataSection(&dn);
+  FILE* f = std::fopen(path, "wb");
+  if (!f) return false;
+  // the live buffers' contents
+  ID3D11DeviceContext* ctx = nullptr;
+  g_device->GetImmediateContext(&ctx);
+  std::vector<std::pair<ID3D11Buffer*, D3D11_BUFFER_DESC>> live;
+  AcquireSRWLockExclusive(&g_buf_lock);
+  for (auto& [b, lb] : g_bufs) live.push_back({b, lb.desc});
+  ReleaseSRWLockExclusive(&g_buf_lock);
+  AcquireSRWLockExclusive(&g_lock);
+  FileHeader fh;
+  fh.exe = uint32_t(ExeBase());
+  fh.exe_size = uint32_t(ExeSize());
+  fh.arena = uint32_t(uintptr_t(g_base));
+  fh.heap_words = uint32_t(g_st->bump / 4);
+  fh.data_words = uint32_t(dn / 4);
+  fh.base_heap_words = uint32_t(g_baseline.heap.size());
+  fh.base_data_words = uint32_t(g_baseline.data.size());
+  fh.nbufs = uint32_t(live.size());
+  std::fwrite(&fh, sizeof(fh), 1, f);
+  std::fwrite(g_base, 4, fh.heap_words, f);
+  std::fwrite(d, 4, fh.data_words, f);
+  ReleaseSRWLockExclusive(&g_lock);
+  std::fwrite(g_baseline.heap.data(), 4, g_baseline.heap.size(), f);
+  std::fwrite(g_baseline.data.data(), 4, g_baseline.data.size(), f);
+  std::fwrite(&g_baseline.exe, 4, 1, f);
+  for (auto& [b, desc] : live) {
+    D3D11_BUFFER_DESC sd = desc;
+    sd.Usage = D3D11_USAGE_STAGING;
+    sd.BindFlags = 0;
+    sd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    sd.MiscFlags = 0;
+    ID3D11Buffer* st = nullptr;
+    std::vector<BYTE> bytes(desc.ByteWidth);
+    if (SUCCEEDED(r_cbuf(g_device, &sd, nullptr, &st))) {
+      ctx->CopyResource(st, b);
+      D3D11_MAPPED_SUBRESOURCE m;
+      if (SUCCEEDED(ctx->Map(st, 0, D3D11_MAP_READ, 0, &m))) {
+        std::memcpy(bytes.data(), m.pData, desc.ByteWidth);
+        ctx->Unmap(st, 0);
+      }
+      st->Release();
+    }
+    const uint32_t old = uint32_t(uintptr_t(b));
+    std::fwrite(&old, 4, 1, f);
+    std::fwrite(&desc, sizeof(desc), 1, f);
+    std::fwrite(bytes.data(), 1, bytes.size(), f);
+  }
+  ctx->Release();
+  std::fclose(f);
+  WriteMap((std::string(path) + ".map.txt").c_str());
+  LogOtherHeaps();
+  Log("arena: state file %s: %u KB heap, %u buffers\n", path, unsigned(fh.heap_words / 256), fh.nbufs);
+  return true;
+}
+
+bool LoadFile(const char* path) {
+  if (!g_on || g_baseline.heap.empty() || !g_device) return false;
+  FILE* f = std::fopen(path, "rb");
+  if (!f) return false;
+  FileHeader fh;
+  bool ok = std::fread(&fh, sizeof(fh), 1, f) == 1 && fh.magic == FileHeader{}.magic && fh.version == 1 &&
+            fh.arena == uint32_t(uintptr_t(g_base));
+  size_t dn = 0;
+  BYTE* d = DataSection(&dn);
+  ok = ok && fh.data_words == dn / 4 && fh.exe_size == ExeSize();
+  if (ok && fh.exe != uint32_t(ExeBase())) {   // (see RelaunchFixed: pointers into the exe can't be told from data)
+    Log("arena: %s: refused - saved with the exe at %08x, now at %08x\n", path, fh.exe, unsigned(ExeBase()));
+    std::fclose(f);
+    return false;
+  }
+  std::vector<uint32_t> S(ok ? fh.heap_words : 0), SD(ok ? fh.data_words : 0), BA(ok ? fh.base_heap_words : 0),
+      BAD(ok ? fh.base_data_words : 0);
+  uint32_t base_exe = 0;
+  ok = ok && std::fread(S.data(), 4, S.size(), f) == S.size() && std::fread(SD.data(), 4, SD.size(), f) == SD.size() &&
+       std::fread(BA.data(), 4, BA.size(), f) == BA.size() && std::fread(BAD.data(), 4, BAD.size(), f) == BAD.size() &&
+       std::fread(&base_exe, 4, 1, f) == 1;
+  // The two sessions' start-ups must have laid the heap out alike (the game's stack and registers hold this session's
+  // addresses when the load returns to it): every block at the same place with the same class and size.
+  if (ok) {
+    const std::vector<uint32_t>& NB = g_baseline.heap;
+    size_t blocks = 0, bad_at = 0;
+    bool same = BA.size() == NB.size();
+    for (size_t o = ((sizeof(State) + 15) & ~size_t(15)) / 4; same && o + 4 <= BA.size();) {
+      const uint32_t cls = BA[o], size = BA[o + 1], magic = BA[o + 2];
+      if (cls != NB[o] || size != NB[o + 1] || magic != NB[o + 2] || (magic != kMagicUsed && magic != kMagicFree) ||
+          cls >= kClasses) {
+        same = false;
+        bad_at = o * 4;
+        break;
+      }
+      ++blocks;
+      o += (16 + ClassSize(int(cls))) / 4;
+    }
+    if (!same) {
+      Log("arena: %s: refused - this session's start-up laid the heap out differently (sizes %zu / %zu words, first "
+          "difference at +%zx after %zu blocks)\n", path, BA.size(), NB.size(), bad_at, blocks);
+      std::fclose(f);
+      return false;
+    }
+    Log("arena: start-up layouts alike (%zu blocks)\n", blocks);
+  }
+  // the saved buffers, made again
+  std::map<uint32_t, uint32_t> bufmap;
+  for (uint32_t i = 0; ok && i < fh.nbufs; ++i) {
+    uint32_t old = 0;
+    D3D11_BUFFER_DESC desc;
+    ok = std::fread(&old, 4, 1, f) == 1 && std::fread(&desc, sizeof(desc), 1, f) == 1;
+    std::vector<BYTE> bytes(ok ? desc.ByteWidth : 0);
+    ok = ok && std::fread(bytes.data(), 1, bytes.size(), f) == bytes.size();
+    if (!ok) break;
+    D3D11_SUBRESOURCE_DATA init{bytes.data(), 0, 0};
+    ID3D11Buffer* nb = nullptr;
+    if (SUCCEEDED(g_device->CreateBuffer(&desc, &init, &nb))) bufmap[old] = uint32_t(uintptr_t(nb));
+  }
+  std::fclose(f);
+  if (!ok) { Log("arena: state file %s unusable\n", path); return false; }
+  const std::vector<uint32_t>& BB = g_baseline.heap;
+  const std::vector<uint32_t>& BBD = g_baseline.data;
+  const uint32_t exe_lo = fh.exe, exe_hi = fh.exe + fh.exe_size, delta = uint32_t(ExeBase()) - fh.exe;
+  const uint32_t base_exe_lo = base_exe, base_exe_hi = base_exe + fh.exe_size;
+  const uint32_t ar_lo = fh.arena, ar_hi = fh.arena + uint32_t(kReserve);
+  // v2. Heap: as saved (the start-ups don't lay it out the same, so baselines can't be mixed there); only the known
+  // outside objects are swapped: D3D objects and FMOD sounds by kind + creation index (the same order every session:
+  // measured), streams by name, the buffers made again above, exe pointers moved. .data: as saved, except words that
+  // differed between the two start-ups and haven't changed since (the security cookie, encoded pointers, handles):
+  // those keep this session's value.
+  std::unordered_map<uint32_t, uint32_t> objmap;
+  size_t n_obj_old = 0, n_obj_missing = 0;
+  {
+    std::vector<Obj> old;
+    FILE* m = std::fopen((std::string(path) + ".map.txt").c_str(), "r");
+    char line[1024];
+    while (m && std::fgets(line, sizeof(line), m)) {
+      unsigned idx, ptr;
+      int kind;
+      char name[768] = "";
+      if (std::sscanf(line, "obj %u %d %x %767[^\n]", &idx, &kind, &ptr, name) >= 3) old.push_back({kind, ptr, name});
+    }
+    if (m) std::fclose(m);
+    n_obj_old = old.size();
+    AcquireSRWLockExclusive(&g_obj_lock);
+    const std::vector<Obj> now = g_objs;
+    ReleaseSRWLockExclusive(&g_obj_lock);
+    std::map<int, std::vector<uint32_t>> now_by_kind;
+    for (const Obj& o : now)
+      if (o.kind != 3) now_by_kind[o.kind].push_back(o.ptr);
+    std::map<int, size_t> seen;
+    for (const Obj& o : old) {
+      if (o.kind == 3) continue;   // buffers: made again from the file
+      const size_t k = seen[o.kind]++;
+      if (o.kind == 202) {         // a stream: this session's of that name, else a new one
+        uint32_t found = 0;
+        for (const Obj& n : now)
+          if (n.kind == 202 && n.name == o.name) found = n.ptr;
+        void* snd = nullptr;
+        if (!found && r_create_stream && o.name != "(memory)" &&
+            r_create_stream(reinterpret_cast<void*>(uintptr_t(now_by_kind[200].empty() ? 0 : now_by_kind[200][0])),
+                            o.name.c_str(), 0 /* FMOD_DEFAULT */, nullptr, &snd) == 0)
+          found = uint32_t(uintptr_t(snd));
+        if (found) objmap[o.ptr] = found; else ++n_obj_missing;
+        continue;
+      }
+      auto& v = now_by_kind[o.kind];
+      if (k < v.size()) objmap[o.ptr] = v[k]; else ++n_obj_missing;
+    }
+  }
+  size_t n_base = 0, n_exe = 0, n_buf = 0, n_map = 0;
+  auto fix = [&](uint32_t v) -> uint32_t {
+    if (v >= exe_lo && v < exe_hi) { if (delta) ++n_exe; return v + delta; }
+    if (auto it = bufmap.find(v); it != bufmap.end()) { ++n_buf; return it->second; }
+    if (auto it = objmap.find(v); it != objmap.end()) { ++n_map; return it->second; }
+    return v;
+  };
+  for (uint32_t& w : S) w = fix(w);
+  for (size_t i = 0; i < SD.size(); ++i) {
+    if (i < BAD.size() && i < BBD.size() && BAD[i] != BBD[i] && SD[i] == BAD[i]) { SD[i] = BBD[i]; ++n_base; }
+    else SD[i] = fix(SD[i]);
+  }
+  const size_t conflicts = n_obj_missing, map_size = objmap.size();
+  (void)base_exe_lo; (void)base_exe_hi; (void)ar_lo; (void)ar_hi; (void)BA; (void)BB; (void)n_obj_old;
+  AcquireSRWLockExclusive(&g_lock);
+  const size_t committed = g_st->committed;
+  if (!CommitTo(S.size() * 4)) { ReleaseSRWLockExclusive(&g_lock); return false; }
+  const size_t now_committed = g_st->committed;
+  std::memcpy(g_base, S.data(), S.size() * 4);
+  g_st->committed = std::max(committed, now_committed);
+  std::memcpy(d, SD.data(), SD.size() * 4);
+  ReleaseSRWLockExclusive(&g_lock);
+  Log("arena: loaded %s (v2): exe %08x -> %08x; %zu objects mapped (%zu missing); words: %zu .data kept from this "
+      "session, %zu exe, %zu buffers (%zu made), %zu objects\n", path, fh.exe, unsigned(ExeBase()), map_size, conflicts,
+      n_base, n_exe, n_buf, bufmap.size(), n_map);
   return true;
 }
 
