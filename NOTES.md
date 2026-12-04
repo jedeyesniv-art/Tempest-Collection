@@ -594,6 +594,36 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   starts TxK-Stereo-Capture.exe; that is the window pushed to the front; XInput needs no focus). Same data folder =
   same save as monitor mode. His launcher's defaults: 2x supersampling, 60 ticks. In VR: LB recentres, Start pauses,
   Y quits from the title. To check with a player's report: the launcher's full screen stays on the monitor meanwhile.
+- OUR MENU IN THE BETA (2026-12-04): src\txkpc\txkpc_helper.cpp, 32-bit xinput1_3.dll (tools\build_txkpc_helper.bat:
+  CMake + Ninja + cl in the vcvars32 env, SDL3 static 32-bit, fxc shaders -> build_txkpc\, copied to build\txkpc\;
+  packaging -> <play folder>\txkpc\). The launcher copies it into userdata\txk_pc\Game before each start (his
+  launcher rewrites only its own files there). The game (32-bit D3D11, FMOD, XInput 1.3 ordinal 2 only) loads it.
+  - Monitor mode only (exe TxK-Desktop.exe); in VR (TxK-Stereo-Capture.exe) it only forwards (his bridge uses LB to
+    recentre there, and the menu couldn't be seen in the headset). TXKPC_OFF=1: forwarding only.
+  - Back opens the menu: Present is hooked through the vtable of a throwaway swap chain (made at the first
+    XInputGetState, not in DllMain); at the next Present the game's frame is copied, then the helper loops INSIDE
+    Present (pumping the window's messages, reading the pad + arrows / Enter / Esc) drawing frozen frame + menu until
+    it closes - the game is paused whatever it was doing. Menu = menu.cpp drawn by SDL's software renderer into a
+    surface at ~1080 lines (4K: 1920x1080), uploaded to a dynamic texture, composited premultiplied (ONE,
+    INV_SRC_ALPHA: SDL's blending into a clear surface gives premultiplied colour); D3D state kept with
+    SwapDeviceContextState. After a long pause his bridge does not catch up (game_capture.cpp: nextTick = now when
+    now >= nextTick + tickPeriod).
+  - Bindings: controls.cpp functions fire / zap / x / y / jump (RT) / start / options (the game's Back), default
+    LB = options; dpad + sticks pass through; Back never reaches the game; buttons held when the menu closes are held
+    back until released. The first connected pad in ANY XInput slot is the game's slot 1.
+  - Prompts patched in memory (exact strings, 0-padded): "...OR _3SELECT TO QUIT" -> LB, "PRESS SELECT TO CHANGE
+    MODE" -> LB, "BACK: OPTIONS  Y: QUIT" -> "LB: ...". NOT the "<Circle> button Back" help lines: Back there means
+    going back (B). The game's prompts show PlayStation symbols (it came from the PS4 build) - left as they are.
+  - Volume: FMOD_System_Create caught through the exe's import table; FMOD_ChannelGroup_SetVolume on the master group
+    = volume::Gain() (master x even loudness x the menu's Volume). Loudness measured with TXKPC_WAV=1 (FMOD's WAV
+    writer, output type 3, fmodoutput.wav in the game folder): -13.45 LUFS in play -> x0.447 (volume.cpp "txkpc").
+  - Halo (t4k | original -> --halo <demo>\Assets\TheDot64.dds) and Game speed (60 | 75 -> --gameplay-hz 75) are in
+    userdata\txkpc_settings.txt; the launcher reads them at the start (FileSetting).
+  - "Return to launcher": WM_CLOSE to the game window; it quits cleanly, TxKLauncher exits 0, the launcher comes back.
+  - Tests: TXKPC_TEST="<present>:<button>[:<len>],..." and TXKPC_SHOT="<present>:<file.bmp>,..." (presents counted
+    with the menu's; ~120 per second on a 120 Hz screen; the title is up by ~1400). The menu remembers the last row.
+  - Unexplained once: the very first scripted run didn't open the menu on a 6-present Back (no request seen); every
+    run since did. Watch for a missed Back in players' reports.
 - First look (owner's PC, 4K): intro + title "TxK V1.06 - ENTER THE GROOVE TUBE" at 120 fps, ~3% CPU, 105 MB.
   Not tested yet: playing with a pad (XInput slot 1 only), VR (no headset here), the Deck / Proton, the demo's needs (legacy DirectX
   runtime, VC++ x86 + x64) on a clean PC. Screen captures need a DPI-aware process (else a 1920x1080 corner of 4K).

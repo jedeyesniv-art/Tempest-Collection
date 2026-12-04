@@ -35,6 +35,8 @@ if (-not $SkipBuild) {
     if ($LASTEXITCODE -ne 0) { Write-Error "Tempest 4000 helper build failed: see $build\t4k_helper_build.log" }
     cmd /c "`"$repo\tools\build_sg_helper.bat`" > `"$build\sg_helper_build.log`" 2>&1"
     if ($LASTEXITCODE -ne 0) { Write-Error "Space Giraffe helper build failed: see $build\sg_helper_build.log" }
+    cmd /c "`"$repo\tools\build_txkpc_helper.bat`" > `"$build\txkpc_helper_build.log`" 2>&1"
+    if ($LASTEXITCODE -ne 0) { Write-Error "TxK PC beta helper build failed: see $build\txkpc_helper_build.log" }
 }
 
 # The play folder's own userdata (settings and saves made while playing it) is kept: set aside here, put back below.
@@ -50,6 +52,9 @@ foreach ($d in @("", "game", "system", "userdata")) { New-Item -ItemType Directo
 
 # Programs and cores.
 Copy-Item (Join-Path $build "tempest.exe") (Join-Path $dist "TempestCollection.exe")
+# TxK's 2015 PC beta helper (src\txkpc: the menu, bindings, volume): the launcher copies it into the game copy.
+New-Item -ItemType Directory -Force (Join-Path $dist "txkpc") | Out-Null
+Copy-Item (Join-Path $build "txkpc\xinput1_3.dll") (Join-Path $dist "txkpc")
 # libsndfile (LGPL, loaded at run time) for the launcher's Tempest 3000 disc compression (.iso -> .nuz), with its licence.
 Copy-Item (Join-Path $build "libsndfile_x64.dll") $dist
 Copy-Item (Join-Path $build "COPYING") (Join-Path $dist "libsndfile COPYING.txt")

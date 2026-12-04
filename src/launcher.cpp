@@ -28,12 +28,14 @@
 #include <tlhelp32.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -519,6 +521,24 @@ std::string TxkVersion() {   // vita, pc or vr
   return v == "pc" || v == "vr" ? v : "vita";
 }
 bool TxkPcChosen() { return TxkVersion() != "vita"; }
+// A key = value from another program's settings file (the PC beta's own: userdata\txkpc_settings.txt, which its
+// helper's menu writes), or def.
+std::string FileSetting(const fs::path& file, const std::string& key, const std::string& def) {
+  std::ifstream f(file);
+  std::string line;
+  auto trim = [](std::string t) {
+    while (!t.empty() && std::isspace(static_cast<unsigned char>(t.back()))) t.pop_back();
+    size_t i = 0;
+    while (i < t.size() && std::isspace(static_cast<unsigned char>(t[i]))) ++i;
+    return t.substr(i);
+  };
+  while (std::getline(f, line)) {
+    if (const size_t h = line.find('#'); h != std::string::npos) line.resize(h);
+    const size_t eq = line.find('=');
+    if (eq != std::string::npos && trim(line.substr(0, eq)) == key) return trim(line.substr(eq + 1));
+  }
+  return def;
+}
 // An OpenXR runtime is set up (a VR headset's software: SteamVR, Meta Quest Link, WMR...): the loader's active runtime
 // in the registry, or XR_RUNTIME_JSON. LAUNCHER_FAKE_OPENXR=1 pretends there is one (tests on a PC without VR).
 bool OpenXrRuntime() {
@@ -1027,6 +1047,22 @@ int main(int argc, char** argv) {
       // (both modes share the data folder: one save; VR renders through his txk_openxr_probe.exe host)
       std::wstring cmd = L"\"" + exe.wstring() + L"\" --launch " + (vr ? L"vr" : L"monitor") + L" --source \"" + dir.wstring() +
                          L"\" --data-dir \"" + (udir / "txk_pc").wstring() + L"\"";
+      // The settings its menu keeps for the next start (src\txkpc\txkpc_helper.cpp): the halo and the game speed.
+      const fs::path own = udir / "txkpc_settings.txt";
+      if (FileSetting(own, "halo", "t4k") == "original" && fs::exists(dir / "Assets" / "TheDot64.dds"))
+        cmd += L" --halo \"" + (dir / "Assets" / "TheDot64.dds").wstring() + L"\"";
+      if (FileSetting(own, "gameplay_hz", "60") == "75") cmd += L" --gameplay-hz 75";
+      // Our helper (the menu on Back, the bindings, the volume): xinput1_3.dll into the game copy his launcher makes
+      // there (it leaves other files alone); the game loads it from its own folder.
+      {
+        std::error_code ec;
+        const fs::path helper = base / "txkpc" / "xinput1_3.dll", game_dir = udir / "txk_pc" / "Game";
+        if (fs::exists(helper, ec) && !std::getenv("LAUNCHER_DRY_URL")) {   // (tests: nothing written)
+          fs::create_directories(game_dir, ec);
+          fs::copy_file(helper, game_dir / "xinput1_3.dll", fs::copy_options::overwrite_existing, ec);
+          if (ec) std::fprintf(stderr, "launcher: TxK PC beta helper not copied: %s\n", ec.message().c_str());
+        }
+      }
       if (std::getenv("LAUNCHER_DRY_URL")) {   // tests: don't really start it
         std::fprintf(stderr, "launcher: would run %s\n", PathUtf8(fs::path(cmd)).c_str());
         return;

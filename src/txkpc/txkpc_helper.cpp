@@ -1,0 +1,802 @@
+// txkpc_helper.cpp - the collection's helper inside TxK's 2015 PC beta (the January 2015 TxK VR demo, run in 2D by
+// Frogacuda's TxKLauncher: github.com/Frogacuda/TxK-VR-Demo-OpenXR-and-2D-Mod).
+//
+// Built 32-bit as xinput1_3.dll; the collection's launcher copies it into the patched game copy (userdata\txk_pc\Game)
+// before it starts TxKLauncher, which leaves files of its own there alone. The game imports only XInputGetState from
+// XInput; this DLL forwards XInput to the system DLL and adds, in monitor mode (TxK-Desktop.exe; in VR -
+// TxK-Stereo-Capture.exe - it only forwards):
+//  - the collection's settings menu (menu.cpp) on Back: drawn over the game's last picture from a hook on the swap
+//    chain's Present (its vtable, found through a throwaway swap chain), with SDL's software renderer into a texture.
+//    While it is open the game waits inside Present: it is paused whatever it was doing.
+//  - the button bindings (controls.cpp, settings bind_*); the game's own Back (options on the title, mode change on the
+//    level select, quit from pause) is on LB by default, and its prompts say so (patched in memory).
+//  - the first connected pad in any XInput slot (the game reads slot 1 only).
+//  - the collection's volume: master x even loudness x the menu's Volume, as FMOD's master volume (the FMOD system is
+//    caught at FMOD_System_Create through the exe's import table).
+// Settings: <userdata>\txkpc_settings.txt, userdata being two folders up from the game (userdata\txk_pc\Game). Halo and
+// game speed there are read by the launcher at the next start (TxKLauncher --halo / --gameplay-hz).
+// Log: txkpc_helper.log next to the game.
+// Tests: TXKPC_TEST="<present>:<button>[:<presents held>],..." presses pad buttons (a b x y lb rb lt rt start back ls
+// rs up down left right) at that Present count (counting the menu's frames too); TXKPC_SHOT="<present>:<file.bmp>,..."
+// saves the picture as presented then.
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <d3d11_1.h>
+#include <dxgi.h>
+// (its function declarations renamed: this DLL defines those names itself, as exports)
+#define XInputGetState XInputGetState_decl
+#define XInputSetState XInputSetState_decl
+#define XInputGetCapabilities XInputGetCapabilities_decl
+#define XInputEnable XInputEnable_decl
+#define XInputGetBatteryInformation XInputGetBatteryInformation_decl
+#define XInputGetKeystroke XInputGetKeystroke_decl
+#include <xinput.h>
+#undef XInputGetState
+#undef XInputSetState
+#undef XInputGetCapabilities
+#undef XInputEnable
+#undef XInputGetBatteryInformation
+#undef XInputGetKeystroke
+
+#include <SDL3/SDL.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "../controls.h"
+#include "../menu.h"
+#include "../settings.h"
+#include "../volume.h"
+#include "overlay_ps.h"
+#include "overlay_vs.h"
+
+namespace fs = std::filesystem;
+extern "C" IMAGE_DOS_HEADER __ImageBase;
+
+namespace {
+
+const char kDefaults[] =
+    "# TxK 2015 PC beta: the collection's settings (its menu: Back on the pad).\n"
+    "\n"
+    "# The game's sound level in the collection, 0 .. 1.5 (with the launcher's master volume and even loudness).\n"
+    "volume = 1\n"
+    "\n"
+    "# Read by the launcher when it starts the game: the halo round the shots and the ship (t4k = the Tempest 4000\n"
+    "# halo Frogacuda's launcher uses, original = the 2015 demo's own dot); the game's speed in ticks per second\n"
+    "# (60 = as made; 75 = 25% faster, for 75 Hz VR headsets).\n"
+    "halo = t4k\n"
+    "gameplay_hz = 60\n";
+
+FILE* g_log = nullptr;
+void Log(const char* fmt, ...) {
+  if (!g_log) return;
+  va_list ap;
+  va_start(ap, fmt);
+  std::vfprintf(g_log, fmt, ap);
+  va_end(ap);
+  std::fflush(g_log);
+}
+
+// ---- the system XInput ----
+HMODULE g_real = nullptr;
+FARPROC Real(const char* name) {
+  if (!g_real) {
+    wchar_t sys[MAX_PATH], path[MAX_PATH];
+    GetSystemDirectoryW(sys, MAX_PATH);
+    swprintf(path, MAX_PATH, L"%s\\xinput1_3.dll", sys);
+    g_real = LoadLibraryW(path);
+    if (!g_real) {   // (Windows without the DirectX 2010 runtime: the built-in one)
+      swprintf(path, MAX_PATH, L"%s\\xinput1_4.dll", sys);
+      g_real = LoadLibraryW(path);
+    }
+  }
+  return g_real ? GetProcAddress(g_real, name) : nullptr;
+}
+using GetStateFn = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
+GetStateFn RealGetState() {
+  static auto f = reinterpret_cast<GetStateFn>(Real("XInputGetState"));
+  return f;
+}
+
+bool g_active = false;   // monitor mode (TxK-Desktop.exe): the menu etc.; else only forwarding
+fs::path g_udir;
+uint64_t g_presents = 0;   // Present calls (the game's and the menu's)
+
+// ---- test input / shots ----
+struct TestPress { uint64_t at, len; WORD button; bool lt, rt; };
+std::vector<TestPress> g_test;
+struct TestShot { uint64_t at; std::string file; };
+std::vector<TestShot> g_shots;
+
+void ParseTests() {
+  if (const char* t = std::getenv("TXKPC_TEST")) {
+    std::string s = t;
+    size_t p = 0;
+    while (p < s.size()) {
+      size_t e = s.find(',', p);
+      if (e == std::string::npos) e = s.size();
+      const std::string item = s.substr(p, e - p);
+      p = e + 1;
+      const size_t c1 = item.find(':');
+      if (c1 == std::string::npos) continue;
+      const size_t c2 = item.find(':', c1 + 1);
+      const std::string name = item.substr(c1 + 1, c2 == std::string::npos ? std::string::npos : c2 - c1 - 1);
+      TestPress tp{std::strtoull(item.c_str(), nullptr, 10), c2 == std::string::npos ? 6 : std::strtoull(item.c_str() + c2 + 1, nullptr, 10), 0, false, false};
+      static const struct { const char* n; WORD b; } kNames[] = {
+          {"a", XINPUT_GAMEPAD_A}, {"b", XINPUT_GAMEPAD_B}, {"x", XINPUT_GAMEPAD_X}, {"y", XINPUT_GAMEPAD_Y},
+          {"lb", XINPUT_GAMEPAD_LEFT_SHOULDER}, {"rb", XINPUT_GAMEPAD_RIGHT_SHOULDER}, {"start", XINPUT_GAMEPAD_START},
+          {"back", XINPUT_GAMEPAD_BACK}, {"ls", XINPUT_GAMEPAD_LEFT_THUMB}, {"rs", XINPUT_GAMEPAD_RIGHT_THUMB},
+          {"up", XINPUT_GAMEPAD_DPAD_UP}, {"down", XINPUT_GAMEPAD_DPAD_DOWN}, {"left", XINPUT_GAMEPAD_DPAD_LEFT},
+          {"right", XINPUT_GAMEPAD_DPAD_RIGHT}};
+      for (const auto& k : kNames)
+        if (name == k.n) tp.button = k.b;
+      tp.lt = name == "lt";
+      tp.rt = name == "rt";
+      g_test.push_back(tp);
+    }
+  }
+  if (const char* t = std::getenv("TXKPC_SHOT")) {
+    std::string s = t;
+    size_t p = 0;
+    while (p < s.size()) {
+      size_t e = s.find(',', p);
+      if (e == std::string::npos) e = s.size();
+      const std::string item = s.substr(p, e - p);
+      p = e + 1;
+      const size_t c = item.find(':');
+      if (c != std::string::npos) g_shots.push_back({std::strtoull(item.c_str(), nullptr, 10), item.substr(c + 1)});
+    }
+  }
+}
+
+// The pad now: the first connected one (any slot), with the test presses. False: none (and no test).
+bool ReadPad(XINPUT_STATE* st) {
+  std::memset(st, 0, sizeof(*st));
+  bool ok = false;
+  if (GetStateFn f = RealGetState())
+    for (DWORD i = 0; i < 4 && !ok; ++i) ok = f(i, st) == ERROR_SUCCESS;
+  if (!g_test.empty()) {
+    if (!ok) std::memset(st, 0, sizeof(*st));
+    ok = true;
+    for (const TestPress& t : g_test)
+      if (g_presents >= t.at && g_presents < t.at + t.len) {
+        st->Gamepad.wButtons |= t.button;
+        if (t.lt) st->Gamepad.bLeftTrigger = 255;
+        if (t.rt) st->Gamepad.bRightTrigger = 255;
+      }
+  }
+  return ok;
+}
+
+// ---- controls: the game's buttons as functions ----
+enum Fn { kNone, kFire, kZap, kX, kY, kJump, kStart, kOptions, kFnCount };
+
+// Held bits in controls:: order (a b x y lb rb lt rt start ls rs).
+uint32_t HeldBits(const XINPUT_GAMEPAD& g) {
+  const WORD w = g.wButtons;
+  const bool on[controls::kButtonCount] = {
+      (w & XINPUT_GAMEPAD_A) != 0, (w & XINPUT_GAMEPAD_B) != 0, (w & XINPUT_GAMEPAD_X) != 0,
+      (w & XINPUT_GAMEPAD_Y) != 0, (w & XINPUT_GAMEPAD_LEFT_SHOULDER) != 0, (w & XINPUT_GAMEPAD_RIGHT_SHOULDER) != 0,
+      g.bLeftTrigger > 47, g.bRightTrigger > 47, (w & XINPUT_GAMEPAD_START) != 0,
+      (w & XINPUT_GAMEPAD_LEFT_THUMB) != 0, (w & XINPUT_GAMEPAD_RIGHT_THUMB) != 0};
+  uint32_t m = 0;
+  for (int b = 0; b < controls::kButtonCount; ++b)
+    if (on[b]) m |= 1u << b;
+  return m;
+}
+
+void InstallMenu() {
+  // Xbox buttons as the game has them; Back opens this menu, so the game's Back (options on the title, mode change on
+  // the level select, quit from pause) moves to LB - as for the PS Vita TxK.
+  //                                             a      b     x   y   lb        rb     lt     rt     start   ls     rs
+  const int defaults[controls::kButtonCount] = {kFire, kZap, kX, kY, kOptions, kNone, kNone, kJump, kStart, kNone, kNone};
+  controls::Setup({{"fire", "Fire / select (A)"}, {"zap", "Superzapper / back (B)"}, {"x", "X"},
+                   {"y", "Y (quit on the title)"}, {"jump", "Jump (RT)"}, {"start", "Start / pause"},
+                   {"options", "Options / mode (Back)"}},
+                  defaults);
+  menu::SetAccent(80 / 255.f, 200 / 255.f, 1.f);   // TxK's launcher colour
+  menu::Page p;
+  p.Button("Resume", menu::kClose, true);
+  p.Header("GAME");
+  p.Choice("Volume", "volume", {"0", "0.25", "0.5", "0.75", "1", "1.25", "1.5"},
+           {"Off", "25%", "50%", "75%", "100%", "125%", "150%"})->def_value = "1";
+  p.Choice("Halo (next start)", "halo", {"t4k", "original"}, {"Tempest 4000 (Frogacuda's)", "Original 2015 dot"});
+  p.Choice("Game speed (next start)", "gameplay_hz", {"60", "75"}, {"Normal (60 ticks)", "Faster (75 ticks, VR)"});
+  p.Header("CONTROLS");
+  p.Binds();
+  p.Header("");
+  p.ResetAll();
+  p.Button("Return to launcher", menu::kQuit, true);
+  menu::SetPage("TxK 2015 PC BETA - SETTINGS", std::move(p));
+}
+
+// ---- the game's XInput: bindings applied, Back held back for the menu ----
+bool g_menu_request = false;   // Back pressed: the menu opens at the next Present
+WORD g_prev_buttons = 0;
+uint32_t g_latch = 0;          // buttons held when the menu closed: kept from the game until released
+DWORD g_packet = 0;
+XINPUT_GAMEPAD g_last_out{};
+
+DWORD GameState(XINPUT_STATE* out) {
+  XINPUT_STATE st;
+  if (!ReadPad(&st)) return ERROR_DEVICE_NOT_CONNECTED;
+  const WORD w = st.Gamepad.wButtons;
+  if ((w & XINPUT_GAMEPAD_BACK) && !(g_prev_buttons & XINPUT_GAMEPAD_BACK) && !g_latch) g_menu_request = true;
+  g_prev_buttons = w;
+  uint32_t held = HeldBits(st.Gamepad);
+  g_latch &= held;
+  held &= ~g_latch;
+  XINPUT_GAMEPAD g = st.Gamepad;
+  g.wButtons = w & (XINPUT_GAMEPAD_DPAD_UP | XINPUT_GAMEPAD_DPAD_DOWN | XINPUT_GAMEPAD_DPAD_LEFT | XINPUT_GAMEPAD_DPAD_RIGHT);
+  g.bLeftTrigger = g.bRightTrigger = 0;
+  if (g_menu_request) held = 0;
+  if (controls::FnHeld(held, kFire)) g.wButtons |= XINPUT_GAMEPAD_A;
+  if (controls::FnHeld(held, kZap)) g.wButtons |= XINPUT_GAMEPAD_B;
+  if (controls::FnHeld(held, kX)) g.wButtons |= XINPUT_GAMEPAD_X;
+  if (controls::FnHeld(held, kY)) g.wButtons |= XINPUT_GAMEPAD_Y;
+  if (controls::FnHeld(held, kStart)) g.wButtons |= XINPUT_GAMEPAD_START;
+  if (controls::FnHeld(held, kOptions)) g.wButtons |= XINPUT_GAMEPAD_BACK;
+  if (controls::FnHeld(held, kJump)) g.bRightTrigger = 255;
+  if (std::memcmp(&g, &g_last_out, sizeof(g)) != 0) ++g_packet;
+  g_last_out = g;
+  out->dwPacketNumber = g_packet;
+  out->Gamepad = g;
+  return ERROR_SUCCESS;
+}
+
+// ---- the prompts: Back / Select -> LB (fixed strings in the exe, shortened in place) ----
+void PatchPrompts() {
+  auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+  auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+  const size_t size = nt->OptionalHeader.SizeOfImage;
+  static const struct { const char* from; const char* to; } kText[] = {
+      {"~9909PRESS _1START ~9909TO RESUME OR _3SELECT ~9909TO QUIT", "~9909PRESS _1START ~9909TO RESUME OR _3LB ~9909TO QUIT"},
+      {"~9999PRESS SELECT TO CHANGE MODE", "~9999PRESS LB TO CHANGE MODE"},
+      {"BACK: OPTIONS  Y: QUIT", "LB: OPTIONS  Y: QUIT"},
+      // (not the "<Circle> button Back" help lines: there Back means going back, with Circle = B)
+  };
+  for (const auto& t : kText) {
+    const size_t n = std::strlen(t.from) + 1;   // with its 0: the whole string, not a part of a longer one
+    int done = 0;
+    for (size_t i = 0; i + n <= size; ++i) {
+      if (base[i] != BYTE(t.from[0]) || std::memcmp(base + i, t.from, n) != 0) continue;
+      if (i > 0 && base[i - 1] >= 0x20 && base[i - 1] < 0x7f) continue;   // (the tail of a longer string)
+      MEMORY_BASIC_INFORMATION mi;
+      if (!VirtualQuery(base + i, &mi, sizeof(mi)) || mi.State != MEM_COMMIT) continue;
+      DWORD old;
+      if (!VirtualProtect(base + i, n, PAGE_READWRITE, &old)) continue;
+      std::memset(base + i, 0, n);
+      std::memcpy(base + i, t.to, std::strlen(t.to));
+      VirtualProtect(base + i, n, old, &old);
+      ++done;
+      i += n - 1;
+    }
+    Log("prompt \"%s\": %d\n", t.from, done);
+  }
+}
+
+// ---- imports of the exe ----
+void** FindImport(const char* dll, const char* name) {
+  auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+  auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+  const auto& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+  if (!dir.VirtualAddress) return nullptr;
+  for (auto* d = reinterpret_cast<IMAGE_IMPORT_DESCRIPTOR*>(base + dir.VirtualAddress); d->Name; ++d) {
+    if (_stricmp(reinterpret_cast<char*>(base + d->Name), dll) != 0) continue;
+    auto* names = reinterpret_cast<IMAGE_THUNK_DATA*>(base + (d->OriginalFirstThunk ? d->OriginalFirstThunk : d->FirstThunk));
+    auto* iat = reinterpret_cast<IMAGE_THUNK_DATA*>(base + d->FirstThunk);
+    for (; names->u1.AddressOfData; ++names, ++iat) {
+      if (IMAGE_SNAP_BY_ORDINAL(names->u1.Ordinal)) continue;
+      auto* ibn = reinterpret_cast<IMAGE_IMPORT_BY_NAME*>(base + names->u1.AddressOfData);
+      if (std::strcmp(reinterpret_cast<char*>(ibn->Name), name) == 0) return reinterpret_cast<void**>(&iat->u1.Function);
+    }
+  }
+  return nullptr;
+}
+bool HookImport(const char* dll, const char* name, void* fn, void** orig) {
+  void** slot = FindImport(dll, name);
+  if (!slot) return false;
+  DWORD old;
+  VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &old);
+  *orig = *slot;
+  *slot = fn;
+  VirtualProtect(slot, sizeof(void*), old, &old);
+  return true;
+}
+
+// ---- sound: FMOD's master volume ----
+void* g_fmod_system = nullptr;
+using SysCreateFn = int(WINAPI*)(void**);
+SysCreateFn g_real_sys_create = nullptr;
+int WINAPI HookSysCreate(void** sys) {
+  const int r = g_real_sys_create(sys);
+  if (r == 0 && sys) g_fmod_system = *sys;
+  Log("FMOD_System_Create: %d\n", r);
+  // TXKPC_WAV=1 (tests: its loudness for volume.cpp): FMOD's own WAV writer instead of the sound card, in real time
+  // (FMOD_OUTPUTTYPE_WAVWRITER = 3 in this FMOD); it writes fmodoutput.wav in the game's folder.
+  if (r == 0 && std::getenv("TXKPC_WAV")) {
+    auto set_output = reinterpret_cast<int(WINAPI*)(void*, int)>(
+        GetProcAddress(GetModuleHandleW(L"fmod.dll"), "FMOD_System_SetOutput"));
+    Log("FMOD output: WAV writer: %d\n", set_output ? set_output(*sys, 3) : -1);
+  }
+  return r;
+}
+float g_applied_gain = -1.f;
+void ApplyGain() {
+  if (!g_fmod_system) return;
+  const float gain = volume::Gain();
+  if (gain == g_applied_gain) return;
+  HMODULE fmod = GetModuleHandleW(L"fmod.dll");
+  auto get_master = reinterpret_cast<int(WINAPI*)(void*, void**)>(GetProcAddress(fmod, "FMOD_System_GetMasterChannelGroup"));
+  auto set_volume = reinterpret_cast<int(WINAPI*)(void*, float)>(GetProcAddress(fmod, "FMOD_ChannelGroup_SetVolume"));
+  void* group = nullptr;
+  if (get_master && set_volume && get_master(g_fmod_system, &group) == 0 && group) {
+    const int r = set_volume(group, gain);
+    Log("master volume %.3f: %d\n", gain, r);
+    g_applied_gain = gain;
+  }
+}
+
+// ---- the menu over the game: D3D11 ----
+using PresentFn = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain*, UINT, UINT);
+PresentFn g_real_present = nullptr;
+
+struct Overlay {
+  ID3D11Device* dev = nullptr;
+  ID3D11DeviceContext1* ctx = nullptr;
+  ID3DDeviceContextState* state = nullptr;
+  ID3D11VertexShader* vs = nullptr;
+  ID3D11PixelShader* ps = nullptr;
+  ID3D11SamplerState* sampler = nullptr;
+  ID3D11BlendState* blend = nullptr;
+  ID3D11Texture2D* frozen = nullptr;   // the game's last picture
+  ID3D11ShaderResourceView* frozen_srv = nullptr;
+  ID3D11Texture2D* menu_tex = nullptr; // the menu, drawn by SDL into `surface`
+  ID3D11ShaderResourceView* menu_srv = nullptr;
+  int bw = 0, bh = 0, mw = 0, mh = 0;
+  SDL_Surface* surface = nullptr;
+  SDL_Renderer* ren = nullptr;
+  bool ok = false;
+} g_ov;
+
+template <class T> void Release(T*& p) { if (p) { p->Release(); p = nullptr; } }
+
+void FreeSized() {
+  Release(g_ov.frozen_srv);
+  Release(g_ov.frozen);
+  Release(g_ov.menu_srv);
+  Release(g_ov.menu_tex);
+  if (g_ov.ren) SDL_DestroyRenderer(g_ov.ren);
+  if (g_ov.surface) SDL_DestroySurface(g_ov.surface);
+  g_ov.ren = nullptr;
+  g_ov.surface = nullptr;
+  g_ov.bw = g_ov.bh = 0;
+}
+
+// Ready for this swap chain's back buffer; false: can't draw (logged).
+bool PrepareOverlay(IDXGISwapChain* sc, ID3D11Texture2D* bb) {
+  D3D11_TEXTURE2D_DESC bd;
+  bb->GetDesc(&bd);
+  if (!g_ov.dev) {
+    if (FAILED(sc->GetDevice(__uuidof(ID3D11Device), reinterpret_cast<void**>(&g_ov.dev)))) return false;
+    ID3D11DeviceContext* c = nullptr;
+    g_ov.dev->GetImmediateContext(&c);
+    c->QueryInterface(__uuidof(ID3D11DeviceContext1), reinterpret_cast<void**>(&g_ov.ctx));
+    c->Release();
+    ID3D11Device1* d1 = nullptr;
+    g_ov.dev->QueryInterface(__uuidof(ID3D11Device1), reinterpret_cast<void**>(&d1));
+    if (!g_ov.ctx || !d1) { Log("overlay: no D3D11.1\n"); Release(d1); return false; }
+    const D3D_FEATURE_LEVEL fl = g_ov.dev->GetFeatureLevel();
+    const UINT flags = (g_ov.dev->GetCreationFlags() & D3D11_CREATE_DEVICE_SINGLETHREADED)
+                           ? D3D11_1_CREATE_DEVICE_CONTEXT_STATE_SINGLETHREADED : 0;
+    HRESULT hr = d1->CreateDeviceContextState(flags, &fl, 1, D3D11_SDK_VERSION, __uuidof(ID3D11Device), nullptr,
+                                              &g_ov.state);
+    d1->Release();
+    if (FAILED(hr)) { Log("overlay: context state %08lx\n", hr); return false; }
+    g_ov.dev->CreateVertexShader(kOverlayVS, sizeof(kOverlayVS), nullptr, &g_ov.vs);
+    g_ov.dev->CreatePixelShader(kOverlayPS, sizeof(kOverlayPS), nullptr, &g_ov.ps);
+    D3D11_SAMPLER_DESC sd{};
+    sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+    sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+    sd.MaxLOD = D3D11_FLOAT32_MAX;
+    g_ov.dev->CreateSamplerState(&sd, &g_ov.sampler);
+    D3D11_BLEND_DESC bl{};
+    bl.RenderTarget[0].BlendEnable = TRUE;   // premultiplied (see Draw: SDL's blending into a clear surface)
+    bl.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
+    bl.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+    bl.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+    bl.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
+    bl.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
+    bl.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+    bl.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+    g_ov.dev->CreateBlendState(&bl, &g_ov.blend);
+    g_ov.ok = g_ov.vs && g_ov.ps && g_ov.sampler && g_ov.blend;
+    Log("overlay: device ready (%s), back buffer %ux%u format %d samples %u\n", g_ov.ok ? "ok" : "FAILED", bd.Width,
+        bd.Height, int(bd.Format), bd.SampleDesc.Count);
+  }
+  if (!g_ov.ok) return false;
+  if (int(bd.Width) != g_ov.bw || int(bd.Height) != g_ov.bh) {
+    FreeSized();
+    D3D11_TEXTURE2D_DESC fd = bd;
+    fd.SampleDesc = {1, 0};
+    fd.Usage = D3D11_USAGE_DEFAULT;
+    fd.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    fd.CPUAccessFlags = 0;
+    fd.MiscFlags = 0;
+    fd.MipLevels = fd.ArraySize = 1;
+    if (FAILED(g_ov.dev->CreateTexture2D(&fd, nullptr, &g_ov.frozen)) ||
+        FAILED(g_ov.dev->CreateShaderResourceView(g_ov.frozen, nullptr, &g_ov.frozen_srv))) {
+      Log("overlay: frozen texture failed\n");
+      return false;
+    }
+    // The menu at about 1080 lines (4K: half size, scaled up smoothly): the software renderer's work stays small.
+    const int k = std::max(1, int(std::lround(bd.Height / 1080.0)));
+    g_ov.mw = int(bd.Width) / k;
+    g_ov.mh = int(bd.Height) / k;
+    D3D11_TEXTURE2D_DESC md{};
+    md.Width = UINT(g_ov.mw);
+    md.Height = UINT(g_ov.mh);
+    md.MipLevels = md.ArraySize = 1;
+    md.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    md.SampleDesc = {1, 0};
+    md.Usage = D3D11_USAGE_DYNAMIC;
+    md.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    md.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    if (FAILED(g_ov.dev->CreateTexture2D(&md, nullptr, &g_ov.menu_tex)) ||
+        FAILED(g_ov.dev->CreateShaderResourceView(g_ov.menu_tex, nullptr, &g_ov.menu_srv))) {
+      Log("overlay: menu texture failed\n");
+      return false;
+    }
+    g_ov.surface = SDL_CreateSurface(g_ov.mw, g_ov.mh, SDL_PIXELFORMAT_RGBA32);
+    g_ov.ren = g_ov.surface ? SDL_CreateSoftwareRenderer(g_ov.surface) : nullptr;
+    if (!g_ov.ren) {
+      Log("overlay: software renderer: %s\n", SDL_GetError());
+      return false;
+    }
+    g_ov.bw = int(bd.Width);
+    g_ov.bh = int(bd.Height);
+    Log("overlay: %dx%d, menu drawn at %dx%d\n", g_ov.bw, g_ov.bh, g_ov.mw, g_ov.mh);
+  }
+  return true;
+}
+
+void Freeze(ID3D11Texture2D* bb) {
+  D3D11_TEXTURE2D_DESC bd;
+  bb->GetDesc(&bd);
+  if (bd.SampleDesc.Count > 1) g_ov.ctx->ResolveSubresource(g_ov.frozen, 0, bb, 0, bd.Format);
+  else g_ov.ctx->CopyResource(g_ov.frozen, bb);
+}
+
+// The frozen picture and the menu over it, into the back buffer.
+void DrawOverlay(ID3D11Texture2D* bb) {
+  // The menu, by SDL's software renderer into a clear surface. Its blending (rgb = src * a + dst * (1 - a),
+  // a = a + dst_a * (1 - a)) leaves premultiplied colour, and ADD blending adds colour without coverage: drawn over the
+  // game with ONE, INV_SRC_ALPHA both come out as they would on the screen.
+  SDL_SetRenderDrawBlendMode(g_ov.ren, SDL_BLENDMODE_NONE);
+  SDL_SetRenderDrawColor(g_ov.ren, 0, 0, 0, 0);
+  SDL_RenderClear(g_ov.ren);
+  menu::Draw(g_ov.ren, g_ov.mw, g_ov.mh);
+  SDL_RenderPresent(g_ov.ren);
+  D3D11_MAPPED_SUBRESOURCE m;
+  if (SUCCEEDED(g_ov.ctx->Map(g_ov.menu_tex, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) {
+    for (int y = 0; y < g_ov.mh; ++y)
+      std::memcpy(static_cast<BYTE*>(m.pData) + size_t(y) * m.RowPitch,
+                  static_cast<BYTE*>(g_ov.surface->pixels) + size_t(y) * g_ov.surface->pitch, size_t(g_ov.mw) * 4);
+    g_ov.ctx->Unmap(g_ov.menu_tex, 0);
+  }
+  ID3D11RenderTargetView* rtv = nullptr;
+  D3D11_TEXTURE2D_DESC bd;
+  bb->GetDesc(&bd);
+  D3D11_RENDER_TARGET_VIEW_DESC rd{};
+  rd.Format = bd.Format;
+  rd.ViewDimension = bd.SampleDesc.Count > 1 ? D3D11_RTV_DIMENSION_TEXTURE2DMS : D3D11_RTV_DIMENSION_TEXTURE2D;
+  if (FAILED(g_ov.dev->CreateRenderTargetView(bb, &rd, &rtv))) return;
+  ID3DDeviceContextState* prev = nullptr;
+  g_ov.ctx->SwapDeviceContextState(g_ov.state, &prev);
+  D3D11_VIEWPORT vp{0, 0, float(bd.Width), float(bd.Height), 0, 1};
+  g_ov.ctx->RSSetViewports(1, &vp);
+  g_ov.ctx->OMSetRenderTargets(1, &rtv, nullptr);
+  g_ov.ctx->IASetInputLayout(nullptr);
+  g_ov.ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+  g_ov.ctx->VSSetShader(g_ov.vs, nullptr, 0);
+  g_ov.ctx->PSSetShader(g_ov.ps, nullptr, 0);
+  g_ov.ctx->PSSetSamplers(0, 1, &g_ov.sampler);
+  g_ov.ctx->OMSetBlendState(nullptr, nullptr, 0xffffffff);
+  g_ov.ctx->PSSetShaderResources(0, 1, &g_ov.frozen_srv);
+  g_ov.ctx->Draw(3, 0);
+  g_ov.ctx->OMSetBlendState(g_ov.blend, nullptr, 0xffffffff);
+  g_ov.ctx->PSSetShaderResources(0, 1, &g_ov.menu_srv);
+  g_ov.ctx->Draw(3, 0);
+  ID3D11ShaderResourceView* none = nullptr;
+  g_ov.ctx->PSSetShaderResources(0, 1, &none);
+  g_ov.ctx->SwapDeviceContextState(prev, nullptr);
+  Release(prev);
+  rtv->Release();
+}
+
+// TXKPC_SHOT: the back buffer as a 24-bit BMP.
+void SaveShot(ID3D11Texture2D* bb, const std::string& file) {
+  if (!g_ov.dev) return;
+  D3D11_TEXTURE2D_DESC d;
+  bb->GetDesc(&d);
+  D3D11_TEXTURE2D_DESC sd = d;
+  sd.SampleDesc = {1, 0};
+  sd.Usage = D3D11_USAGE_STAGING;
+  sd.BindFlags = 0;
+  sd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+  sd.MiscFlags = 0;
+  ID3D11Texture2D* st = nullptr;
+  if (FAILED(g_ov.dev->CreateTexture2D(&sd, nullptr, &st))) return;
+  ID3D11DeviceContext* c = nullptr;
+  g_ov.dev->GetImmediateContext(&c);
+  if (d.SampleDesc.Count > 1) {
+    Freeze(bb);
+    c->CopyResource(st, g_ov.frozen);
+  } else {
+    c->CopyResource(st, bb);
+  }
+  D3D11_MAPPED_SUBRESOURCE m;
+  if (SUCCEEDED(c->Map(st, 0, D3D11_MAP_READ, 0, &m))) {
+    const bool bgr = d.Format == DXGI_FORMAT_B8G8R8A8_UNORM || d.Format == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
+    const int w = int(d.Width), h = int(d.Height), row = (w * 3 + 3) & ~3;
+    std::vector<BYTE> out(size_t(row) * h);
+    for (int y = 0; y < h; ++y) {
+      const BYTE* s = static_cast<BYTE*>(m.pData) + size_t(y) * m.RowPitch;
+      BYTE* o = out.data() + size_t(h - 1 - y) * row;
+      for (int x = 0; x < w; ++x) {
+        o[x * 3 + 0] = bgr ? s[x * 4 + 0] : s[x * 4 + 2];
+        o[x * 3 + 1] = s[x * 4 + 1];
+        o[x * 3 + 2] = bgr ? s[x * 4 + 2] : s[x * 4 + 0];
+      }
+    }
+    c->Unmap(st, 0);
+    if (FILE* f = std::fopen(file.c_str(), "wb")) {
+      BITMAPFILEHEADER fh{};
+      BITMAPINFOHEADER ih{};
+      fh.bfType = 0x4d42;
+      fh.bfOffBits = sizeof(fh) + sizeof(ih);
+      fh.bfSize = DWORD(fh.bfOffBits + out.size());
+      ih.biSize = sizeof(ih);
+      ih.biWidth = w;
+      ih.biHeight = h;
+      ih.biPlanes = 1;
+      ih.biBitCount = 24;
+      std::fwrite(&fh, sizeof(fh), 1, f);
+      std::fwrite(&ih, sizeof(ih), 1, f);
+      std::fwrite(out.data(), 1, out.size(), f);
+      std::fclose(f);
+      Log("shot %llu: %s (%dx%d format %d)\n", (unsigned long long)g_presents, file.c_str(), w, h, int(d.Format));
+    }
+  }
+  c->Release();
+  st->Release();
+}
+
+void ShotsFor(IDXGISwapChain* sc) {
+  for (const TestShot& s : g_shots)
+    if (s.at == g_presents) {
+      ID3D11Texture2D* bb = nullptr;
+      if (SUCCEEDED(sc->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&bb)))) {
+        if (!g_ov.dev) sc->GetDevice(__uuidof(ID3D11Device), reinterpret_cast<void**>(&g_ov.dev));
+        SaveShot(bb, s.file);
+        bb->Release();
+      }
+    }
+}
+
+bool KeyDown(HWND hwnd, int vk) { return GetForegroundWindow() == hwnd && (GetAsyncKeyState(vk) & 0x8000); }
+
+// The menu, until it has closed: the game waits in its Present meanwhile. Each frame: its window's messages, the pad
+// (and the arrow keys / Enter / Esc while its window has the front), the menu, the frozen picture + the menu presented.
+void RunMenu(IDXGISwapChain* sc, UINT sync, ID3D11Texture2D* bb_first) {
+  DXGI_SWAP_CHAIN_DESC scd{};
+  sc->GetDesc(&scd);
+  const HWND hwnd = scd.OutputWindow;
+  Freeze(bb_first);
+  menu::Open();
+  Log("menu open (present %llu)\n", (unsigned long long)g_presents);
+  uint32_t prev_held = 0xffffffffu;   // (buttons held at the start are not new presses)
+  bool quit = false;
+  const uint64_t t0 = SDL_GetTicksNS();
+  while (menu::Shown()) {
+    MSG msg;
+    while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+      if (msg.message == WM_QUIT) {
+        PostQuitMessage(int(msg.wParam));
+        quit = true;
+        break;
+      }
+      TranslateMessage(&msg);
+      DispatchMessageW(&msg);
+    }
+    if (quit) break;
+    XINPUT_STATE st;
+    ReadPad(&st);
+    const XINPUT_GAMEPAD& g = st.Gamepad;
+    const WORD w = g.wButtons;
+    menu::Nav nav;
+    nav.up = (w & XINPUT_GAMEPAD_DPAD_UP) || g.sThumbLY > 20000 || KeyDown(hwnd, VK_UP);
+    nav.down = (w & XINPUT_GAMEPAD_DPAD_DOWN) || g.sThumbLY < -20000 || KeyDown(hwnd, VK_DOWN);
+    nav.left = (w & XINPUT_GAMEPAD_DPAD_LEFT) || g.sThumbLX < -20000 || KeyDown(hwnd, VK_LEFT);
+    nav.right = (w & XINPUT_GAMEPAD_DPAD_RIGHT) || g.sThumbLX > 20000 || KeyDown(hwnd, VK_RIGHT);
+    nav.ok = (w & XINPUT_GAMEPAD_A) || KeyDown(hwnd, VK_RETURN);
+    nav.back = (w & (XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_BACK)) || KeyDown(hwnd, VK_ESCAPE);
+    nav.cancel = (w & XINPUT_GAMEPAD_BACK) || KeyDown(hwnd, VK_ESCAPE);
+    nav.reset = (w & XINPUT_GAMEPAD_Y) || KeyDown(hwnd, VK_DELETE);
+    const uint32_t held = HeldBits(g);
+    if (prev_held == 0xffffffffu) prev_held = held;
+    const uint32_t pressed = held & ~prev_held;
+    prev_held = held;
+    for (int b = 0; b < controls::kButtonCount; ++b)
+      if (pressed >> b & 1) { nav.new_button = b; break; }
+    const int action = menu::Update(nav, SDL_GetTicksNS());
+    if (action == menu::kQuit) {
+      Log("menu: return to launcher\n");
+      PostMessageW(hwnd, WM_CLOSE, 0, 0);
+    }
+    if (action != menu::kNone) Log("menu action %d\n", action);
+    settings::Reload();
+    ApplyGain();
+    ID3D11Texture2D* bb = nullptr;
+    if (FAILED(sc->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&bb)))) break;
+    DrawOverlay(bb);
+    bb->Release();
+    ++g_presents;
+    ShotsFor(sc);
+    if (FAILED(g_real_present(sc, sync ? sync : 1, 0))) break;
+    if (SDL_GetTicksNS() - t0 > 3600ull * 1000000000ull) break;   // (an hour: something is wrong)
+  }
+  if (menu::IsOpen()) menu::Close();
+  // Buttons still held (B / Back / A that closed it) stay away from the game until let go.
+  XINPUT_STATE st;
+  ReadPad(&st);
+  g_latch = HeldBits(st.Gamepad);
+  g_prev_buttons = st.Gamepad.wButtons;
+  Log("menu closed after %.1f s\n", (SDL_GetTicksNS() - t0) / 1e9);
+}
+
+HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* sc, UINT sync, UINT flags) {
+  static bool first = true;
+  if (first) {
+    first = false;
+    Log("Present hooked: first call\n");
+  }
+  ApplyGain();
+  if (g_menu_request && !(flags & DXGI_PRESENT_TEST)) {
+    g_menu_request = false;
+    ID3D11Texture2D* bb = nullptr;
+    if (SUCCEEDED(sc->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&bb)))) {
+      if (PrepareOverlay(sc, bb)) {
+        RunMenu(sc, sync, bb);
+        bb->Release();
+        return S_OK;   // (the game's frame was shown under the menu)
+      }
+      bb->Release();
+    }
+  }
+  if (!(flags & DXGI_PRESENT_TEST)) {
+    ++g_presents;
+    ShotsFor(sc);
+  }
+  return g_real_present(sc, sync, flags);
+}
+
+// The swap chains' Present (shared by all of them: one vtable in dxgi.dll), through a throwaway one.
+bool g_hook_tried = false;
+void HookPresentOnce() {
+  if (g_hook_tried) return;
+  g_hook_tried = true;
+  WNDCLASSW wc{};
+  wc.lpfnWndProc = DefWindowProcW;
+  wc.hInstance = reinterpret_cast<HINSTANCE>(&__ImageBase);
+  wc.lpszClassName = L"txkpc_probe";
+  RegisterClassW(&wc);
+  HWND w = CreateWindowExW(0, wc.lpszClassName, L"", WS_OVERLAPPED, 0, 0, 16, 16, nullptr, nullptr, wc.hInstance, nullptr);
+  DXGI_SWAP_CHAIN_DESC d{};
+  d.BufferDesc.Width = d.BufferDesc.Height = 16;
+  d.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+  d.SampleDesc.Count = 1;
+  d.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+  d.BufferCount = 1;
+  d.OutputWindow = w;
+  d.Windowed = TRUE;
+  d.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
+  IDXGISwapChain* sc = nullptr;
+  ID3D11Device* dev = nullptr;
+  ID3D11DeviceContext* ctx = nullptr;
+  HMODULE d3d = LoadLibraryW(L"d3d11.dll");
+  auto create = reinterpret_cast<PFN_D3D11_CREATE_DEVICE_AND_SWAP_CHAIN>(GetProcAddress(d3d, "D3D11CreateDeviceAndSwapChain"));
+  HRESULT hr = create ? create(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &d, &sc,
+                               &dev, nullptr, &ctx)
+                      : E_FAIL;
+  if (SUCCEEDED(hr)) {
+    void** vt = *reinterpret_cast<void***>(sc);
+    DWORD old;
+    VirtualProtect(&vt[8], sizeof(void*), PAGE_READWRITE, &old);
+    g_real_present = reinterpret_cast<PresentFn>(vt[8]);
+    vt[8] = reinterpret_cast<void*>(&HookPresent);
+    VirtualProtect(&vt[8], sizeof(void*), old, &old);
+    Log("Present hook installed\n");
+  } else {
+    Log("Present hook: probe swap chain failed %08lx\n", hr);
+  }
+  Release(sc);
+  Release(ctx);
+  Release(dev);
+  DestroyWindow(w);
+}
+
+void Start() {
+  wchar_t exe[MAX_PATH];
+  GetModuleFileNameW(nullptr, exe, MAX_PATH);
+  const fs::path game(exe);
+  g_log = _wfopen((game.parent_path() / L"txkpc_helper.log").c_str(), L"w");
+  g_active = _wcsicmp(game.filename().c_str(), L"TxK-Desktop.exe") == 0 && !std::getenv("TXKPC_OFF");
+  Log("TxK PC beta helper: %ls, %s\n", game.filename().c_str(), g_active ? "menu on" : "forwarding only");
+  if (!g_active) return;
+  g_udir = game.parent_path().parent_path().parent_path();
+  settings::SetDefaultText(kDefaults);
+  settings::Load((g_udir / "txkpc_settings.txt").string());
+  volume::Init(g_udir, "txkpc");
+  Log("settings: %ls\n", (g_udir / "txkpc_settings.txt").c_str());
+  InstallMenu();
+  ParseTests();
+  PatchPrompts();
+  if (HookImport("fmod.dll", "FMOD_System_Create", reinterpret_cast<void*>(&HookSysCreate),
+                 reinterpret_cast<void**>(&g_real_sys_create)))
+    Log("FMOD_System_Create hooked\n");
+}
+
+}  // namespace
+
+extern "C" {
+
+DWORD WINAPI XInputGetState(DWORD user, XINPUT_STATE* state) {
+  if (!g_active) {
+    GetStateFn f = RealGetState();
+    return f ? f(user, state) : ERROR_DEVICE_NOT_CONNECTED;
+  }
+  HookPresentOnce();   // (here, not in DllMain: it makes a device and a window)
+  static unsigned calls[4];
+  if (user < 4 && (++calls[user] == 1 || calls[user] % 2000 == 0))
+    Log("XInputGetState(%lu): %u calls, present %llu\n", user, calls[user], (unsigned long long)g_presents);
+  if (user != 0) return ERROR_DEVICE_NOT_CONNECTED;
+  return GameState(state);
+}
+DWORD WINAPI XInputSetState(DWORD user, void* vib) {
+  static auto f = reinterpret_cast<DWORD(WINAPI*)(DWORD, void*)>(Real("XInputSetState"));
+  return f ? f(user, vib) : ERROR_DEVICE_NOT_CONNECTED;
+}
+DWORD WINAPI XInputGetCapabilities(DWORD user, DWORD flags, void* caps) {
+  static auto f = reinterpret_cast<DWORD(WINAPI*)(DWORD, DWORD, void*)>(Real("XInputGetCapabilities"));
+  return f ? f(user, flags, caps) : ERROR_DEVICE_NOT_CONNECTED;
+}
+void WINAPI XInputEnable(BOOL enable) {
+  static auto f = reinterpret_cast<void(WINAPI*)(BOOL)>(Real("XInputEnable"));
+  if (f) f(enable);
+}
+DWORD WINAPI XInputGetBatteryInformation(DWORD user, BYTE type, void* info) {
+  static auto f = reinterpret_cast<DWORD(WINAPI*)(DWORD, BYTE, void*)>(Real("XInputGetBatteryInformation"));
+  return f ? f(user, type, info) : ERROR_DEVICE_NOT_CONNECTED;
+}
+DWORD WINAPI XInputGetKeystroke(DWORD user, DWORD reserved, void* key) {
+  static auto f = reinterpret_cast<DWORD(WINAPI*)(DWORD, DWORD, void*)>(Real("XInputGetKeystroke"));
+  return f ? f(user, reserved, key) : ERROR_DEVICE_NOT_CONNECTED;
+}
+
+}  // extern "C"
+
+BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
+  if (reason == DLL_PROCESS_ATTACH) {
+    DisableThreadLibraryCalls(inst);
+    Start();
+  }
+  return TRUE;
+}
