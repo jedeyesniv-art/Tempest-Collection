@@ -72,8 +72,13 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
 - Packaging: tools\package_collection.ps1 [-SkipBuild] -> dist\TempestCollection (the full play folder, never publish);
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
-## Where we are (2026-12-04)
-- 2026-12-04 (evening): **v1.6.0 released** (latest): **keyboard bindings in every collection game** (CONTROLS >
+## Where we are (2026-12-05)
+- 2026-12-05: **v1.6.1 released** (latest): T3K sound no longer stays late after a freeze (queued audio capped at
+  100 ms; a player at levels 70-80; NOTES.md "T3K audio late after a freeze"); TxK PC beta player name + level select
+  only levels reached. Space Giraffe report (#17, Windows 11, fresh install): likely the DirectX 9 first-run setup
+  (d3dx9_40.dll) hidden behind the launcher - waiting on the player; the launch option is Deck-only. Play folder
+  t3k.exe refreshed.
+- 2026-12-04 (evening): **v1.6.0 released**: **keyboard bindings in every collection game** (CONTROLS >
   Keyboard; controls:: keys + test switch CONTROLS_TEST_KEYS; NOTES.md "Keyboard bindings"); TxK PC beta camera (NOTES.md
   "TXK PC BETA CAMERA" .. "HOLD"): PS Vita camera (the demo's -0.2 eye offset out), FOV 35-80 (default 40, owner's) also
   on the d-pad in play, claw kept 5% from the edges (soft, gliding), HUD 10% from the edges at any FOV, hold = the
