@@ -354,6 +354,20 @@ Runs ~4-5x real time headless. Core says 60.054 fps, 48044 Hz; picture 326x240.
   cleared once when switched off (so the typed password still works with the setting off). Tested --check-combat
   level 13, TEMPEST_CHECK_PATTERN=1 (no fire), 3000 updates: off = all 3 lives lost, on = none lost.
 
+### T3K audio late after a freeze (2026-12-05; a player at levels 70-80, Windows 11, .nuz: "game froze a bit,
+    then the audio was off-sync with gameplay")
+- Cause: the mixer's clock is the wall clock (audio_target = (now - epoch) * 500 blocks/s + 16), so after a stall it
+  mixes every missed block in one frame and the host queued them all to SDL: the sound card had played silence
+  meanwhile, so from then on everything sounds late by the freeze's length, for the rest of the session. Small
+  level-start hitches (music decode, 30-120 ms measured) add up the same way over a long game.
+- Measured (--live-check, T3K_AUDIO_LOG=1 prints the queue each 60 frames; T3K_TEST_STALL=<frame>:<ms> freezes once):
+  normal 36-56 ms queued; 1000:1500 -> 1498-1518 ms queued to the end of the run.
+- FIX (native_live_host.h commit_frame): when queued + the new audio > 100 ms, the oldest new audio (the frozen
+  moment) is dropped down to 40 ms (logged with T3K_AUDIO_LOG). Same run: 1464 ms dropped at frame 1001, a real
+  hitch's 118 ms at 4743, ends at 36-42 ms. Without a stall nothing is dropped (46-54 ms). T3K_AUDIO_NO_TRIM=1 = old
+  way. Not tested: the player's own freeze (cause unknown), the Deck (bigger frames at lower rates: queue still under
+  100 ms?).
+
 ## Tempest 3000 - the Nuance era (HISTORY: replaced by the native T3K on 2026-11-25; kept for reference)
 
 ### Where we are (end of 2026-11-17, evening; start here next time)
