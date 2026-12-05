@@ -886,6 +886,19 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   Tested: save in level 1 -> load at the title (title music paused, level 1's track from 134 s; level 2 played on with
   it, as without a load); save at the title -> load mid-game (handle 007E0005 -> 007E0009), Start: the game paused
   007E0009 and played level 1's track - one track heard throughout. Owner's states from before: need saving again.
+- PLAYER NAME ON THE HIGH SCORES (2026-12-05; owner: the PC beta has the same "last-logged" as the Vita had). The
+  demo's boards are the Vita's (save Game\debug_savedata.dat: "TXKDATA", 3 x 0x134 boards "SCOREL0" + name + 10
+  rows {score, rank, name[20]}). A new row's name = the score object's (ptr at 0x593784, made at 0x404730), name at
+  +0x28, set to "last-logged" at 0x409a93 and never changed; the insert 0x409640 (called 0x409d42) strcpy's it. The
+  loaded save: [0x593830] + 0x8a4 boards (+0x1130 = 1 while read / written; 0x409e6a waits on it); the boards' copy
+  shown: score object +0x8c, 10 x 0x11 (0x409920). Helper ApplyPlayerName (each Present, monitor mode, only with
+  player_name set; guard: "last-logged" at 0x50cbe8): writes the name into the object and renames rows named
+  "last-logged" or high_score_name (the previous name; moved on once the boards were seen) in memory - the game
+  writes them with its next save. Menu GAME > "Player name (high scores)" (menu Text item; keyboard typing: WM_CHAR /
+  Backspace / Home / End fed to menu::HandleEvent from RunMenu's message loop). Same layout in TxK-Desktop.exe.
+  Verified (logs\txkvr, a copy of the play-folder save, player_name = Tester): Options > High Scores, Classic
+  "1. Tester 44400" (was last-logged). NOT seen in a run: a new score saved after Game Over (the A-tapping bot
+  survives level 1 for minutes) - the owner tests by hand.
 - TxK PC BETA VR ON THE DECK (owner, 2026-12-04: PC BETA VR offered on the Deck, not on the PC). The PC has no
   OpenXR runtime (the registry value is empty): right. Under Proton the registry names Proton's wineopenxr in every
   prefix (I think), which only passes VR on to a Linux OpenXR runtime. So under Wine the launcher also wants the

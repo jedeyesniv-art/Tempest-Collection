@@ -89,6 +89,10 @@ const char kDefaults[] =
     "# The score / lives / level texts this far (% of the screen) from the edges, at any field of view; 0 = as made.\n"
     "hud_edge = 10\n"
     "\n"
+    "# Your name on the high-score boards (at most 16 letters / digits / space - . ! & _); empty = the game's\n"
+    "# \"last-logged\". Its rows named \"last-logged\" or the previous name (high_score_name, kept by the helper) take it.\n"
+    "player_name =\n"
+    "\n"
     "# Save states (1 = on; read at the game's start: 0 runs the game exactly as without them); the menu's slot, 1 .. 5\n"
     "# (files: userdata\\states\\txkpc_slotN.state).\n"
     "txkpc_states = 1\n"
@@ -422,6 +426,8 @@ std::string SlotInfo() {
   return b;
 }
 
+constexpr int kPlayerNameAction = menu::kGameAction;
+
 void InstallMenu() {
   // Xbox buttons as the game has them; Back opens this menu, so the game's Back (options on the title, mode change on
   // the level select, quit from pause) moves to LB. The hold (the Vita's L) is the game's left trigger: its button map
@@ -452,6 +458,7 @@ void InstallMenu() {
   p.Choice("Score and lives", "hud_edge", {"15", "10", "5", "0"},
            {"15% from the edge", "10% from the edge", "5% from the edge", "As made"})
       ->def_value = "10";
+  p.Text("Player name (high scores)", "player_name", "", 16, kPlayerNameAction);
   p.Choice("Halo (next start)", "halo", {"t4k", "original"}, {"Tempest 4000 (Frogacuda's)", "Original 2015 dot"});
   p.Choice("Game speed (next start)", "gameplay_hz", {"60", "75"}, {"Normal (60 ticks)", "Faster (75 ticks, VR)"});
   p.Header("SAVE STATES");
@@ -1062,6 +1069,66 @@ void ApplyCamera() {
   Log("camera: %s\n", g_vita_camera ? "PS Vita (eye offset out)" : "original (VR demo)");
 }
 
+// ---- the player's name on the high-score boards ----
+// The demo has no name entry: like the PS Vita game (NOTES.md "TxK player name on the high scores") a new score row
+// takes the name in its score object - the object at [0x593784] (made at 0x404730), name at +0x28 (20 bytes), set to
+// "last-logged" at start-up (0x409a93) and never changed - copied by the insert at 0x409640 (called at 0x409d42).
+// The loaded save (debug_savedata.dat, as in the file) is at [0x593830] + 0x89c: "TXKDATA", then three boards of
+// 0x134 at + 0x8a4: "SCOREL0", the name (20), 10 rows of 0x1c {score, rank, name (20)}; the byte at + 0x1130 is 1
+// while it is being read / written (0x409e6a waits on it). The score object's copy shown on the boards: names at +0x8c,
+// 10 x 0x11 (0x409920). Each Present, with a name set (player_name): the name written into the score object (new
+// scores take it at once), and rows named "last-logged" or the previous name (high_score_name) renamed - in memory;
+// the game writes them to the save with its next score.
+std::string g_names_applied;   // (the name last written; logged once per change)
+void ApplyPlayerName() {
+  const std::string name = settings::Str("player_name", "").substr(0, 16);
+  if (name.empty()) return;
+  auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+  if (std::memcmp(base + (0x50cbe8 - 0x400000), "last-logged", 12) != 0) {   // not the demo's exe: leave it
+    static bool told = false;
+    if (!told) Log("player name: not the demo's exe, left alone\n");
+    told = true;
+    return;
+  }
+  const std::string old_name = settings::Str("high_score_name", "");
+  auto put = [&](char* at, size_t size) {
+    char b[20] = {};
+    std::memcpy(b, name.data(), std::min(name.size(), size - 1));
+    if (std::memcmp(at, b, size) != 0) std::memcpy(at, b, size);
+  };
+  auto is_old = [&](const char* at, size_t size) {
+    const std::string s(at, strnlen(at, size));
+    return s != name && (s == "last-logged" || (!old_name.empty() && s == old_name));
+  };
+  int renamed = 0;
+  bool boards = false;   // (the save was there: high_score_name may move on)
+  if (BYTE* obj = *reinterpret_cast<BYTE**>(base + (0x593784 - 0x400000))) {
+    put(reinterpret_cast<char*>(obj + 0x28), 20);
+    for (int r = 0; r < 10; ++r) {
+      char* n = reinterpret_cast<char*>(obj + 0x8c + r * 0x11);
+      if (is_old(n, 0x11)) { put(n, 0x11); ++renamed; }
+    }
+  }
+  if (BYTE* save = *reinterpret_cast<BYTE**>(base + (0x593830 - 0x400000)); save && save[0x1130] != 1) {
+    for (int b = 0; b < 3; ++b) {
+      BYTE* board = save + 0x8a4 + b * 0x134;
+      if (std::memcmp(board, "SCOREL0", 8) != 0) continue;
+      boards = true;
+      if (is_old(reinterpret_cast<char*>(board + 8), 20)) put(reinterpret_cast<char*>(board + 8), 20);
+      for (int r = 0; r < 10; ++r) {
+        char* n = reinterpret_cast<char*>(board + 0x1c + r * 0x1c + 8);
+        if (is_old(n, 20)) { put(n, 20); ++renamed; }
+      }
+    }
+  }
+  if (renamed) Log("player name: %d rows renamed to \"%s\"\n", renamed, name.c_str());
+  if (boards && name != g_names_applied) {
+    Log("player name: \"%s\" (boards had \"%s\")\n", name.c_str(), old_name.c_str());
+    g_names_applied = name;
+    if (name != old_name) settings::Save("high_score_name", name);
+  }
+}
+
 // ---- tests: another desktop size ----
 int g_test_w = 0, g_test_h = 0;
 using DesktopRectFn = BOOL(WINAPI*)(HWND, RECT*);
@@ -1382,6 +1449,21 @@ void RunMenu(IDXGISwapChain* sc, UINT sync, ID3D11Texture2D* bb_first) {
         quit = true;
         break;
       }
+      // Typing in a text entry (the player name): characters, Backspace / Home / End, kept from the game.
+      if (msg.message == WM_CHAR && msg.wParam >= 32 && msg.wParam < 127) {
+        char text[2] = {char(msg.wParam), 0};
+        SDL_Event e{};
+        e.type = SDL_EVENT_TEXT_INPUT;
+        e.text.text = text;
+        if (menu::HandleEvent(e)) continue;
+      }
+      if (msg.message == WM_KEYDOWN && (msg.wParam == VK_BACK || msg.wParam == VK_HOME || msg.wParam == VK_END)) {
+        SDL_Event e{};
+        e.type = SDL_EVENT_KEY_DOWN;
+        e.key.scancode = msg.wParam == VK_BACK ? SDL_SCANCODE_BACKSPACE
+                         : msg.wParam == VK_HOME ? SDL_SCANCODE_HOME : SDL_SCANCODE_END;
+        if (menu::HandleEvent(e)) continue;
+      }
       TranslateMessage(&msg);
       DispatchMessageW(&msg);
     }
@@ -1427,6 +1509,8 @@ void RunMenu(IDXGISwapChain* sc, UINT sync, ID3D11Texture2D* bb_first) {
         else menu::Toast(arena::g_why, SDL_GetTicksNS());
       }
     }
+    if (action == kPlayerNameAction)   // (ApplyPlayerName gives it to the game at the next Present)
+      menu::Toast("Name saved: your scores use it now", SDL_GetTicksNS());
     if (action != menu::kNone) Log("menu action %d\n", action);
     settings::Reload();
     ApplyGain();
@@ -1500,6 +1584,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* sc, UINT sync, UINT flags)
     if (test_load && g_presents == test_load)
       Log("test load state: %s\n", arena::LoadFile(SlotPath().string().c_str()) ? "ok" : arena::g_why.c_str());
     ApplyCamera();
+    ApplyPlayerName();
     KeepImport();
     arena::MusicReport();
     CamLog();

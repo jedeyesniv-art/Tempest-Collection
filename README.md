@@ -195,6 +195,8 @@ as a launcher. Game files added later go in the bottle (Open C: Drive > Tempest 
 - Keep the claw in view: the camera eases sideways when the claw comes near the screen's edge (5% default, 10%, off).
 - Score and lives stay at a fixed distance from the screen's edges at any field of view (10% default, 15%, 5%, as made).
 - Halo (Frogacuda's Tempest 4000 halo or the original dot) and game speed (75 ticks, for 75 Hz headsets).
+- Your player name on the high-score boards (Game > Player name) instead of the game's "last-logged"; your
+  earlier "last-logged" scores take it too, and new scores use it at once.
 
 **Tempest 4000** (Steam)
 - A small helper (a proxy `xinput1_4.dll`) skips the start-up video mode window and starts at your desktop's
