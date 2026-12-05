@@ -165,6 +165,7 @@ as a launcher. Game files added later go in the bottle (Open C: Drive > Tempest 
 - Remembers the furthest level you have reached between sessions; Game > Start level unlocks a level as its password
   would. Cheats: infinite lives and Invulnerable (the game's own CHUPACABRA cheat).
 - The disc compression tool (`.nuz`: the music re-encoded as Ogg Vorbis, the rest untouched).
+- The sound stays in step with the game after a freeze or a hitch (it used to stay late for the rest of the session).
 
 **Space Giraffe** (Steam)
 - A small helper (a proxy `d3d9.dll`) is copied next to the game each time the launcher starts it: borderless full
