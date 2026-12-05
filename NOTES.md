@@ -898,6 +898,16 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   Backspace / Home / End fed to menu::HandleEvent from RunMenu's message loop). Same layout in TxK-Desktop.exe.
   Verified (logs\txkvr, a copy of the play-folder save, player_name = Tester): Options > High Scores, Classic
   "1. Tester 44400" (was last-logged). Owner, 2026-12-05 (play folder): "it works, new score saved under my name".
+- LEVEL SELECT: 0 LIVES PAST LEVEL 3 (2026-12-05; a player: Classic "START BONUS 0 - BEGIN WITH 0 LIVES" on most
+  levels, lives not shown / 1-ups lost; owner saw it too). The demo's own bug, not the helper's. Per-level "restart
+  best" tables (shared by all modes): game +0x73a0 start bonus, +0x7530 lives - 1 (-1 = not reached), +0x76c0 (10s);
+  copied from / to the save at [0x593830] + 0xc40 / 0xdd0 / 0xf60 (file 0x3a4 / 0x534 / 0x6c4, 100 ints each) by
+  0x438400 / 0x438470. A game starts with lives = +0x7530[level] (0x4314cc): -1 on an unreached level. The select's
+  limit +0x738c (selection clamped at 0x436d4f) is counted at 0x4385f0 (stops ON the first unreached level), then
+  the demo stores 17 over it (0x438621; Frogacuda's mod keeps it, his 0x11 -> 0x63 changes are the game-end level).
+  Helper PatchLevelSelect: that store -> dec [esi+738c] + NOPs (each Present, only over the demo's bytes). Owner's
+  save (levels 1-3 reached; level 10 had bonus 43250 with lives -1 from a broken start): select stops at level 3,
+  a Classic game there shows 3 lives. Owner chose "like the real game" over keeping 1-17 open with 3 lives.
 - TxK PC BETA VR ON THE DECK (owner, 2026-12-04: PC BETA VR offered on the Deck, not on the PC). The PC has no
   OpenXR runtime (the registry value is empty): right. Under Proton the registry names Proton's wineopenxr in every
   prefix (I think), which only passes VR on to a Linux OpenXR runtime. So under Wine the launcher also wants the

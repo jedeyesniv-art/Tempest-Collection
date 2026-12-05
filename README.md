@@ -197,6 +197,8 @@ as a launcher. Game files added later go in the bottle (Open C: Drive > Tempest 
 - Halo (Frogacuda's Tempest 4000 halo or the original dot) and game speed (75 ticks, for 75 Hz headsets).
 - Your player name on the high-score boards (Game > Player name) instead of the game's "last-logged"; your
   earlier "last-logged" scores take it too, and new scores use it at once.
+- The level select offers the levels you have reached, as on the PS Vita (the 2015 demo opened levels 1 - 17,
+  and an unreached one started with no lives).
 
 **Tempest 4000** (Steam)
 - A small helper (a proxy `xinput1_4.dll`) skips the start-up video mode window and starts at your desktop's

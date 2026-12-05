@@ -1069,6 +1069,34 @@ void ApplyCamera() {
   Log("camera: %s\n", g_vita_camera ? "PS Vita (eye offset out)" : "original (VR demo)");
 }
 
+// ---- the level select: only levels reached ----
+// Each level keeps a "restart best" in the save: start bonus (game +0x73a0) and lives - 1 (+0x7530; -1 = not
+// reached); a game started on a level begins with that many (0x4314cc). The level select's limit (+0x738c, the
+// selection clamped to it at 0x436d4f) is worked out at 0x4385f0 from the levels reached - then the VR demo overwrites
+// it with 17 (0x438621), so unreached levels could be picked: "START BONUS 0 - BEGIN WITH 0 LIVES" and a game with -1
+// lives (no lives shown, 1-ups seemingly lost; a player's report, 2026-12-05). That store becomes "limit - 1": the
+// loop stops ON the first level not reached (measured: a save with levels 1-3 offered level 4, "0 lives"), so the
+// furthest level reached is the last one offered (none reached past level 1: level 1 only).
+void PatchLevelSelect() {
+  static const BYTE kDemo[10] = {0xc7, 0x86, 0x8c, 0x73, 0x00, 0x00, 0x11, 0x00, 0x00, 0x00};   // mov [esi+738c], 11h
+  static const BYTE kFix[10] = {0xff, 0x8e, 0x8c, 0x73, 0x00, 0x00, 0x90, 0x90, 0x90, 0x90};    // dec [esi+738c]
+  auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+  BYTE* at = base + (0x438621 - 0x400000);
+  if (std::memcmp(at, kFix, 10) == 0) return;
+  if (std::memcmp(at, kDemo, 10) != 0) {   // not the demo's code: leave it
+    static bool told = false;
+    if (!told) Log("level select: unexpected bytes at 00438621: left alone\n");
+    told = true;
+    return;
+  }
+  DWORD old;
+  if (!VirtualProtect(at, 10, PAGE_EXECUTE_READWRITE, &old)) return;
+  std::memcpy(at, kFix, 10);
+  VirtualProtect(at, 10, old, &old);
+  FlushInstructionCache(GetCurrentProcess(), at, 10);
+  Log("level select: only levels reached (the demo's 17 taken out, limit - 1)\n");
+}
+
 // ---- the player's name on the high-score boards ----
 // The demo has no name entry: like the PS Vita game (NOTES.md "TxK player name on the high scores") a new score row
 // takes the name in its score object - the object at [0x593784] (made at 0x404730), name at +0x28 (20 bytes), set to
@@ -1584,6 +1612,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* sc, UINT sync, UINT flags)
     if (test_load && g_presents == test_load)
       Log("test load state: %s\n", arena::LoadFile(SlotPath().string().c_str()) ? "ok" : arena::g_why.c_str());
     ApplyCamera();
+    PatchLevelSelect();
     ApplyPlayerName();
     KeepImport();
     arena::MusicReport();
