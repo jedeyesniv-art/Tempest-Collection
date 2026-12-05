@@ -897,8 +897,7 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   writes them with its next save. Menu GAME > "Player name (high scores)" (menu Text item; keyboard typing: WM_CHAR /
   Backspace / Home / End fed to menu::HandleEvent from RunMenu's message loop). Same layout in TxK-Desktop.exe.
   Verified (logs\txkvr, a copy of the play-folder save, player_name = Tester): Options > High Scores, Classic
-  "1. Tester 44400" (was last-logged). NOT seen in a run: a new score saved after Game Over (the A-tapping bot
-  survives level 1 for minutes) - the owner tests by hand.
+  "1. Tester 44400" (was last-logged). Owner, 2026-12-05 (play folder): "it works, new score saved under my name".
 - TxK PC BETA VR ON THE DECK (owner, 2026-12-04: PC BETA VR offered on the Deck, not on the PC). The PC has no
   OpenXR runtime (the registry value is empty): right. Under Proton the registry names Proton's wineopenxr in every
   prefix (I think), which only passes VR on to a Linux OpenXR runtime. So under Wine the launcher also wants the
