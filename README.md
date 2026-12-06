@@ -146,6 +146,8 @@ as a launcher. Game files added later go in the bottle (Open C: Drive > Tempest 
 - Spinner / mouse controls alongside the pad (USB spinners, trackballs, a mouse or the Steam Deck trackpad as a
   mouse): Controls > Spinner / mouse sets the sensitivity and direction; left click fires, right click jumps, middle
   click zaps.
+- Bonus round height (Game menu): Original, or Full range - the original stops your climb at about a third of
+  the way to the highest rings; Full range lets you reach every ring by pushing.
 - Run-ahead (2 frames by default, during play) to cut input lag; camera view cycle on LB; quit to title from the pause
   screen.
 - High scores and options saved (the cartridge's EEPROM), five save-state slots, button remapping.
