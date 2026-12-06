@@ -72,8 +72,11 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
 - Packaging: tools\package_collection.ps1 [-SkipBuild] -> dist\TempestCollection (the full play folder, never publish);
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
-## Where we are (2026-12-05)
-- 2026-12-05: **v1.6.1 released** (latest): T3K sound no longer stays late after a freeze (queued audio capped at
+## Where we are (2026-12-06)
+- 2026-12-06: **v1.6.2 released** (latest): T2K spinner / mouse controls with the pad (NOTES.md "T2K spinner /
+  mouse"; owner tested with a mouse); T3K NOSDAFLOSSIE (level 129) password no longer stops the game (NOTES.md
+  "T3K NOSDAFLOSSIE crash"; owner tested). Play folder t2k.exe + t3k.exe refreshed (.2026-12-06.bak).
+- 2026-12-05: **v1.6.1 released**: T3K sound no longer stays late after a freeze (queued audio capped at
   100 ms; a player at levels 70-80; NOTES.md "T3K audio late after a freeze"); TxK PC beta player name + level select
   only levels reached. Space Giraffe report (#17, Windows 11, fresh install): likely the DirectX 9 first-run setup
   (d3dx9_40.dll) hidden behind the launcher - waiting on the player; the launch option is Deck-only. Play folder
