@@ -73,7 +73,14 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
 ## Where we are (2026-12-06)
-- 2026-12-06 (evening): **v1.6.4 released** (latest): T2K bonus round "up/down locks up" report = the original game's height limit (pushing past
+- 2026-12-06 (night): **v1.6.5 released** (latest): sound fixes. T2K: the real-time queue ran dry every few seconds
+  (crackle; a Mac / CrossOver player's report) - src/audio_pace.cpp keeps a 30 ms cushion by nudging playback speed
+  (owner: "remarkably better"); T3K: same cushion + each music track's opening read decoded ahead in the background
+  (the level-start gap; byte-identical, ctest t3k_disc_warm). T2K spawn dots default 2.5 (owner). NOTES.md "T2K sound
+  underruns", "T3K level-start sound gap". Play folder t2k.exe + t3k.exe refreshed (.2026-12-06c.bak). Native T2K
+  reassessed (25-40 sessions; benefits arrive late): waiting on the owner's Deck capture (NOTES.md "WHERE THE TIME
+  GOES"). mwenge's book: memory tempest-vs-tempest-book (samtab sound table pp. 302-305).
+- 2026-12-06 (evening): **v1.6.4 released**: T2K bonus round "up/down locks up" report = the original game's height limit (pushing past
   +-40 stops you; arrows / coasting go further). Owner + player then chose a setting: GAME > "Bonus round height"
   Original (default) / Full range (+-120; measured). Also fixed: 7-8 lives pulled the warp pyramids to mid-screen
   in wide windows (HUD corners grouped per row band); the bonus round's ceiling / ground is a ribbon with edges as
