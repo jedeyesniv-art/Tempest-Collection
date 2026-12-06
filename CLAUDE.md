@@ -73,6 +73,12 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
 ## Where we are (2026-12-06)
+- 2026-12-06 (evening): T2K bonus round "up/down locks up" report = the original game's height limit (pushing past
+  +-40 stops you; arrows / coasting go further). Owner + player then chose a setting: GAME > "Bonus round height"
+  Original (default) / Full range (+-120; measured). Also fixed: 7-8 lives pulled the warp pyramids to mid-screen
+  in wide windows (HUD corners grouped per row band); the bonus round's ceiling / ground is a ribbon with edges as
+  the original again (was a wide repeating layer; REMASTER.md Step 14). All three built, not committed / play folder not refreshed yet.
+  NOTES.md "T2K bonus round height", "T2K HUD corners".
 - 2026-12-06 (afternoon): **v1.6.3 released** (latest): TxK PC beta VR with a PSVR2 via SteamVR (sRGB-only swap
   chains: the launcher retries with Frogacuda's TXK_OPENXR_SRGB=1 and remembers it, userdata\txk_pc_vr.txt) +
   PlayStation pads in VR (helper g_vr_pads; owner tested the DualSense on that path with TXKPC_TEST_VR=1). NOTES.md

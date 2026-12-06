@@ -1240,6 +1240,40 @@ emulator) work for T2K? First answer: YES for the 68K game logic - the first por
   lanes, cheat_levels=1 + 7 x right in level select): stops at 10.25, leftover dropped, -64 moves back at once.
 - Not tested: a real spinner (counts per turn vary by make; Sensitivity covers it), the Deck trackpad, mouse buttons.
 
+### T2K HUD corners: many lives pulled the warp pyramids left (2026-12-06; a player's report + screenshot) - FIXED
+- The wide-window HUD split (main.cpp, hud_corners) groups screen3's lit columns (gaps of 16+) and sends each group
+  to the nearer top corner. 7-8 lives (setlives: x 48 + 32 per life, max 8, rows 30-46) reach x ~298, under the
+  pyramids (showscore: centres x 256 / 288 / 320, rows ~8-29): one group, centre < 192 -> everything went left and
+  the pyramids sat mid-screen. Fix: the rows 0-29 (score, pyramids) and 30+ (lives) are grouped apart.
+- Repro (window run; --poke now works there too): starting lives 8 = --poke=1:802428:0008 --poke=1:802B76:0008
+  --poke=1:802BD4:0008 (the three `move #3,lives` immediates, text base $802000); pyramids = warpy $E8C4 1 / 0 /
+  FFFF each with show_warpy $E9CE = 1 (frames 1700 / 1720 / 1740); smoke-test presses, --winsize=1280x720
+  --winshot=1900. lives = $7D3C (data base: listing + $4000). logs/livesbug/fixed.png (3 and 8 lives after).
+- Not tested: head-to-head (its HUD is split the same way per band).
+
+### T2K bonus round height: original by default, "Full range" setting (2026-12-06; a player: "up/down inputs randomly lock up")
+- Owner also saw rings too high / low to reach. Source read (yak.s m7run ~4808, inertcon ~18417, run_gate ~4944,
+  courses ~22996); the round is the original 68K code (nothing of ours touches it; input path fine: stick + d-pad
+  feed pad_now U/D). Not run in the emulator - source reading only.
+- Rings are NOT random: 8 fixed course tables (bonus N uses course (N-1)&7 via bolev1). Record = time, x, y, type
+  (1 = zup, 2 = zdn: the arrows, set iycon velocity -/+$80000; 3 = speed up; 4 = end). Hit = |vp - ring| < 8.
+- Height: iycon limits +-$1400000, vp_y = v >> 3 -> pushing reaches +-40 only (rings up to +-47). Beyond that only by
+  an arrow's push or coasting (friction $2000/frame; an arrow coasts ~31 units). TRAP: inertcon stops the velocity
+  dead (instop) when you push toward a limit you are past - holding the arrow's direction kills its push (= "can't
+  go high enough"), and past the limit that direction does nothing (= "inputs lock up"); the other way works.
+- Rings beyond +-47 per bonus 1-8: 10, 0, 17, 17, 10, 33, 33, 0 (bonus 6 / 7 reach +-112). Repro: menu cheat "Warp
+  to a bonus round after this level". Heights: python -I tools/t2k_courses.py reference/tempest2k/src/yak.s.
+- OWNER'S DECISION (first): keep the game as is; asked the player.
+- ADDED 2026-12-06 (owner + player chose it): GAME > "Bonus round height" (t2k_bonus_height): Original (default) /
+  Full range. t2k::BeforeFrame writes iycon maxv / minv ($7D0C / $7D10; iycon = $7CFC, data = listing + $4000) every
+  frame: +-$1400000 or +-$3C00000 (= +-120 > the highest ring 112). Only the bonus round uses iycon; static data, so
+  Original puts the game's own values back at once. Measured (headless, held 320 frames): Original +-40.5 / -40.7,
+  Full range +120.1 / -120.9; the picture at +-120 fine (emulated and remaster window; logs/bonush/heights.png,
+  win_up.png). Repro of a fresh bonus round (~540 frames, 2361-2899): smoke-test presses + --set=cheat_keys=1
+  --poke=1950:E8C4:FFFF --press=2000:start (Option skips level 1 with warpy -1), hold --press=2370:up:320, --peek
+  =2361:2699:7CFC (v; height = v / $80000). logs/m7bug/slot1.state ends after 122 frames: too short for this.
+  Not hand-played: whether every course is comfortable at full range (owner / player to judge).
+
 ### Buttons, menu, camera (2026-11-08)
 - Game's own button meaning (fire_1/2/3 at yak.s ~23980, changeable in its options): Jag B = fire, A = jump,
   C = Superzapper. pad_now: bit 29 A, 28 Pause, 25 B, 13 C, 9 Option; keypad: 1/4/7 = view 0, 2/5/8 = view 1,

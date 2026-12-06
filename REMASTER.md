@@ -287,7 +287,9 @@ $81EB52 (polyo2d solid polygons, pixel rings, sphere), donky $81F6A2 (web3d soli
   at the owner's "offset ghost image of the UI" there; then _tunn and m7test2 (psycho: scar + psphere).
 - DONE: mode7 ported (DrawM7: per scanline z = |yfront| / k, rippled scale, ping-pong source row, x from the
   centre; a strip a line from a 640-wide image + mirror with wrap addressing, so the ceiling runs on across wide
-  windows; horizontal mip levels (640..40) per line by squeeze; m7.frag.hlsl: CRY-style dimming from the vertex
+  windows - CHANGED 2026-12-06 (owner): each line clipped to the image's 320 source columns as the original, so it
+  is a ribbon with weaving edges again, whole in wide windows (logs/bonush/ribbon.png: original left, ours right;
+  old_a.png = before). The dark blue band on the top few lines is older (same before the change), not looked into; horizontal mip levels (640..40) per line by squeeze; m7.frag.hlsl: CRY-style dimming from the vertex
   colour + 4 taps along the row; far lines fade into the horizon over the last 30% of the depth). scroll / row /
   ripple interpolated. Bonus states: logs/bonus.state (ceiling), logs/bonus16.state (tunnel), logs/bonus32.state
   (psycho); headless --poke=F:hexaddr:hexword (cweb $AA2A picks the type: 16 tunnel, 32 psycho).

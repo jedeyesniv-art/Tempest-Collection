@@ -42,7 +42,9 @@ constexpr uint32_t kSysflags = 0x80B0;  // byte: bit 2 = Beastly mode earned
 constexpr uint32_t kT2kMax = 0xE9EE;    // highest start level reached, Tempest 2000 / Traditional
 constexpr uint32_t kTradMax = 0xE9F2;
 constexpr uint32_t kWarpy = 0xE8C4;     // power-ups still needed to warp; -1 = warp at the end of this level
-constexpr uint32_t kView = 0xE350;      // camera view 0..2 (keypad 1/4/7, 2/5/8, 3/6/9)
+constexpr uint32_t kIyconMax = 0x7D0C;  // iycon+16 / +20: the bonus round's height limits (only it uses iycon)
+constexpr uint32_t kIyconMin = 0x7D10;
+constexpr uint32_t kView = 0xE350;     // camera view 0..2 (keypad 1/4/7, 2/5/8, 3/6/9)
 
 constexpr uint32_t kZ = 0xE9B0;         // "stop whatever you are doing and reset" (checkpause)
 constexpr uint32_t kPawsed = 0xE854;    // game paused
@@ -429,6 +431,12 @@ void BeforeFrame(const Pad& pad) {
   if (settings::Num("cheat_keys", 0) != 0) W16(kChenable, 1);
   if (settings::Num("cheat_inf_zap", 0) != 0) W16(kInfZap, 1);
   if (settings::Num("cheat_beastly", 0) != 0) jagMemSpace[kSysflags] |= 4;
+  // Bonus round height (NOTES.md "T2K bonus round height"): pushing stops at +-40 in the original (iycon limits
+  // +-$1400000, vp_y = v >> 3) while rings go up to +-112; Full range = +-120. Written every frame (static data, the
+  // game never writes it), so turning it off restores the original at once.
+  const int32_t lim = settings::Num("t2k_bonus_height", 0) != 0 ? 0x3C00000 : 0x1400000;
+  W32(kIyconMax, uint32_t(lim));
+  W32(kIyconMin, uint32_t(-lim));
   if (settings::Num("cheat_levels", 0) != 0) {
     if (R16(kT2kMax) < 98) W16(kT2kMax, 98);
     if (R16(kTradMax) < 98) W16(kTradMax, 98);

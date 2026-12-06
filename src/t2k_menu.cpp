@@ -34,6 +34,8 @@ void Install(bool from_launcher) {
   p.Button("  Load state", menu::kLoadState, true)->slot_info = true;
   p.Choice("Camera view", "camera_view", {"0", "1", "2"}, {"Standard", "Whole web", "Close-up"});
   p.Button("Music on / off", kToggleMusic);
+  // The original stops pushing at +-40 though rings go up to +-112 (t2k.cpp BeforeFrame).
+  p.Choice("Bonus round height", "t2k_bonus_height", {"0", "1"}, {"Original", "Full range"});
   p.Header("CONTROLS");
   p.Choice("Controller", "controller", {"auto"}, {"Any (last used)"})->refresh = pads::FillChoice;
   p.Choice("Stick mode", "stick_mode", {"lr", "aim"}, {"Left / right", "Aim (point at lane)"});

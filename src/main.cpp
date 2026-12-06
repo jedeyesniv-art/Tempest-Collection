@@ -812,6 +812,11 @@ int main(int argc, char** argv) {
       if (music_frames > 0) { in.buttons |= 1u << host::X; --music_frames; }
       if (quiet_frames > 0) --quiet_frames;
       host::SetInput(0, in);
+      for (auto& p : pokes)   // test: --poke in a window run too
+        if (int(frame_count) == p.frame) {
+          jagMemSpace[p.addr & 0xFFFFFF] = uint8_t(p.value >> 8);
+          jagMemSpace[(p.addr + 1) & 0xFFFFFF] = uint8_t(p.value);
+        }
       t2k::BeforeFrame(tp);
       host::SetVideoEnabled(i == todo - 1 && run_ahead == 0);   // (catch-up frames / the frame before run-ahead: unseen)
       host::RunFrame();
@@ -1064,24 +1069,30 @@ int main(int argc, char** argv) {
         // The strip's content in clusters (columns with pixels, gaps of 16+ empty columns between them), each to
         // the nearer top corner whole: score / lives (however many lives) left, the warp pyramids right; head to
         // head, player 1 left and player 2 right. (Fixed zones cut a long lives row and the pyramids in two.)
-        std::vector<bool> lit(384, false);
-        for (int hy = 0; hy < hud_h; ++hy)
-          for (int hx = 0; hx < 384 && hx < int(hud.width); ++hx)
-            if (hud.pixels[size_t(hy) * hud.width + hx]) lit[hx] = true;
-        auto part = [&](float x0, float x1, float dx, float dy) {
-          SDL_FRect s{x0, 0, x1 - x0, float(hud_h)};
-          SDL_FRect d{dst.x + (x0 + kHudX) * sx + dx, dst.y + kHudY * sy + dy, (x1 - x0) * sx, hud_h * sy};
+        // Two bands of rows, clustered apart: the score and the warp pyramids (rows 0-29) and the lives row
+        // (setlives: rows 30-46). With 7-8 lives the lives row reaches under the pyramids; clustered together they
+        // were one group and the pyramids went left with the lives (a player's report).
+        auto part = [&](float x0, float x1, int y0, int y1, float dx, float dy) {
+          SDL_FRect s{x0, float(y0), x1 - x0, float(y1 - y0)};
+          SDL_FRect d{dst.x + (x0 + kHudX) * sx + dx, dst.y + (kHudY + y0) * sy + dy, (x1 - x0) * sx, (y1 - y0) * sy};
           blit(hud_sharp, hudtex, &s, &d);
         };
-        for (int x = 0; x < 384;) {
-          if (!lit[x]) { ++x; continue; }
-          int x0 = x, x1 = x, gap = 0;
-          for (; x < 384 && gap < 16; ++x) {
-            if (lit[x]) x1 = x, gap = 0;
-            else ++gap;
+        constexpr int kLivesRow = 30;
+        for (auto [y0, y1] : {std::pair{0, std::min(kLivesRow, hud_h)}, std::pair{std::min(kLivesRow, hud_h), hud_h}}) {
+          std::vector<bool> lit(384, false);
+          for (int hy = y0; hy < y1; ++hy)
+            for (int hx = 0; hx < 384 && hx < int(hud.width); ++hx)
+              if (hud.pixels[size_t(hy) * hud.width + hx]) lit[hx] = true;
+          for (int x = 0; x < 384;) {
+            if (!lit[x]) { ++x; continue; }
+            int x0 = x, x1 = x, gap = 0;
+            for (; x < 384 && gap < 16; ++x) {
+              if (lit[x]) x1 = x, gap = 0;
+              else ++gap;
+            }
+            bool left = (x0 + x1) / 2 < 192;
+            part(float(std::max(0, x0 - 2)), float(std::min(384, x1 + 3)), y0, y1, left ? -dst.x : dst.x, -dst.y);
           }
-          bool left = (x0 + x1) / 2 < 192;
-          part(float(std::max(0, x0 - 2)), float(std::min(384, x1 + 3)), left ? -dst.x : dst.x, -dst.y);
         }
       }
       if (!scar_scene) {   // the feedback starts from what was shown last
