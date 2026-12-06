@@ -1274,6 +1274,29 @@ emulator) work for T2K? First answer: YES for the 68K game logic - the first por
   =2361:2699:7CFC (v; height = v / $80000). logs/m7bug/slot1.state ends after 122 frames: too short for this.
   Not hand-played: whether every course is comfortable at full range (owner / player to judge).
 
+### T2K sound underruns (2026-12-06; owner: "a little clippy, effects cut each other off"; a Mac player via CrossOver: glitchy)
+- THE CORE'S SOUND IS CLEAN: tools/wav_glitches.py on 92 s of headless level-1 play (--wav, logs/snd/play.wav): peak
+  -8.5 dBFS, nothing near full scale, no flat tops, no isolated jumps (steps >= 4000: none). The volume gain (T2K x2.28)
+  meets the soft limiter (-3 dBFS) only at master 1.0 and only on the loudest peaks (owner's master 0.6: never).
+- THE REAL-TIME PATH RAN DRY: frames are paced by the wall clock; the queue was never managed (no cushion, a whole
+  frame dropped past 100 ms). Measured with SDL's get callback (the device asking for more than is queued = a gap):
+  the queue was a sawtooth (drains ~2 ms a second, then a catch-up frame) with its low point at 0-2 ms, and the device
+  ran dry every few seconds even on the owner's PC (WASAPI, 10 ms periods); random 30 ms stalls (SOUND_TEST_STALL=30,
+  a jittery machine): underruns in most seconds.
+- FIX: src/audio_pace.cpp (shared; t2k only so far - t81 / txk / t3k still queue the old way): a cushion (30 ms, at
+  least 1.5 device periods) held by nudging the playback speed at most 0.5% (SDL_SetAudioStreamFrequencyRatio; in
+  practice +-0.1%), the device primed (paused until the cushion is there) at start and after sound stopped (menu,
+  pause: no sound for 150 ms), an underrun during play raises the cushion 10 ms (to 120 ms) and primes again.
+  Measured: normal 29 s, no underruns; 30 ms stalls 23 s, none (was most seconds); 50 ms stalls: two in the first
+  2 s, cushion 50 ms, then none. Cost: ~25 ms more sound latency.
+- Test switches: SOUND_LOG=1 (per second: underruns, queue range, cushion, speed), SOUND_TARGET_MS=n, SOUND_PACE=0
+  (the old way), SOUND_TEST_STALL=ms (t2k main loop). SDL_AUDIO_DEVICE_SAMPLE_FRAMES had no effect on WASAPI.
+- The first launch of a freshly built exe sits ~25 s before its first frame (scanner?) - not a bug of ours.
+- "Effects cut each other off": not settled - the Imagitec synth's voice priorities (sfx_pri, fox / PLAYFX2) are the
+  original game's; compare with a BigPEmu recording of the same moment before blaming the emulation.
+- Sample table for later native sound: mwenge's book "Tempest vs Tempest" pp. 302-305 (samtab $9AC800: 40-byte
+  entries, name / priority / period / start / length / loop).
+
 ### Buttons, menu, camera (2026-11-08)
 - Game's own button meaning (fire_1/2/3 at yak.s ~23980, changeable in its options): Jag B = fire, A = jump,
   C = Superzapper. pad_now: bit 29 A, 28 Pause, 25 B, 13 C, 9 Option; keypad: 1/4/7 = view 0, 2/5/8 = view 1,

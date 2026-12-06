@@ -52,6 +52,7 @@ extern "C" uint32_t vjOPSkipLo, vjOPSkipHi, vjOPSkip2Lo, vjOPSkip2Hi;   // core 
 #include "runlog.h"
 #include "settings.h"
 #include "volume.h"
+#include "audio_pace.h"
 #include "t2k.h"
 
 namespace fs = std::filesystem;
@@ -589,9 +590,10 @@ int main(int argc, char** argv) {
   Sharp pic_sharp, hud_sharp;
   SDL_Texture* hudtex = nullptr;   // the HUD strip (screen3), 384 x 48
 
-  SDL_AudioSpec spec{SDL_AUDIO_S16, 2, int(host::SampleRate())};
-  SDL_AudioStream* audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
-  if (audio) SDL_ResumeAudioStreamDevice(audio);
+  // Sound: a steady cushion queued for the device (audio_pace.h). Test SOUND_TEST_STALL=ms: a random stall of up to
+  // that long on about one present in 20 (imitates a jittery machine, e.g. Wine / CrossOver).
+  SDL_AudioStream* audio = audio_pace::Open(host::SampleRate());
+  static const int sound_stall = std::getenv("SOUND_TEST_STALL") ? std::atoi(std::getenv("SOUND_TEST_STALL")) : 0;
 
   auto set_fullscreen = [&](bool on) {
     SDL_SetWindowFullscreen(win, on);
@@ -835,15 +837,15 @@ int main(int argc, char** argv) {
       if (++frame_count % 60 == 0) eeprom.SaveIfChanged();
       auto& a = host::Audio();
       if (audio && !a.empty()) {
-        // Keep the queue short: drop audio if more than ~100 ms is waiting.
-        if (SDL_GetAudioStreamQueued(audio) < int(host::SampleRate() * 4 / 10))
-          volume::Put(audio, a.data(), a.size());
+        audio_pace::Put(a.data(), a.size());
       }
       a.clear();
     }
 
     perf_t1 = SDL_GetTicksNS();
     perf::Add("emulate", perf_t1 - perf_t0);
+    if (sound_stall > 0 && SDL_rand(20) == 0) SDL_Delay(Uint32(SDL_rand(sound_stall) + 1));
+    audio_pace::Tick();
     perf::Add("input + events", perf_t0 - now);
     int ww, wh;
     SDL_GetRenderOutputSize(ren, &ww, &wh);
@@ -1003,7 +1005,7 @@ int main(int argc, char** argv) {
                              float(settings::Num("remaster_shot_size", 0.5)));
         remaster::SetPowerUps(float(settings::Num("remaster_pup_floor", 0.7)),
                               float(settings::Num("remaster_pup_glow", 1.0)));
-        remaster::SetSpawnSize(float(settings::Num("remaster_spawn_size", 1.3)));
+        remaster::SetSpawnSize(float(settings::Num("remaster_spawn_size", 2.5)));
         // Blend between the last two frames by how far real time is into the current frame's slot (the frame
         // due at next - frame_ns was just emulated). Paused / menu: the latest frame. The time is the loop's start
         // (blend_now: just after the last present returned, on the display's refresh grid), not the clock at the
@@ -1149,7 +1151,7 @@ int main(int argc, char** argv) {
 
   eeprom.SaveIfChanged();
   host::Unload();
-  if (audio) SDL_DestroyAudioStream(audio);
+  audio_pace::Close();
   crt::Shutdown();
   SDL_DestroyRenderer(ren);
   SDL_DestroyWindow(win);
