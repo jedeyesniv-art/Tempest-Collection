@@ -143,6 +143,9 @@ as a launcher. Game files added later go in the bottle (Open C: Drive > Tempest 
   natively on the GPU in high resolution, at your display's refresh rate with interpolated motion, and widened to fill
   16:9 and wider screens. The HUD moves to the screen corners. Renderer "Emulation" shows the original picture.
 - Stick controls with two modes: left / right (tuned ramp and ease-off) and aim (point the stick at a lane).
+- Spinner / mouse controls alongside the pad (USB spinners, trackballs, a mouse or the Steam Deck trackpad as a
+  mouse): Controls > Spinner / mouse sets the sensitivity and direction; left click fires, right click jumps, middle
+  click zaps.
 - Run-ahead (2 frames by default, during play) to cut input lag; camera view cycle on LB; quit to title from the pause
   screen.
 - High scores and options saved (the cartridge's EEPROM), five save-state slots, button remapping.
@@ -166,6 +169,7 @@ as a launcher. Game files added later go in the bottle (Open C: Drive > Tempest 
   would. Cheats: infinite lives and Invulnerable (the game's own CHUPACABRA cheat).
 - The disc compression tool (`.nuz`: the music re-encoded as Ogg Vorbis, the rest untouched).
 - The sound stays in step with the game after a freeze or a hitch (it used to stay late for the rest of the session).
+- The last level password (level 129) no longer stops the game.
 
 **Space Giraffe** (Steam)
 - A small helper (a proxy `d3d9.dll`) is copied next to the game each time the launcher starts it: borderless full
