@@ -378,6 +378,22 @@ Runs ~4-5x real time headless. Core says 60.054 fps, 48044 Hz; picture 326x240.
   way. Not tested: the player's own freeze (cause unknown), the Deck (bigger frames at lower rates: queue still under
   100 ms?).
 
+### T3K level-start sound gap (2026-12-06; after the T2K sound fix, owner: "let's try it for T3K")
+- T3K's mixer follows the wall clock and normally keeps 35-56 ms queued, so drift was never the problem. But with
+  SOUND_LOG=1 (src/audio_pace.cpp now feeds T3K's device too) a --live-check ran dry at ~22.5 s in every run: "53 ms
+  without new sound, 0.2 ms was queued". NUANCE_NUZLOG=1 showed the cause: a track's opening read (2048 sectors =
+  1048576 frames, ~33 s of music) was decoded on the game thread, 33-44 ms; the level-start work around it makes the
+  gap longer than any reasonable cushion. (Later chunks were already prefetched on a worker.)
+- FIX (disc_image.cpp startWarm): at open, a background thread decodes every music segment's opening read with its own
+  file + decoder, exactly as the caller would (19 tracks, 76 MB, ~0.6 s on one core); decodeFrames copies from it
+  ("warm", 0.2 ms). After a warm copy the next prefetch decodes up to its chunk FROM THE START, not by seeking, so
+  every later byte is as before. NUZ_NO_WARM=1 = the old way. Test t3k_disc_warm (ctest; skips without the disc):
+  10 reads incl. interleaved tracks and a replayed track, 28 MB identical warm and cold.
+- Measured after: level 1's track "warm, 0.2 ms on the caller", --live-check 31 s, no underruns. The title track at
+  boot is still read before the warm start is done (decoded, ~44 ms) - while the sound is still priming: no gap.
+- Not tested: the Deck (slower decode: the warm start takes longer; a level started before it finishes decodes on the
+  caller as before). An .iso disc reads raw sectors (no decode, no gap).
+
 ## Tempest 3000 - the Nuance era (HISTORY: replaced by the native T3K on 2026-11-25; kept for reference)
 
 ### Where we are (end of 2026-11-17, evening; start here next time)
@@ -1283,7 +1299,7 @@ emulator) work for T2K? First answer: YES for the 68K game logic - the first por
   the queue was a sawtooth (drains ~2 ms a second, then a catch-up frame) with its low point at 0-2 ms, and the device
   ran dry every few seconds even on the owner's PC (WASAPI, 10 ms periods); random 30 ms stalls (SOUND_TEST_STALL=30,
   a jittery machine): underruns in most seconds.
-- FIX: src/audio_pace.cpp (shared; t2k only so far - t81 / txk / t3k still queue the old way): a cushion (30 ms, at
+- FIX: src/audio_pace.cpp (shared; t2k + t3k - t81 / txk still queue the old way): a cushion (30 ms, at
   least 1.5 device periods) held by nudging the playback speed at most 0.5% (SDL_SetAudioStreamFrequencyRatio; in
   practice +-0.1%), the device primed (paused until the cushion is there) at start and after sound stopped (menu,
   pause: no sound for 150 ms), an underrun during play raises the cushion 10 ms (to 120 ms) and primes again.

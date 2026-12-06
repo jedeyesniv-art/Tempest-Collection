@@ -73,6 +73,9 @@ void Put(const int16_t* d, size_t n) {
     return;
   }
   const bool fresh = g_last_put == 0 || now - g_last_put > kGapNs;
+  if (g_log && g_last_put && now - g_last_put > 40000000)   // a hitch: the game sent nothing for a while
+    std::fprintf(stderr, "sound: %.0f ms without new sound (at %.2f s), %.1f ms was queued\n",
+                 (now - g_last_put) / 1e6, now / 1e9, q * 1000);
   g_last_put = now;
   const int under = SDL_GetAtomicInt(&g_under);
   if (fresh && !g_priming) {   // sound stopped a while (menu, pause, a long stall): let it fill before playing on
