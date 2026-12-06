@@ -147,6 +147,10 @@ GetStateFn RealGetState() {
 }
 
 bool g_active = false;   // monitor mode (TxK-Desktop.exe): the menu etc.; else only forwarding
+// VR (TxK-Stereo-Capture.exe; a player, 2026-12-06: no DualSense / DS4 in VR): only the pad - XInput pads as they
+// are, else PlayStation / other pads through SDL (ReadSdlPad), pad 1 always reported connected (the game asks once).
+// No menu, bindings, save states or hooks (his bridge recentres on LB; the menu could not be seen in the headset).
+bool g_vr_pads = false;
 fs::path g_udir;
 uint64_t g_presents = 0;   // Present calls (the game's and the menu's)
 
@@ -1676,8 +1680,18 @@ void Start() {
   g_log = _wfopen((game.parent_path() / L"txkpc_helper.log").c_str(), L"w");
   g_active = (_wcsicmp(game.filename().c_str(), L"TxK-Desktop.exe") == 0 ||
               _wcsicmp(game.filename().c_str(), L"TxK-Desktop.fixed.exe") == 0) &&   // (arena.h: RelaunchFixed)
+             !std::getenv("TXKPC_OFF") && !std::getenv("TXKPC_TEST_VR");
+  // (TXKPC_TEST_VR=1, tests: the monitor game takes the VR pad path - VR itself needs a headset)
+  g_vr_pads = (_wcsicmp(game.filename().c_str(), L"TxK-Stereo-Capture.exe") == 0 || std::getenv("TXKPC_TEST_VR")) &&
              !std::getenv("TXKPC_OFF");
-  Log("TxK PC beta helper: %ls, %s\n", game.filename().c_str(), g_active ? "menu on" : "forwarding only");
+  Log("TxK PC beta helper: %ls, %s\n", game.filename().c_str(),
+      g_active ? "menu on" : g_vr_pads ? "VR: pads only" : "forwarding only");
+  if (g_vr_pads) {   // (as in monitor mode: the game's import on our function, out of reach of Steam's overlay)
+    void* was = nullptr;
+    if (HookImport("xinput1_3.dll", "#2", reinterpret_cast<void*>(&GameGetState), &was) ||
+        HookImport("xinput1_3.dll", "XInputGetState", reinterpret_cast<void*>(&GameGetState), &was))
+      Log("VR: XInputGetState import -> ours\n");
+  }
   if (!g_active) return;
   g_udir = game.parent_path().parent_path().parent_path();
   settings::SetDefaultText(kDefaults);
@@ -1723,6 +1737,14 @@ void Start() {
 }
 
 DWORD WINAPI GameGetState(DWORD user, XINPUT_STATE* state) {
+  if (!g_active && g_vr_pads) {
+    if (user != 0) return ERROR_DEVICE_NOT_CONNECTED;
+    g_sdl_start = true;   // (no save states in VR: SDL may start at the first call)
+    static unsigned calls = 0;
+    if (++calls == 1 || calls % 2000 == 0) Log("VR XInputGetState: %u calls\n", calls);
+    ReadPad(state);   // (none: an idle pad - still connected)
+    return ERROR_SUCCESS;
+  }
   if (!g_active) {
     GetStateFn f = RealGetState();
     return f ? f(user, state) : ERROR_DEVICE_NOT_CONNECTED;

@@ -630,6 +630,22 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   starts TxK-Stereo-Capture.exe; that is the window pushed to the front; XInput needs no focus). Same data folder =
   same save as monitor mode. His launcher's defaults: 2x supersampling, 60 ticks. In VR: LB recentres, Start pauses,
   Y quits from the title. To check with a player's report: the launcher's full screen stays on the monitor meanwhile.
+- VR WITH A PSVR2 (2026-12-06; a player, PSVR2 through SteamVR 2.19.6: "says it is loading but just returns to the
+  launcher"). His openxr.log: "DXGI swapchain formats: 29 91 2 10 24 40 55 45 20" then "Probe stopped: The runtime
+  does not support the selected TxK projection color format" - the probe wants linear R8G8B8A8_UNORM (28); this
+  runtime offers only the sRGB 8-bit ones (29, 91). Same from his TxKLauncher alone (not ours). His probe's env
+  TXK_OPENXR_SRGB=1 ("TxK projection input color: sRGB") fixed it: plays at ~85-90 fps, colours good (player).
+  Launcher: a VR start whose openxr.log changed and has that line starts again at once with TXK_OPENXR_SRGB=1 and
+  remembers it (userdata\txk_pc_vr.txt color = srgb; set for VR starts only, taken away otherwise; logged in
+  txk_pc_start.log "VR colour:"). Test: LAUNCHER_FAKE_OPENXR=1 LAUNCHER_TEST_VR_RETRY_ON="Enumerate runtime
+  extensions" (what a start without a headset stops at), build\userdata txk_version = vr, --select=4 --press-start:
+  one retry with sRGB, file written, no second retry. To tell Frogacuda (an issue on his repo).
+- VR PADS (same player: "no controllers worked (dualsense or ds4)" - his test was his launcher alone, no helper;
+  in the collection the helper only forwarded in VR). The helper now does the pad in VR (g_vr_pads, exe
+  TxK-Stereo-Capture.exe): XInput pads, else SDL's HIDAPI pads (ReadSdlPad, SDL started at the first call - no save
+  states in VR), pad 1 always connected, the game's import on our function (Steam's overlay). No menu / bindings /
+  states / hooks. Test: TXKPC_TEST_VR=1 makes the monitor game take that path: log "VR: pads only", "import -> ours",
+  ~4000 calls in 25 s (the game polls). Presses with a DualSense: owner's hands / the player.
 - OUR MENU IN THE BETA (2026-12-04): src\txkpc\txkpc_helper.cpp, 32-bit xinput1_3.dll (tools\build_txkpc_helper.bat:
   CMake + Ninja + cl in the vcvars32 env, SDL3 static 32-bit, fxc shaders -> build_txkpc\, copied to build\txkpc\;
   packaging -> <play folder>\txkpc\). The launcher copies it into userdata\txk_pc\Game before each start (his
