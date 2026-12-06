@@ -150,6 +150,8 @@ as a launcher. Game files added later go in the bottle (Open C: Drive > Tempest 
   the way to the highest rings; Full range lets you reach every ring by pushing.
 - Run-ahead (2 frames by default, during play) to cut input lag; camera view cycle on LB; quit to title from the pause
   screen.
+- Clean, steady sound: a small cushion of sound is kept ready for your sound card, so it no longer runs dry every
+  few seconds (heard as faint crackle or clicks, worse on slower machines and Macs with CrossOver).
 - High scores and options saved (the cartridge's EEPROM), five save-state slots, button remapping.
 - Cheats menu, including Beastly mode.
 
@@ -171,6 +173,8 @@ as a launcher. Game files added later go in the bottle (Open C: Drive > Tempest 
   would. Cheats: infinite lives and Invulnerable (the game's own CHUPACABRA cheat).
 - The disc compression tool (`.nuz`: the music re-encoded as Ogg Vorbis, the rest untouched).
 - The sound stays in step with the game after a freeze or a hitch (it used to stay late for the rest of the session).
+- No sound hiccup at level starts: the opening of each music track is decoded ahead in the background, and the
+  same steady sound cushion as Tempest 2000.
 - The last level password (level 129) no longer stops the game.
 
 **Space Giraffe** (Steam)
