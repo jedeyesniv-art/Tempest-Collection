@@ -47,6 +47,12 @@ void Install(bool from_launcher) {
   p.Number("Top speed", "aim_max_speed", 0.2, 1.2, 0.05, "%.2f", 0.2)->when = aim;
   p.Number("Closing speed", "aim_gain", 0.1, 1.0, 0.05, "%.2f", 0.1)->when = aim;
   p.Number("Push needed to aim", "aim_threshold", 0.3, 0.9, 0.05, "%.2f", 0.3)->when = aim;
+  p.Sub("");
+  // A USB spinner / trackball / mouse (or a Deck trackpad as mouse) turns the claw, with the pad (t2k.cpp g_mouse).
+  // Mouse buttons: left fire, right jump, middle Superzapper.
+  p.Number("Spinner / mouse (0 = off)", "t2k_mouse", 0, 5, 0.05, "%.2fx", 1);
+  auto mouse_on = [] { return settings::Num("t2k_mouse", 1) > 0; };
+  p.Choice("  Spinner direction", "t2k_mouse_reverse", {"0", "1"}, {"Normal", "Reversed"})->when = mouse_on;
   p.Binds();
   p.Header("PICTURE");
   p.Button("Fullscreen", menu::kToggleFullscreen);

@@ -303,7 +303,7 @@ Runs ~4-5x real time headless. Core says 60.054 fps, 48044 Hz; picture 326x240.
   held in a live run. Waiting for: which button, PC or Deck, a video.
 - T2K has a native rotary path (yak.s readrotary / rroco; hidden "Controller Type" option unlocked by Pause on both
   pads on the Options screen, sysflags bit 6; p1 rotary = bit 3) and the Virtual Jaguar core emulates it
-  (RETRO_DEVICE_JAG_ROTARY, mouse X); host.cpp sets plain joypad. Untried.
+  (RETRO_DEVICE_JAG_ROTARY, mouse X); host.cpp sets plain joypad. Not used: see "T2K spinner / mouse" (2026-12-06).
 
 ### T3K save states at 120 Hz (2026-12-01; owner asked 2026-11-27 "can we add them back?")
 - Frogacuda's native states (phase checkpoint + the phase's input / clock journal, replayed muted and verified) only
@@ -1208,6 +1208,21 @@ emulator) work for T2K? First answer: YES for the 68K game logic - the first por
 - Tests: --stick=F:x,y[:len], --set=stick_mode=aim, --trace=F0:F1 (pos / v / ticks per frame).
   Verified: lr ramps 0.073 -> 0.45 over 14 frames, 2-frame ease; aim up -> top lane, left -> left lane.
   Open webs are not verified yet.
+
+### T2K spinner / mouse (2026-12-06; a player asked about spinner controls)
+- USB spinners show up as mice; t2k.exe used no mouse at all. Chosen (owner): the T3K "mouse with the pad" way, not
+  the game's own rotary mode (hidden Controller Type unlock, and the rotary replaces the pad's directions).
+- t2k.cpp g_mouse: relative mouse X counts x 1/64 lane (T3K's rate) x setting t2k_mouse (default 1, 0 = off; menu
+  CONTROLS "Spinner / mouse", "Spinner direction" = t2k_mouse_reverse) -> lanes still to travel, capped at 3, spent
+  at up to 0.75 lanes a tick through the claw hook's velocity; overrides the stick while travel is left (also with
+  the d-pad held). AfterFrame takes off velocity x ticks, and drops the rest when the claw moved less than half of
+  it (the end of an open web) so turning back answers at once. Kept in Mark / Rewind (run-ahead frames get no new
+  counts). main.cpp: SDL relative mouse mode while on and our menu is closed; counts gathered across presents, given
+  to the first emulated frame; mouse buttons left = fire (B), right = jump (A), middle = Superzapper (Y).
+- Test: --mouse=F:dx[:len] (headless or window) + --trace. Smoke script to play (presses 400..1500 b): 64 counts =
+  1.000 lane exactly; -640 = 3 lanes (cap) in 4 ticks; across lane 0 <-> 15 both ways right; level 8 (open web, 11
+  lanes, cheat_levels=1 + 7 x right in level select): stops at 10.25, leftover dropped, -64 moves back at once.
+- Not tested: a real spinner (counts per turn vary by make; Sensitivity covers it), the Deck trackpad, mouse buttons.
 
 ### Buttons, menu, camera (2026-11-08)
 - Game's own button meaning (fire_1/2/3 at yak.s ~23980, changeable in its options): Jag B = fire, A = jump,

@@ -11,6 +11,7 @@
 //     --userdata=<dir>                    save folder (default userdata)
 //     --stick=F:x,y[:len]                 hold the left stick at x,y (-1..1) from frame F (default 6 frames)
 //     --set=key=value                     override a settings.txt value
+//     --mouse=F:dx[:len]                  mouse / spinner X counts each frame from frame F (default 1 frame)
 //     --trace=F0:F1                       print the claw state every frame in F0..F1
 //   Keys in the window: Esc / pad Back = settings menu, F2 stick mode, F5 reloads userdata\settings.txt, F11 fullscreen.
 #include <SDL3/SDL.h>
@@ -60,6 +61,7 @@ namespace {
 struct Shot { int frame; std::string path; };
 struct Press { int frame; int btn; int len; };
 struct StickHold { int frame; float x, y; int len; };
+struct MouseMove { int frame; float dx; int len; };
 
 // Keypad names for scripted presses: kp0..kp9, kpstar, kphash -> 100 + bit.
 int KeypadByName(const std::string& n) {
@@ -272,6 +274,7 @@ int main(int argc, char** argv) {
   std::vector<Shot> shots;
   std::vector<Press> presses;
   std::vector<StickHold> sticks;
+  std::vector<MouseMove> mouse_moves;
   std::vector<std::pair<std::string, std::string>> sets;
   int trace0 = -1, trace1 = -1, title_at = -1, save_at = -1, load_at = -1, reset_at = -1;
   std::vector<int> menuback_at;   // --menuback=F[,F..]: B (back) in the game's menus at these frames
@@ -321,6 +324,10 @@ int main(int argc, char** argv) {
       std::string b = v.substr(c1 + 1, c2 == std::string::npos ? std::string::npos : c2 - c1 - 1);
       presses.push_back({std::atoi(v.substr(0, c1).c_str()), BtnByName(b),
                          c2 == std::string::npos ? 6 : std::atoi(v.substr(c2 + 1).c_str())});
+    } else if (a.rfind("--mouse=", 0) == 0) {
+      auto v = val("--mouse="); auto c1 = v.find(':'); auto c2 = v.find(':', c1 + 1);
+      mouse_moves.push_back({std::atoi(v.substr(0, c1).c_str()), float(std::atof(v.substr(c1 + 1, c2 - c1 - 1).c_str())),
+                             c2 == std::string::npos ? 1 : std::atoi(v.substr(c2 + 1).c_str())});
     } else if (a.rfind("--stick=", 0) == 0) {
       auto v = val("--stick="); auto c1 = v.find(':'); auto cm = v.find(',', c1); auto c2 = v.find(':', cm);
       sticks.push_back({std::atoi(v.substr(0, c1).c_str()), float(std::atof(v.substr(c1 + 1, cm - c1 - 1).c_str())),
@@ -469,6 +476,8 @@ int main(int argc, char** argv) {
       t2k::Pad tp;
       for (auto& s : sticks)
         if (f >= s.frame && f < s.frame + s.len) { tp.lx = s.x; tp.ly = s.y; }
+      for (auto& m : mouse_moves)
+        if (f >= m.frame && f < m.frame + m.len) tp.mouse_dx += m.dx;
       for (int m : menuback_at)
         if (f == m) {
           std::fprintf(stderr, "frame %d: menu back (%s)\n", f, t2k::MenuScreen() ? "menu" : "not a menu");
@@ -773,6 +782,14 @@ int main(int argc, char** argv) {
       vjOPSkip2Hi = fb ? 0x134800u + 0x34800u : 0;   // (screensize: 384 x 280 words)
     }
     const uint64_t perf_t0 = perf::Now();
+    // Mouse / spinner: relative X, gathered across presents (a 120 Hz display shows two per emulated frame) and
+    // handed to the first frame emulated; buttons held on every frame. Relative mode (cursor caught) while it is on.
+    static float mouse_dx = 0;
+    float mx = 0, my = 0;
+    const SDL_MouseButtonFlags mouse_buttons = SDL_GetRelativeMouseState(&mx, &my);
+    const bool mouse_on = settings::Num("t2k_mouse", 1) > 0 && !menu::IsOpen();
+    SDL_SetWindowRelativeMouseMode(win, mouse_on);
+    mouse_dx = mouse_on ? mouse_dx + mx : 0;
     perf::Count("frames emulated", todo);
     perf::Count("run-ahead frames", todo > 0 ? run_ahead : 0);
     for (int i = 0; i < todo; ++i) {
@@ -780,6 +797,14 @@ int main(int argc, char** argv) {
       // In the game's menus pad B means back: kept away from the game (where any button confirms).
       host::Input in = ReadPad(pad, t2k::MenuScreen() ? held & ~2u : held, keys, &tp);
       if (t2k::MenuTick()) in.buttons |= 1u << host::B;
+      if (mouse_on) {
+        if (mouse_buttons & SDL_BUTTON_LMASK) in.buttons |= 1u << host::B;   // fire
+        if (mouse_buttons & SDL_BUTTON_RMASK) in.buttons |= 1u << host::A;   // jump
+        if (mouse_buttons & SDL_BUTTON_MMASK) in.buttons |= 1u << host::Y;   // Superzapper
+        if (i == 0) { tp.mouse_dx = mouse_dx; mouse_dx = 0; }
+      }
+      for (auto& m : mouse_moves)   // test: --mouse in a window run too
+        if (int(frame_count) >= m.frame && int(frame_count) < m.frame + m.len) tp.mouse_dx += m.dx;
       // Test: --press in a window run too (RetroPad buttons, at the frame count; not the arcade / keypad names).
       for (auto& p : presses)
         if (p.btn >= 0 && p.btn < 100 && int(frame_count) >= p.frame && int(frame_count) < p.frame + p.len)
@@ -796,7 +821,9 @@ int main(int argc, char** argv) {
       if (run_ahead > 0 && i == todo - 1) {
         remaster::AfterFrame(false);
         perf::Span sp("  of it run-ahead");
-        RunAhead(run_ahead, in, tp);
+        t2k::Pad ahead = tp;
+        ahead.mouse_dx = 0;   // (already counted in the real frame)
+        RunAhead(run_ahead, in, ahead);
       } else {
         remaster::AfterFrame(i == todo - 1 || run_ahead == 0);
       }
