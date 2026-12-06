@@ -341,7 +341,7 @@ Runs ~4-5x real time headless. Core says 60.054 fps, 48044 Hz; picture 326x240.
   pointers at $801136EC: index 6 "ychen" -> 28 = level 29; index 56 -> 128 = level 129; index 57 "chupacabra" toggles
   flag 32 in $801133A8, likely the invulnerability cheat, and unlocks nothing); the end of a game raises it to
   (level - 1) & ~1 (80020BFC; session.context[9] = 0-based level). The setup labels (8001A5F4) print c[3] + 1 and
-  the password for it, and our port refuses c[3] > 127 - so the level-129 password probably stops the game (untested).
+  the password for it. (Our port refused c[3] > 127 until 2026-12-06 - see "T3K NOSDAFLOSSIE crash".)
 - t3k_main.cpp keepProgress(): userdata\t3k_progress.txt (furthest_level=<shown>) records the highest c[3], or what
   the game in progress will credit (so quitting mid-game keeps it); at the main menu / setup c[3] = max(c[3],
   remembered (setting t3k_keep_progress), setting t3k_start_level - 1) = exactly what typing that password does.
@@ -353,6 +353,16 @@ Runs ~4-5x real time headless. Core says 60.054 fps, 48044 Hz; picture 326x240.
   each level start sets $800BA358 = 0 with it (else 0x121), we also set that at once in play. Kept set while on,
   cleared once when switched off (so the typed password still works with the setting off). Tested --check-combat
   level 13, TEMPEST_CHECK_PATTERN=1 (no fire), 3000 updates: off = all 3 lives lost, on = none lost.
+
+### T3K NOSDAFLOSSIE crash (2026-12-06; a player: "entering the level password NOSDAFLOSSIE crashes the game")
+- NOSDAFLOSSIE = password index 56 -> c[3] = 128 = "level 129" (table dumped with T3K_DUMP_AT: 55 "gorau" = 127,
+  56 "nosdaflossie" = 129, 57 "chupacabra" = the cheat). prepare_game_menu_labels refused maximumLevel > 127, so
+  the setup screen after the password failed and the game stopped. The original handles 128 (session: level >
+  maximum -> 128); the label reads table index 56 fine. Cap raised to 128 (no password or game end goes higher);
+  progress file / Start level setting now go to 129 too.
+- Level 129 = the secret level "FATUOUS FLAMINGO FISSION" (own web); plays. Test: logs\ud_pw\t3k_progress.txt
+  furthest_level=129, T3K_CHECK_PROGRESS=1 TEMPEST_CHECK_LEVEL=128 t3k.exe --check-combat (the combat check now takes
+  any unlocked level, one page-down per 8): "Native selected level 129", 1200 updates, pictures ~6100-8000.
 
 ### T3K audio late after a freeze (2026-12-05; a player at levels 70-80, Windows 11, .nuz: "game froze a bit,
     then the audio was off-sync with gameplay")
