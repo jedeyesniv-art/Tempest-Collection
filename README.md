@@ -188,7 +188,8 @@ as a launcher. Game files added later go in the bottle (Open C: Drive > Tempest 
 
 **TxK 2015 PC beta** (Frogacuda's mod of the January 2015 TxK VR demo)
 - Frogacuda's TxKLauncher runs it on the monitor (2D) or in VR (OpenXR: SteamVR, Quest Link, WMR ...); the first start
-  makes a copy of the game in `userdata\txk_pc` (about 150 MB).
+  makes a copy of the game in `userdata\txk_pc` (about 150 MB). VR works with PlayStation VR2 through SteamVR (its
+  sRGB-only picture formats are picked up automatically), and pads - PlayStation ones too - work in VR.
 - Our helper (`txkpc\xinput1_3.dll`, copied into that copy) adds the settings menu on Back (the game's own Back moves
   to LB, and its prompts say so), button remapping, even loudness, and PlayStation pads (DualSense, DualShock 4) with
   Steam Input on or off. The claw's hold (the PS Vita's L) is on LT, jump on RT.
@@ -222,7 +223,8 @@ as a launcher. Game files added later go in the bottle (Open C: Drive > Tempest 
 
 - Space Giraffe: the in-game "hi-res objects" option is not remembered between sessions (a bug in the game itself).
 - TxK: touchscreen input on the Steam Deck is untested.
-- TxK PC beta: VR is untested (no headset here), and so is loading a save state after the PC restarts.
+- TxK PC beta: VR is tested by a player with PlayStation VR2 (SteamVR) only; loading a save state after the PC
+  restarts is untested.
 - Tempest 3000: at 60Hz / 120Hz the framebuffer effects (trails, zooms) are tuned approximations of the original's;
   Original framerate uses the exact per-tick effects.
 
