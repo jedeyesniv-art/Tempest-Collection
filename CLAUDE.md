@@ -80,6 +80,11 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   here (no headset; a VR start without a runtime stops at the probe: openxr.log "no active runtime"). Asked for
   userdata\txk_pc\openxr.log / launcher.log / txk-*.log, Game\txkpc_helper.log, logs\txk_pc_start.log, headset +
   runtime, and whether his TxKLauncher.exe GUI in VR works (yes = our side; no = runtime / Frogacuda).
+  Reply: PSVR2 via SteamVR; openxr.log "Probe stopped: The runtime does not support the selected TxK projection
+  color format", same from his TxKLauncher alone = NOT ours. His probe has env TXK_OPENXR_SRGB (input colour
+  "sRGB" / "linear"; log lines "DXGI swapchain formats:" + "TxK projection input color"). Asked the player to try
+  set TXK_OPENXR_SRGB=1 + TxKLauncher.exe --launch vr and send the full log. Works -> set it for VR starts in
+  launcher.cpp + tell Frogacuda (issue on his repo).
 - 2026-12-05: **v1.6.1 released**: T3K sound no longer stays late after a freeze (queued audio capped at
   100 ms; a player at levels 70-80; NOTES.md "T3K audio late after a freeze"); TxK PC beta player name + level select
   only levels reached. Space Giraffe report (#17, Windows 11, fresh install): likely the DirectX 9 first-run setup
