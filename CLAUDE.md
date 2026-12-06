@@ -73,18 +73,14 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
 ## Where we are (2026-12-06)
-- 2026-12-06: **v1.6.2 released** (latest): T2K spinner / mouse controls with the pad (NOTES.md "T2K spinner /
+- 2026-12-06 (afternoon): **v1.6.3 released** (latest): TxK PC beta VR with a PSVR2 via SteamVR (sRGB-only swap
+  chains: the launcher retries with Frogacuda's TXK_OPENXR_SRGB=1 and remembers it, userdata\txk_pc_vr.txt) +
+  PlayStation pads in VR (helper g_vr_pads; owner tested the DualSense on that path with TXKPC_TEST_VR=1). NOTES.md
+  "VR WITH A PSVR2" / "VR PADS". The player's own retest of v1.6.3 not in yet. Maybe tell Frogacuda (issue on his repo).
+  Play folder launcher + txkpc helper refreshed (.2026-12-06.bak).
+- 2026-12-06: **v1.6.2 released**: T2K spinner / mouse controls with the pad (NOTES.md "T2K spinner /
   mouse"; owner tested with a mouse); T3K NOSDAFLOSSIE (level 129) password no longer stops the game (NOTES.md
   "T3K NOSDAFLOSSIE crash"; owner tested). Play folder t2k.exe + t3k.exe refreshed (.2026-12-06.bak).
-  Then a player: PC BETA VR "says it is loading but just returns to the launcher" (flat works). Not reproducible
-  here (no headset; a VR start without a runtime stops at the probe: openxr.log "no active runtime"). Asked for
-  userdata\txk_pc\openxr.log / launcher.log / txk-*.log, Game\txkpc_helper.log, logs\txk_pc_start.log, headset +
-  runtime, and whether his TxKLauncher.exe GUI in VR works (yes = our side; no = runtime / Frogacuda).
-  Reply: PSVR2 via SteamVR; openxr.log "Probe stopped: The runtime does not support the selected TxK projection
-  color format", same from his TxKLauncher alone = NOT ours. His probe has env TXK_OPENXR_SRGB (input colour
-  "sRGB" / "linear"; log lines "DXGI swapchain formats:" + "TxK projection input color"). Asked the player to try
-  set TXK_OPENXR_SRGB=1 + TxKLauncher.exe --launch vr and send the full log. Works -> set it for VR starts in
-  launcher.cpp + tell Frogacuda (issue on his repo).
 - 2026-12-05: **v1.6.1 released**: T3K sound no longer stays late after a freeze (queued audio capped at
   100 ms; a player at levels 70-80; NOTES.md "T3K audio late after a freeze"); TxK PC beta player name + level select
   only levels reached. Space Giraffe report (#17, Windows 11, fresh install): likely the DirectX 9 first-run setup
