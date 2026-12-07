@@ -1345,6 +1345,23 @@ emulator) work for T2K? First answer: YES for the 68K game logic - the first por
   Verified: lr ramps 0.073 -> 0.45 over 14 frames, 2-frame ease; aim up -> top lane, left -> left lane.
   Open webs are not verified yet.
 
+### TxK rings: what Tempest 4000 tells us (2026-12-07; owner: "is there anything we could learn from 4k to improve TxK")
+- T4K (2018, flat screen) has the same two bonus rounds as the TxK PC beta, word for word ("FLY THROUGH THE RINGS",
+  "FOLLOW THE GREEN PATH", "YOU MISSED A RING", ...). Its exe is plain x86 like the beta's: a second reference beside
+  the Vita, easier to read. Scripts: scratchpad only (t4kfields / gencmp2 / spincmp, logs\txk_research\pe.py loads
+  either exe).
+- RINGS LAYOUT TABLE: T4K Win10 0x4b6578 (file 0xb4f78), 8 x 96 bytes = the beta's 0x50c590 value for value, except
+  layout 0 field 18 (forward speed) 0.06 (beta 0.03). Read by the same code places, field for field.
+- RING SHAPES: T4K's builder (0x40da10..) = the beta's (0x40cf00..): the same table reads (4, 5, 6, 11, 10, 13, 12,
+  16 / 15 / 14, 16, then 7 six times) and the same constants (-pi/2, 0.15, 0.7, 0.3, 255, 6, ...; T4K adds a 1.0 and
+  2 calls). Compilers differ (beta x87, T4K SSE), so instruction diffs are useless - compare field order + constants.
+  So T4K's rings look like the beta's: it can NOT show the Vita's ring style (the Vita's builder is its own; needs a
+  Vita picture / video or a Vita code dig).
+- SPIN STEP: T4K keeps the beta's 0.0004 (two uses, as the beta's fadd / fsub at 0x4130bb / 0x4130cf: T4K 0x415587 /
+  0x4155ab). So Llamasoft's 2018 PC release kept the beta's slow rings round (only layout 0 faster); the Vita's pace
+  (forward 0.14, spin 0.002) is the Vita's own. Our default stays the Vita's (TxK = the Vita); "Original (VR demo)" is
+  close to T4K's feel.
+
 ### T3K start-up failures name their step (2026-12-07; a player, Retroid Pocket Flip 2: ROCKNIX + FEX + GE-Proton
 aarch64 + DXVK 2.7.1, v1.6.5)
 - Report: t3k.exe exits with code 1 ~4 s in, window shown briefly or not at all; the last lines are "volume: ..." and
