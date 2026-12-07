@@ -1345,6 +1345,19 @@ emulator) work for T2K? First answer: YES for the 68K game logic - the first por
   Verified: lr ramps 0.073 -> 0.45 over 14 frames, 2-frame ease; aim up -> top lane, left -> left lane.
   Open webs are not verified yet.
 
+### T3K start-up failures name their step (2026-12-07; a player, Retroid Pocket Flip 2: ROCKNIX + FEX + GE-Proton
+aarch64 + DXVK 2.7.1, v1.6.5)
+- Report: t3k.exe exits with code 1 ~4 s in, window shown briefly or not at all; the last lines are "volume: ..." and
+  "Native scene timing: ..." - no disc / drawing / audio message, so one of run()'s silent "return 1"s. Renderer
+  choice (T3K_RENDERER), .mdf vs .nuz, --check, FEX x87 / TSO options: no change. Every other game works there.
+- t3k_main.cpp StartupFailed(step, check, sdl): every start-up exit now prints "Tempest 3000 could not start: <step>"
+  (program banks, stack address, initialize_driver_bss, prepare_boot_main, boot music, media frame / accept /
+  delivery, window, renderer (+ SDL_GetError), begin_boot_worker, select_boot_controllers; the old disc / drawing /
+  audio messages too) and, outside --check, shows it in a message box. The game loop's exits already printed
+  ("Native flow stopped", "Live device error", "Native runtime: ..."). Checked: an empty .iso -> "reading the disc:
+  NUON.RUN not found ..." exit 1; ctest 5/5, smoke t3k + menus pass.
+- Waiting for the player's step. Their window appearing briefly suggests the renderer / boot worker / controllers.
+
 ### T4K 16:9 width on narrower screens (2026-12-07; a player: the 4th warp gem cut off on the Deck's 16:10)
 - Owner: "keeping the width in tempest is key, and adding height is more helpful" - no setting (T4K_VERT_PLUS=0 in the
   environment turns it off, for tests).
