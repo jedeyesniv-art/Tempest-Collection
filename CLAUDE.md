@@ -62,7 +62,7 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
 ## Build / test
 - `build.bat` (clang + Ninja in the VS 18 env) -> build\ (tempest.exe, t2k.exe, t3k.exe, t81.exe, txk.exe + tests).
   Cores: tools\build_nuance.bat, tools\build_vita3k.bat, tools/build_mame.sh, tools\build_sg_helper.bat,
-  tools\build_t4k_helper.bat, tools\build_txkpc_helper.bat (TxK PC beta menu DLL, 32-bit); shaders: tools/build_shaders.py (HLSL -> src/shaders/*.dxil.h).
+  tools\build_t4k_helper.bat, tools\build_txkpc_helper.bat (TxK PC beta menu DLL, 32-bit); shaders: tools/build_shaders.py --spirv-only (HLSL -> src/shaders/*.spirv.h; SPIR-V needs the DXC release in third_party\dxc; without --spirv-only also *.dxil.h with the SDK's dxc).
 - `ctest` in build\ (5 T3K tests; t3k_disc_warm needs the .nuz, skips without). SMOKE TEST before packaging: `python -I tools/smoke_test.py [--only ...] [--dist]`
   (~1 min; logs/smoke/sheet.png). Its "t3k play" can read 9.8% lit vs its 10% rule on a normal play picture.
 - T2K headless: `build\t2k.exe "Tempest 2000 (1994).jag" --headless --frames=N --shot=F:f.bmp --press=F:btn[:len]
@@ -73,6 +73,10 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
 ## Where we are (2026-12-07)
+- 2026-12-07 (late night, after v1.7.2): **Vulkan (SPIR-V) shaders** for every shader (T3K, T2K / T81 CRT): Direct3D
+  12 first, Vulkan when it can't start (TEMPEST_GPU=vulkan: Vulkan first); for the Flip 2 player (begin_boot_worker =
+  no Direct3D 12) and Linux / ARM generally. Frogacuda's Android T3K showed the way. NOTES.md "Vulkan (SPIR-V)
+  shaders". Committed, not pushed / released; play folder not refreshed.
 - 2026-12-07 (night, after v1.7.1): **v1.7.2 released** (latest): T3K start-up failures name their step (message box
   too) for a player whose T3K exits silently on a Retroid Pocket Flip 2 (ROCKNIX / FEX / DXVK). Waiting for their step
   (NOTES.md "T3K start-up failures name their step"). Pushed.

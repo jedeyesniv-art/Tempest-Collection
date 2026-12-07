@@ -1383,8 +1383,35 @@ aarch64 + DXVK 2.7.1, v1.6.5)
   pipeline's reason: renderer in use, the "gpu" renderer's creation error (SDL_GetError), GPU driver, shader formats,
   first failing shader + SDL error; plus a line that T3K needs D3D12 / vkd3d-proton. Checked: T3K_RENDERER=software
   -> "renderer in use: software; it has no GPU device"; SDL_GPU_DRIVER=vulkan -> the gpu renderer's creation error
-  then direct3d11; normal --check run + ctest 5/5 fine. If vkd3d-proton can't run there: SPIR-V shaders (SDL GPU on
-  Vulkan directly, via winevulkan) would be the real fix - bigger job, owner to decide.
+  then direct3d11; normal --check run + ctest 5/5 fine. Owner then chose Vulkan shaders: see "Vulkan (SPIR-V) shaders".
+
+### Vulkan (SPIR-V) shaders (2026-12-07; owner: "if we need vulkan shaders to support more people, just do that now")
+- Why: T3K needs SDL's GPU renderer; with DXIL only that is Direct3D 12 = vkd3d-proton under Wine / Proton, which
+  ARM handhelds (FEX + Turnip; the Flip 2 player), older Linux GPUs or setups without D3D12 may lack. Vulkan
+  shaders let SDL GPU use Vulkan directly (winevulkan). T2K / T81 also get their CRT looks there.
+- Frogacuda's Android T3K (github.com/Frogacuda/Tempest-3000-Android-Native, MIT; built from our T3K, app id
+  org.tempestcollection.t3k) already runs SDL GPU on Vulkan with SPIR-V of the 11 T3K shaders. His HLSL = ours
+  except ycc_temporal (his newer "Preview 11" variant, other cbuffer). His binaries are not byte-reproducible
+  (stripped, another optimiser) - we compile our own; the binding layout is the same (checked by parsing both).
+- tools/build_shaders.py: DXIL with the Windows SDK's dxc (as before), SPIR-V with the official DXC release
+  unpacked to third_party/dxc (gitignored, build tool only; v1.10.2611). The SDK's dxc made T2K's 6 DXIL with
+  other bytes than the committed ones (older SDK then): `--spirv-only` keeps the committed DXIL; the 11 T3K DXIL
+  came out identical. SDL GPU Vulkan layout: fragment textures = combined image samplers in set 2 (binding = slot),
+  uniforms set 3; every tN has its sN, so the script adds [[vk::combinedImageSampler]][[vk::binding(N,2)]] to a
+  temp copy. Flags -O3 -fvk-use-dx-layout -fspv-target-env=vulkan1.0. Output src/shaders/*.spirv.h (committed).
+- src/gpu_shaders.h: GPU_SHADER(name) = both forms; Fill() picks DXIL, else SPIR-V (Frogacuda's order);
+  CreateRenderer(): "gpu" with DXIL (Direct3D 12) -> "gpu" with SPIR-V (Vulkan) -> SDL's default; failures text.
+  Used by crt.cpp (T2K / T81) and t3k_native.cpp. TEMPEST_GPU=vulkan tries Vulkan first (tests; the Deck
+  comparison; a player whose Direct3D 12 starts but misbehaves). Logs say "GPU driver direct3d12 / vulkan".
+- Checked (Windows, RTX): T3K --check on D3D12, TEMPEST_GPU=vulkan and SDL_GPU_DRIVER=vulkan (the D3D12 attempt
+  fails -> Vulkan): same final memory D21D6087B9304FE1 / 3558 pictures; window pictures at 400 / 1500 differ at
+  most 1/255 on 0.01-0.03% of pixels. Hidden --check windows don't wait for Vulkan presents (3 s vs 31 s); visible
+  (new test switch T3K_CHECK_VISIBLE=1) both 31 s. T2K windowed CRT++ (crt=2): Vulkan vs D3D12 3.5% pixels
+  differ, max 83 - two D3D12 runs differ as much (2.8%, max 87; trails follow real time); picture looks right.
+  ctest 5/5, smoke 10/10. NOT checked: T2K bonus round (m7) / scar transition on Vulkan by eye, any real Linux /
+  ARM device, Deck performance with TEMPEST_GPU=vulkan.
+- Open: if Direct3D 12 starts on a device but T3K's shaders fail there, there is no automatic retry (the renderer
+  is made before the pipeline) - TEMPEST_GPU=vulkan in the launch options is the way round.
 
 ### T4K 16:9 width on narrower screens (2026-12-07; a player: the 4th warp gem cut off on the Deck's 16:10)
 - Owner: "keeping the width in tempest is key, and adding height is more helpful" - no setting (T4K_VERT_PLUS=0 in the

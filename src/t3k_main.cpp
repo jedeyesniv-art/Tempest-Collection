@@ -132,7 +132,7 @@ int run(const char* image,const std::string& scenario){bool check=!scenario.empt
     if(!memory.begin()||!audio.begin_frame()||!media.begin_frame())return StartupFailed("boot music: frame start",check);if(!begin_boot_music(memory,music,stack))return StartupFailed("boot music",check);memory.commit();audio.commit_frame();media.commit_frame();
     auto reads=stream.take_reads();if(!memory.begin()||!stream.begin_frame()||!media.begin_frame())return StartupFailed("media: frame start",check);for(auto& read:reads)if(!media.accept(read))return StartupFailed("media: accepting a disc read",check);unsigned completed;
     if(!media.deliver(memory,stream,4096,completed))return StartupFailed("media delivery (reading the disc)",check);memory.commit();stream.commit_frame();media.commit_frame();
-    SDL_Window* window=SDL_CreateWindow("Tempest 3000",collection.width,collection.height,(check?SDL_WINDOW_HIDDEN:0)|SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY);std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> windowOwner(window,SDL_DestroyWindow);
+    SDL_Window* window=SDL_CreateWindow("Tempest 3000",collection.width,collection.height,(check&&!SDL_getenv("T3K_CHECK_VISIBLE")?SDL_WINDOW_HIDDEN:0)|SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY);std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> windowOwner(window,SDL_DestroyWindow);
     SDL_Renderer* renderer=window?t3knative::CreateRenderer(window):nullptr;
     auto destroyRenderer=[](SDL_Renderer* value){pixfont::Shutdown();t3knative::ShutdownPipeline();SDL_DestroyRenderer(value);};
     std::unique_ptr<SDL_Renderer,decltype(destroyRenderer)> rendererOwner(renderer,destroyRenderer);
