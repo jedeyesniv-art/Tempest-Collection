@@ -73,6 +73,8 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
 ## Where we are (2026-12-07)
+- 2026-12-07 (night): **v1.7.0 released** (latest): arcade Tempest + Tubes spinner / mouse; TxK PC beta states after
+  a restart, Vita warps (drift), rings round at the Vita's pace (speed, steering, spin), green path camera. Pushed.
 - 2026-12-07 (late): Tempest arcade + Tubes (t81.exe): mouse / USB spinner controls, as T2K (NOTES.md "T81 spinner /
   mouse": the game reads a 4-bit counter, so at most 7 units a frame). Play folder t81.exe refreshed; play folder
   cleaned of old .bak files (owner) first.
@@ -87,7 +89,7 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   test menu "Start a bonus round". NOTES.md "STATE REFUSED ..." and "TxK PC BETA: WARP AND BONUS ROUNDS". Play folder
   helper refreshed; committed (not pushed, not released); owner to test the warp feel by hand. Open: rings HUD markers /
   spinning rings / empty-space points (need a Vita comparison).
-- 2026-12-06 (night): **v1.6.5 released** (latest): sound fixes. T2K: the real-time queue ran dry every few seconds
+- 2026-12-06 (night): **v1.6.5 released**: sound fixes. T2K: the real-time queue ran dry every few seconds
   (crackle; a Mac / CrossOver player's report) - src/audio_pace.cpp keeps a 30 ms cushion by nudging playback speed
   (owner: "remarkably better"); T3K: same cushion + each music track's opening read decoded ahead in the background
   (the level-start gap; byte-identical, ctest t3k_disc_warm). T2K spawn dots default 2.5 (owner). NOTES.md "T2K sound
