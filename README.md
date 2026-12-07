@@ -107,10 +107,11 @@ VR when a VR headset's OpenXR runtime is set up).
 
 ### Requirements
 
-- Windows 10 / 11 (64-bit) with a Direct3D 12 capable GPU; a gamepad (Xbox layout) recommended. Keyboard works
+- Windows 10 / 11 (64-bit) with a Direct3D 12 or Vulkan capable GPU; a gamepad (Xbox layout) recommended. Keyboard works
   too, and its keys can be changed in each game's menu (Esc), CONTROLS > Keyboard (Space Giraffe and Tempest 4000 have
   their own keyboard settings).
-- Steam Deck: runs through Proton (see below).
+- Steam Deck: runs through Proton (see below). Other Linux machines, including ARM handhelds (FEX), may work through
+  Proton too, using Vulkan where Direct3D 12 isn't available (untested by us - reports welcome).
 - Mac: runs in CodeWeavers CrossOver 24 or later (see below).
 
 ### Installing
@@ -179,6 +180,7 @@ as a launcher. Game files added later go in the bottle (Open C: Drive > Tempest 
 - No sound hiccup at level starts: the opening of each music track is decoded ahead in the background, and the
   same steady sound cushion as Tempest 2000.
 - The last level password (level 129) no longer stops the game.
+- If the game can't start, it says which step failed and why (printed and shown in a message box).
 
 **Space Giraffe** (Steam)
 - A small helper (a proxy `d3d9.dll`) is copied next to the game each time the launcher starts it: borderless full
@@ -233,6 +235,9 @@ as a launcher. Game files added later go in the bottle (Open C: Drive > Tempest 
 - One settings menu layout in every game: Game, Controls, Picture, CRT, Cheats, Return to launcher. Changes are saved
   immediately.
 - CRT looks: off, CRT+ and, where the renderer allows it, CRT++ (trails, bleed, glow); fine-tune sliders.
+- Vulkan: the GPU renderer uses Direct3D 12, and Vulkan where Direct3D 12 can't start (Linux / ARM handhelds under
+  Wine or Proton without vkd3d-proton), so Tempest 3000 starts there and the CRT looks work. Set
+  `TEMPEST_GPU=vulkan` (e.g. Steam launch options `TEMPEST_GPU=vulkan %command%`) to try Vulkan first.
 - Even loudness: every game is measured and levelled to the same loudness, with a master volume in the launcher.
 - Button remapping in every game's menu, and keyboard keys too (Controls > Keyboard: movement and every game
   function; the defaults are the keys each game had before).
@@ -254,7 +259,9 @@ Git Bash, Python 3 with Pillow for the art tools.
 
 1. `bash tools/get_third_party.sh` - fetches SDL 3.4.16, MAME (libretro) and Vita3K (libretro) at the commits we
    use and applies our patches. Unzip Strawberry Perl Portable 5.42.3.1 (64-bit) to `third_party/strawberry`.
-2. `build.bat` - the launcher and the four programs into `build\` (Virtual Jaguar is built into `t2k.exe`).
+2. `build.bat` - the launcher and the four programs into `build\` (Virtual Jaguar is built into `t2k.exe`). The
+   shaders are in `src/shaders` already compiled; to remake them, `python tools/build_shaders.py` (Windows SDK dxc,
+   plus the DirectXShaderCompiler release unpacked to `third_party/dxc` for the Vulkan versions).
 3. `bash tools/build_mame.sh` (the arcade core, the Tempest driver only),
    `tools\build_vita3k.bat` (TxK's core), `tools\build_t4k_helper.bat` and `tools\build_sg_helper.bat` (the Steam helpers),
    `tools\build_txkpc_helper.bat` (the TxK PC beta's helper). The release also needs the PC beta in `TxK VR Demo\`
