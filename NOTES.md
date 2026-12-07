@@ -1374,6 +1374,17 @@ aarch64 + DXVK 2.7.1, v1.6.5)
   ("Native flow stopped", "Live device error", "Native runtime: ..."). Checked: an empty .iso -> "reading the disc:
   NUON.RUN not found ..." exit 1; ctest 5/5, smoke t3k + menus pass.
 - Waiting for the player's step. Their window appearing briefly suggests the renderer / boot worker / controllers.
+- v1.7.2 reply: "begin_boot_worker" (also with T3K_RENDERER=software / opengl). FOUND: its last call start_worker ->
+  NativeFrameRenderer::initialize -> t3knative::InitPipeline = the YCrCb GPU pipeline, which needs SDL's GPU renderer
+  with DXIL shaders = Direct3D 12 (under Proton: vkd3d-proton; DXVK alone is D3D11). software / opengl can never pass
+  it, and the RGB fallback is partial (planes, feedback throw) - so the GPU IS involved. Its reason was thrown away.
+  Now (2026-12-07): begin_boot_worker(..., &why) names the sub-step (stack, writes, local_scratch, descriptor reads,
+  load_worker data / code with destination / source / bytes, code hash, start_worker), the stack value, and the
+  pipeline's reason: renderer in use, the "gpu" renderer's creation error (SDL_GetError), GPU driver, shader formats,
+  first failing shader + SDL error; plus a line that T3K needs D3D12 / vkd3d-proton. Checked: T3K_RENDERER=software
+  -> "renderer in use: software; it has no GPU device"; SDL_GPU_DRIVER=vulkan -> the gpu renderer's creation error
+  then direct3d11; normal --check run + ctest 5/5 fine. If vkd3d-proton can't run there: SPIR-V shaders (SDL GPU on
+  Vulkan directly, via winevulkan) would be the real fix - bigger job, owner to decide.
 
 ### T4K 16:9 width on narrower screens (2026-12-07; a player: the 4th warp gem cut off on the Deck's 16:10)
 - Owner: "keeping the width in tempest is key, and adding height is more helpful" - no setting (T4K_VERT_PLUS=0 in the

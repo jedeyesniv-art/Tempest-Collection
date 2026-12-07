@@ -144,7 +144,9 @@ int run(const char* image,const std::string& scenario){bool check=!scenario.empt
     int status=1;
     {
         NativeFrameRenderer pipeline;NativeBootRenderer worker(memory,platform,pipeline,renderer);uint32_t selected;
-        if(!begin_boot_worker(memory,worker,stack))return StartupFailed("begin_boot_worker",check);if(!select_boot_controllers(memory,selected))return StartupFailed("select_boot_controllers",check);
+        const char* why=nullptr;
+        if(!begin_boot_worker(memory,worker,stack,&why)){char at[32];std::snprintf(at,sizeof at," (stack %08X)",unsigned(stack));
+            return StartupFailed((std::string("begin_boot_worker: ")+(why?why:"?")+at+(worker.failure().empty()?"":"\n"+worker.failure())).c_str(),check);}if(!select_boot_controllers(memory,selected))return StartupFailed("select_boot_controllers",check);
         NativeLiveHost host(media,stream,audio,window,renderer,check,scenario=="--live-check");if(scenario=="--check-mouse")settings::Set("controller","mouse");else if(check)settings::Set("controller","auto");if(!host.ready())return StartupFailed("opening the audio device",check,true);
         NativePreparationBackend compute(memory);NativeMenuFlow flow(memory,compute,audio,driver,host,pipeline,renderer,{0,0,960,640});RuntimeCalls calls(memory,flow,host);calls.scenario=scenario;
         // Native C ABI boot values, not a captured frame or a diagnostic poison

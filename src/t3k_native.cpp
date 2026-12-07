@@ -27,6 +27,7 @@ namespace t3knative {
 // The YCrCb pipeline (InitPipeline): pictures' colours are YCrCb bytes / 255 (R = Y, G = Cr, B = Cb) and the renderer
 // works in YCrCb like the hardware, converting to RGB only for the window. Off = the old RGB path.
 bool g_ycc = false;
+std::string g_gpuRendererFailure, g_pipelineFailure;   // start-up failure messages
 // Sharp vectors (SetLineStyle): items up to g_sharp_size game pixels across (text, claw, enemies, HUD - not the web or
 // the full-screen streaks) get a thin core at g_core x the line's width plus a glow at its own width x g_glow.
 bool g_sharp = false;
@@ -2061,9 +2062,17 @@ SDL_Renderer* CreateRenderer(SDL_Window* window) {
   SDL_SetBooleanProperty(props, SDL_PROP_RENDERER_CREATE_GPU_SHADERS_DXIL_BOOLEAN, true);
   SDL_Renderer* r = SDL_CreateRendererWithProperties(props);
   SDL_DestroyProperties(props);
-  if (!r) r = SDL_CreateRenderer(window, nullptr);
+  g_gpuRendererFailure.clear();
+  if (!r) {
+    const char* e = SDL_GetError();
+    g_gpuRendererFailure = std::string("renderer \"") + (name ? name : "gpu") + "\" (with DXIL shaders) could not be created: " + (e && *e ? e : "no SDL message");
+    std::fprintf(stderr, "t3k native: %s\n", g_gpuRendererFailure.c_str());
+    r = SDL_CreateRenderer(window, nullptr);
+  }
   return r;
 }
+
+const std::string& PipelineFailure() { return g_pipelineFailure; }
 
 void SetLineStyle(bool sharp, float core, float glow, float max_size) {
   g_sharp = sharp;
@@ -2089,13 +2098,31 @@ bool InitPipeline(SDL_Renderer* ren) {
   if(g_ycc&&g_pipelineRenderer==ren&&g_device==SDL_GetGPURendererDevice(ren))return true;
   ShutdownPipeline();
   g_ycc = false;
-  if (SDL_getenv("T3K_NATIVE_RGB")) return false;   // tests: the old RGB path
+  const char* rname = ren ? SDL_GetRendererName(ren) : nullptr;
+  g_pipelineFailure = std::string("renderer in use: ") + (rname ? rname : "none");
+  if (!g_gpuRendererFailure.empty()) g_pipelineFailure += "; " + g_gpuRendererFailure;
+  if (SDL_getenv("T3K_NATIVE_RGB")) { g_pipelineFailure += "; T3K_NATIVE_RGB is set"; return false; }   // tests: the old RGB path
   g_device = SDL_GetGPURendererDevice(ren);
-  if (!g_device || !(SDL_GetGPUShaderFormats(g_device) & SDL_GPU_SHADERFORMAT_DXIL)) return false;
-  g_fade = MakeState(ren, k_ycc_fade_dxil, sizeof(k_ycc_fade_dxil), 1, &g_shader[0]);
-  g_out = MakeState(ren, k_ycc_out_dxil, sizeof(k_ycc_out_dxil), 0, &g_shader[1]);
-  g_in = MakeState(ren, k_ycc_in_dxil, sizeof(k_ycc_in_dxil), 0, &g_shader[2]);
-  g_ripple = MakeState(ren, k_ycc_ripple_dxil, sizeof(k_ycc_ripple_dxil), 1, &g_shader[3]);
+  if (!g_device) { g_pipelineFailure += "; it has no GPU device"; return false; }
+  {
+    const char* driver = SDL_GetGPUDeviceDriver(g_device);
+    g_pipelineFailure += std::string("; GPU driver: ") + (driver ? driver : "?");
+    if (!(SDL_GetGPUShaderFormats(g_device) & SDL_GPU_SHADERFORMAT_DXIL)) {
+      char formats[64]; std::snprintf(formats, sizeof formats, "; it takes no DXIL shaders (formats %X)", unsigned(SDL_GetGPUShaderFormats(g_device)));
+      g_pipelineFailure += formats; return false;
+    }
+  }
+  auto check = [&](SDL_GPURenderState* state, const char* shader) {
+    if (!state && g_pipelineFailure.find("shader ") == std::string::npos) {
+      const char* e = SDL_GetError();
+      g_pipelineFailure += std::string("; shader ") + shader + " failed: " + (e && *e ? e : "no SDL message");
+    }
+    return state;
+  };
+  g_fade = check(MakeState(ren, k_ycc_fade_dxil, sizeof(k_ycc_fade_dxil), 1, &g_shader[0]), "ycc_fade");
+  g_out = check(MakeState(ren, k_ycc_out_dxil, sizeof(k_ycc_out_dxil), 0, &g_shader[1]), "ycc_out");
+  g_in = check(MakeState(ren, k_ycc_in_dxil, sizeof(k_ycc_in_dxil), 0, &g_shader[2]), "ycc_in");
+  g_ripple = check(MakeState(ren, k_ycc_ripple_dxil, sizeof(k_ycc_ripple_dxil), 1, &g_shader[3]), "ycc_ripple");
   g_ring = MakeState(ren, k_ycc_ring_dxil, sizeof(k_ycc_ring_dxil), 1, &g_shader[4]);
   g_number=MakeState(ren,k_ycc_number_dxil,sizeof(k_ycc_number_dxil),1,&g_shader[5]);
   g_web=MakeState(ren,k_ycc_web_dxil,sizeof(k_ycc_web_dxil),1,&g_shader[6]);

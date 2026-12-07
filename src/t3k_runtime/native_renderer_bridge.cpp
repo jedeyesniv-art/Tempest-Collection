@@ -56,7 +56,7 @@ bool NativeFrameRenderer::submit(SDL_Renderer* renderer,const RendererMemory& me
 }
 bool NativeFrameRenderer::initialize(SDL_Renderer* renderer,std::string& error){
     if(initialized_)return true;
-    if(!t3knative::InitPipeline(renderer)){error="native YCrCb GPU pipeline is unavailable";return false;}
+    if(!t3knative::InitPipeline(renderer)){error=t3knative::PipelineFailure()+"\nTempest 3000 draws with Direct3D 12 shaders (SDL GPU renderer); under Wine / Proton that needs a working vkd3d-proton.";return false;}
     t3knative::SetLineStyle(false,1,0,100);initialized_=true;error.clear();return true;
 }
 bool NativeFrameRenderer::seed(SDL_Renderer* renderer,SDL_Texture* previous,const SDL_FRect& dst,std::string& error){
