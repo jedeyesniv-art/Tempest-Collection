@@ -73,7 +73,10 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
 ## Where we are (2026-12-07)
-- 2026-12-07 (night, last): **v1.7.1 released** (latest): Tempest 4000 HUD keeps its 16:9 layout on 16:10 (all four
+- 2026-12-07 (night, after v1.7.1): **v1.7.2 released** (latest): T3K start-up failures name their step (message box
+  too) for a player whose T3K exits silently on a Retroid Pocket Flip 2 (ROCKNIX / FEX / DXVK). Waiting for their step
+  (NOTES.md "T3K start-up failures name their step"). Pushed.
+- 2026-12-07 (night, last): **v1.7.1 released**: Tempest 4000 HUD keeps its 16:9 layout on 16:10 (all four
   warp gems fit), play area at the game's own size; owner tested on the Deck ("all good"). Pushed.
 - 2026-12-07 (late night): Tempest 4000 helper: on screens narrower than 16:9 the OVERLAY (title text, HUD - views 4 +
   5) keeps the 16:9 width, the play area keeps the game's own size (the Deck's 16:10 cut the 4th warp gem off; owner,
