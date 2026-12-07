@@ -40,6 +40,10 @@ void Install(bool from_launcher) {
   p.Header("CONTROLS");
   p.Choice("Controller", "controller", {"auto"}, {"Any (last used)"})->refresh = pads::FillChoice;
   p.Number("Spinner speed (left stick / d-pad)", "spinner_speed", 0.2, 3.0, 0.1, "%.1f", 1.0);
+  // A real mouse / USB spinner (t81_main.cpp MouseSpin): 64 counts a lane at 1 (T2K's rate); left fire, right zap.
+  p.Number("Spinner / mouse (0 = off)", "t81_mouse", 0, 5, 0.05, "%.2fx", 1);
+  auto mouse_on = [] { return settings::Num("t81_mouse", 1) > 0; };
+  p.Choice("  Spinner direction", "t81_mouse_reverse", {"0", "1"}, {"Normal", "Reversed"})->when = mouse_on;
   p.Binds();
   p.Header("PICTURE");
   p.Button("Fullscreen", menu::kToggleFullscreen);

@@ -73,6 +73,9 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
 ## Where we are (2026-12-07)
+- 2026-12-07 (late): Tempest arcade + Tubes (t81.exe): mouse / USB spinner controls, as T2K (NOTES.md "T81 spinner /
+  mouse": the game reads a 4-bit counter, so at most 7 units a frame). Play folder t81.exe refreshed; play folder
+  cleaned of old .bak files (owner) first.
 - 2026-12-07 (evening): TxK PC beta, owner's feedback on the warp / bonus build: warp DRIFT added (the stick fights
   you; "PS Vita without the drift" choice) and the GREEN PATH CAMERA moved off the tube wall towards the axis (own
   look-at hook; 3 choices). NOTES.md "WARP DRIFT", "GREEN PATH CAMERA". Play folder helper refreshed

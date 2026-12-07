@@ -1345,6 +1345,22 @@ emulator) work for T2K? First answer: YES for the 68K game logic - the first por
   Verified: lr ramps 0.073 -> 0.45 over 14 frames, 2-frame ease; aim up -> top lane, left -> left lane.
   Open webs are not verified yet.
 
+### T81 spinner / mouse (2026-12-07; owner: "mouse / spinner controls for Tempest and Tubes")
+- Tubes is a version of t81.exe, so one change covers both. As T2K's: relative mouse X (USB spinners are mice), SDL
+  relative mode while on and the menu is closed, counts gathered across presents and handed to the first emulated frame;
+  mouse left = fire, right = Superzapper. Menu CONTROLS "Spinner / mouse (0 = off)" t81_mouse (default 1), "Spinner
+  direction" t81_mouse_reverse. t81_main.cpp MouseSpin / SpinFrame; PlayFlip = the old play / choosing-screen sign.
+- MEASURED (T81_RAMDUMP + new T81_RAMFULL=1, RAM 0x200 = the claw's lane 0-15, CURSL1): 16 spinner units = 1 lane
+  exactly (stick: 4.8 units a frame at full push). So 0.25 unit a count = 64 counts a lane, T2K's rate.
+- PITFALL: the game reads a 4-BIT spinner counter (the difference mod 16 a frame): 16 units in one frame moved nothing,
+  160 moved one lane. So mouse counts go into travel still to do (capped at 3 lanes, 48 units) spent at most 7 units a
+  frame, shared with the stick (stick + mouse <= 7). The stick alone is now clamped at 7 too: Spinner speed past ~1.45
+  would have wrapped (full push at 3.0 = 14 units, read as -2) - a latent bug, never reported.
+- Test: --mouse=F:dx[:len] (counts a frame; headless or window). Checked headless in play: -640 = 3 lanes (cap),
+  32 + 32 = 1 lane, 5 x 16 = 1.25 lanes; right = the same way as stick right. Smoke t81 (both versions) + menus pass.
+- Not tested: a real mouse / spinner by hand, the choosing screens (RATE YOURSELF) with the mouse (PlayFlip as the
+  stick, so they should go the right way).
+
 ### T2K spinner / mouse (2026-12-06; a player asked about spinner controls)
 - USB spinners show up as mice; t2k.exe used no mouse at all. Chosen (owner): the T3K "mouse with the pad" way, not
   the game's own rotary mode (hidden Controller Type unlock, and the rotary replaces the pad's directions).
