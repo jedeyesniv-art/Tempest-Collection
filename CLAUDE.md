@@ -72,7 +72,12 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
 - Packaging: tools\package_collection.ps1 [-SkipBuild] -> dist\TempestCollection (the full play folder, never publish);
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
-## Where we are (2026-12-06)
+## Where we are (2026-12-07)
+- 2026-12-07: TxK PC beta (a player's report): save states refused after a restart fixed (start-up check too strict;
+  owner-verified), Vita-style warp steering (inverted + inertia) and rings up / down, bonus failure message fixed,
+  test menu "Start a bonus round". NOTES.md "STATE REFUSED ..." and "TxK PC BETA: WARP AND BONUS ROUNDS". Play folder
+  helper refreshed; committed (not pushed, not released); owner to test the warp feel by hand. Open: rings HUD markers /
+  spinning rings / empty-space points (need a Vita comparison).
 - 2026-12-06 (night): **v1.6.5 released** (latest): sound fixes. T2K: the real-time queue ran dry every few seconds
   (crackle; a Mac / CrossOver player's report) - src/audio_pace.cpp keeps a 30 ms cushion by nudging playback speed
   (owner: "remarkably better"); T3K: same cushion + each music track's opening read decoded ahead in the background

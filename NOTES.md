@@ -788,6 +788,61 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   (16 handles, ~150 pointers, ~1870 encoded values), 118 objects mapped, plays 18 shots alike, quits cleanly. Rule for
   only the handles: quits, but a crash logged at exit (stale encoded pointers); for only pointers: crash in d3d11
   (buffers, before the objects-first order). Owner's states need no new save (the rule works on any v3 file).
+- STATE REFUSED "START-UP LAID THE HEAP OUT DIFFERENTLY" (2026-12-07; owner's state saved in a level 2 -> 3 warp would
+  not load in any later session, his or the test copy's). NOT the save file (unchanged since Dec 5; two different save
+  files both start with 146887 blocks). The saving session's baseline had 55927 blocks, every later one 55933: the
+  same chain plus 6 x 7832-byte game objects (vtable 0x515e70) that the saving session made just AFTER its baseline
+  (first Present) - a worker thread racing the baseline. (The old message's "after 0 blocks" = sizes differ, never
+  compared.) FIX (arena LoadFile): chains compared as far as both go; the longer one's extra blocks must sit at the
+  same places in the other session's later heap (the saved heap, or this session's live heap). Owner's state then
+  loaded and played the warp into level 3 (logs\warp\load_sheet.png).
+  RECIPES (same day): that load also logged 9 objects with no counterpart (input layout, vertex shader, 4 pixel
+  shaders, blend / depth / sampler state). Probably the Steam overlay's (play folder through Steam; it draws with
+  the game's device): a fresh session through a whole warp makes NO new objects (27 at the title, 27 after). Still
+  made robust: shaders / input layouts / state objects keep their inputs (KeepRecipe, kept alive), the state file
+  carries them after the MusicRec ("RCP1"; optional: older states load as before), a load maps an old object to this
+  session's one with the same recipe or makes it (MakeFromRecipe) - by content, not creation order. Test switch
+  TXKPC_TEST_SAVE=<present>:<file>. Tested: saved in level 2 after the bot's warp, loaded at the title of a new
+  session: 27 recipes found, 0 missing, 0.9% pixel difference (bridge streaks). Scratch tools: basecmp.py (compares
+  two states' start-up block chains). Play folder helper refreshed (.2026-12-07.bak). Owner to retest a warp state.
+  Test copy logs\txxx...\Game now uses a copy of the owner's debug_savedata.dat (the old one: logs\warp\).
+- TxK PC BETA: WARP AND BONUS ROUNDS (2026-12-07; a player who knows the game well, mostly about VR; the owner wanted
+  the Vita's warp feel). Game object G = [0x59381c], claw = [G+0x680] (claw+0x1c = G), bonus = [G+0x70c8] (class
+  "bonus", vtable 0x50ce84: 0 update 0x40e270, 1 0x410380, 2 rings HUD 0x411080, 3 dtor, 4 init 0x40be60).
+  - WARP between levels = claw state 5 (claw+0xfc; entered at 0x41ab82, update 0x418d30). Per game frame: x (claw
+    +0x210) += 0.05 G108 + 0.15 G248 - 0.2 G120, y (+0x218) += 0.05 G10c + 0.15 (G727c - G250) - 0.2 G124, clamped
+    +-2.5 / +-1.5. Measured (TXKPC_WARPLOG): G108 / G10c = stick x 0.5, up positive; tilt terms 0 on a monitor (VR's
+    "drifted to the top" = the headset feeding tilt, not looked at). Linear, no inertia. PS VITA eboot 0x81022aea: the
+    SAME formula and constants (stick G+0xe0 / 0xe4); its stick y grows downward = the inverted feel; its smoothing
+    (the owner's "inertia") not found in the code. BUILT (helper WarpSteer, setting warp_steer = 1, GAME > "Steering in
+    warps and rings": PS Vita / Original): in state 5, unpaused, the stick is an acceleration (y inverted; accel 1.6,
+    friction 1.4 /s, by the clock: top speed ~1.1 units/s, coasts ~0.8 after release; TXKPC_WARP_ACCEL / _FRICTION for
+    tuning), the position written each pad read and the game handed a centred stick; a position changed by anything
+    else (state load, the d-pad term) is taken as it is. Measured on the owner's warp state: up -> y falls (the view
+    sinks), 2 s to the edge, coasts and settles after release; end of warp normal. Feel: owner to judge.
+  - BONUS ROUND KIND: init picks it from a bonus counter, kind = [G+0x6f50] & 1 at bonus+0xc (0 rings, 1 green path;
+    the demo alternates). The PS Vita picks it from the level's bit 4 (eboot ubfx at 0x81036d56 for the message; the
+    same bit stored into its bonus object): levels 1-16 rings, 17-32 path ...
+  - FAILURE MESSAGE SWAPPED (player): 0x4361ba tests the LEVEL's bit 4 (as the Vita) but the demo's kind is the
+    counter's: helper PatchBonusMessage -> call BonusKindTest (tests [[ebx+70c8]+0c] & 1). Verified on level 1: rings
+    "YOU MISSED A RING", path "YOU STRAYED FROM THE GREEN PATH" (was "MISSED A RING").
+  - TRIGGER: the frame code (0x431edf) starts a bonus round when byte [G+0x6f84] is set (starter 0x435730 clears it).
+    Test switch TXKPC_TEST_POKE=<present>:<G offset hex>:<value>[:1] (e.g. 2990:6f50:1,3000:6f84:1:1 = path). Menu
+    TEST (DURING PLAY) > "Start a bonus round: rings / green path" (only in play; mid-level the level's enemies / SHOOT
+    ME labels linger; the round ends into the next level). Tested through the menu with MENU_HOME=1.
+  - RINGS STICK Y (player: "supposed to be inverted vertically"): the update copies G108 / G10c; only the rings use y
+    (the path overwrites it at 0x40e3ce). With warp_steer = 1: fld [ecx+10Ch] at 0x40e292 -> call RingsStickY (fld,
+    fchs; no flags touched). Rings already have inertia of their own: velocity bonus +0x70 / 0x78 (+= stick x
+    +0xa4c / 0xa54, x0.9 per frame when centred, clamped by +0xa48 / 0xa50: 0.04 sideways, 0.12 up / down - y is 3x
+    faster), position +0x30 / 0x38 (y reaches +-4.02 in ~0.5 s), z +0x40.
+  - RINGS HUD MARKERS (player: "don't move correctly"; NOT changed): the X marker = bonus+0xc8 (= x velocity) x +0x88
+    x 6, the Y marker = +0xd0 (= - y velocity) x 4 (0x411080) - they show velocity and drift back when coasting; the
+    rulers' ticks scroll with the position mod 1 (+0x18 / +0x20). What the final game shows: not checked (compare on
+    the Vita by hand). Also NOT looked at: rings "spinning like crazy", points for empty space (in my runs points came
+    with green rings passed at the centre), the path camera (looks down the tube's middle on a monitor: VR's eye).
+  - Research tools: TXKPC_WARPLOG=n, TXKPC_BONUSLOG=n (bonus fields), stick test presses stu / std. Scratch:
+    pe.py (PE image, refs, disp_uses), vita.py (eboot Thumb disassembly, movw/movt refs).
+  Play folder helper refreshed (.2026-12-07b.bak = the save-state build). Owner to test by hand.
 - PLAYSTATION / OTHER PADS (2026-12-04; owner: "I can't make my dualsense work" - the game reads only XInput): the
   helper reads SDL's HIDAPI gamepads (DualSense, DualShock 4, Switch Pro ...) as an Xbox pad when no XInput pad is
   connected (ReadSdlPad; by position: Cross = A, Circle = B; Create AND the touchpad click = Back = our menu; Options =

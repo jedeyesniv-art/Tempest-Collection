@@ -155,7 +155,7 @@ fs::path g_udir;
 uint64_t g_presents = 0;   // Present calls (the game's and the menu's)
 
 // ---- test input / shots ----
-struct TestPress { uint64_t at, len; WORD button; bool lt, rt; SHORT lx = 0; };
+struct TestPress { uint64_t at, len; WORD button; bool lt, rt; SHORT lx = 0, ly = 0; };
 std::vector<TestPress> g_test;
 struct TestShot { uint64_t at; std::string file; };
 std::vector<TestShot> g_shots;
@@ -186,6 +186,8 @@ void ParseTests() {
       tp.rt = name == "rt";
       if (name == "stl") tp.lx = -32767;   // the left stick held left / right
       if (name == "str") tp.lx = 32767;
+      if (name == "stu") tp.ly = 32767;    // ... up / down (XInput: up is positive)
+      if (name == "std") tp.ly = -32767;
       g_test.push_back(tp);
       Log("test press: %llu %s (%04x) for %llu\n", (unsigned long long)tp.at, name.c_str(), tp.button,
           (unsigned long long)tp.len);
@@ -328,6 +330,7 @@ bool ReadPad(XINPUT_STATE* st) {
         if (t.lt) st->Gamepad.bLeftTrigger = 255;
         if (t.rt) st->Gamepad.bRightTrigger = 255;
         if (t.lx) st->Gamepad.sThumbLX = t.lx;
+        if (t.ly) st->Gamepad.sThumbLY = t.ly;
       }
   }
   return ok;
@@ -431,6 +434,8 @@ std::string SlotInfo() {
 }
 
 constexpr int kPlayerNameAction = menu::kGameAction;
+constexpr int kBonusRingsAction = menu::kGameAction + 1, kBonusPathAction = menu::kGameAction + 2;
+int g_bonus_request = -1;   // (test menu: a bonus round of this kind - 0 rings, 1 green path - at the next Present)
 
 void InstallMenu() {
   // Xbox buttons as the game has them; Back opens this menu, so the game's Back (options on the title, mode change on
@@ -459,6 +464,8 @@ void InstallMenu() {
            {"35", "40", "45 (as made)", "50", "55", "60", "65", "70", "75", "80"})->def_value = "40";
   p.Choice("Keep the claw in view", "claw_margin", {"5", "10", "0"}, {"5% from the edge", "10% from the edge", "Off"})
       ->def_value = "5";
+  p.Choice("Steering in warps and rings", "warp_steer", {"1", "0"},
+           {"PS Vita (up / down inverted, warp with inertia)", "Original (VR demo)"});
   p.Choice("Score and lives", "hud_edge", {"15", "10", "5", "0"},
            {"15% from the edge", "10% from the edge", "5% from the edge", "As made"})
       ->def_value = "10";
@@ -474,6 +481,9 @@ void InstallMenu() {
   p.Choice("Save states (next start)", "txkpc_states", {"1", "0"}, {"On", "Off"});
   p.Header("CONTROLS");
   p.Binds();
+  p.Header("TEST (DURING PLAY)");
+  p.Button("Start a bonus round: rings", kBonusRingsAction);
+  p.Button("Start a bonus round: green path", kBonusPathAction);
   p.Header("");
   p.ResetAll();
   p.Button("Return to launcher", menu::kQuit, true);
@@ -509,6 +519,60 @@ void FovOnDpad(XINPUT_GAMEPAD& g) {
   menu::Toast("Field of view " + std::to_string(int(now)) + (now == 45 ? " (as made)" : ""), SDL_GetTicksNS());
 }
 
+// ---- warp steering (2026-12-07; owner: "the Vita version has inverted controls in this section with a lot of inertia
+// to make hitting the centre a challenge"). The demo's warp between levels (claw state 5 = [[0x59381c]+0x680]+0xfc;
+// update 0x418d30) moves the claw's warp position (claw +0x210 x, +0x218 y, doubles, clamped +-2.5 / +-1.5) by
+// 0.05 x the game's stick (+0x108 / +0x10c = stick x 0.5, up positive) each game frame: straight, no inertia. The
+// PS Vita's update (eboot 0x81022aea) is the same formula with the same constants, so its feel comes from its input
+// (Vita stick y grows downward; its smoothing not traced). Here, "Warp steering: PS Vita" (warp_steer = 1): in the
+// warp the stick pushes (acceleration, y inverted), friction slows, the position is ours and the game gets a centred
+// stick. A position changed by anything else (a state load, the game's own d-pad term) is taken as it is.
+bool g_warp_vita = true;
+void WarpSteer(XINPUT_GAMEPAD& g) {
+  static bool active = false;
+  static double vx = 0, vy = 0, px = 0, py = 0;
+  static LARGE_INTEGER last{};
+  static const double kAccel = std::getenv("TXKPC_WARP_ACCEL") ? std::atof(std::getenv("TXKPC_WARP_ACCEL")) : 1.6;
+  static const double kFriction = std::getenv("TXKPC_WARP_FRICTION") ? std::atof(std::getenv("TXKPC_WARP_FRICTION")) : 1.4;
+  LARGE_INTEGER now, freq;
+  QueryPerformanceCounter(&now);
+  QueryPerformanceFrequency(&freq);
+  const double dt = active ? std::min(double(now.QuadPart - last.QuadPart) / double(freq.QuadPart), 0.05) : 0.0;
+  last = now;
+  if (!g_warp_vita) { active = false; return; }
+  BYTE* gm = *reinterpret_cast<BYTE**>(0x59381c);
+  __try {
+    BYTE* c = gm ? *reinterpret_cast<BYTE**>(gm + 0x680) : nullptr;
+    const bool warp = c && *reinterpret_cast<int*>(c + 0xfc) == 5 && *reinterpret_cast<BYTE**>(c + 0x1c) == gm &&
+                      (gm[0x64] & 3) == 0 && !*reinterpret_cast<void**>(gm + 0x70c8);
+    if (!warp) { active = false; return; }
+    double& cx = *reinterpret_cast<double*>(c + 0x210);
+    double& cy = *reinterpret_cast<double*>(c + 0x218);
+    if (!active || std::abs(cx - px) > 1e-6 || std::abs(cy - py) > 1e-6) {   // (new warp, or moved by the game)
+      vx = vy = 0;
+      px = cx;
+      py = cy;
+      active = true;
+    }
+    auto axis = [](SHORT v) {   // -1 .. 1 past a dead zone
+      const double a = std::max(-1.0, double(v) / 32767.0), dz = 0.24;
+      return std::abs(a) < dz ? 0.0 : (a - std::copysign(dz, a)) / (1 - dz);
+    };
+    const double sx = axis(g.sThumbLX), sy = -axis(g.sThumbLY);   // (y inverted, as the Vita)
+    vx += (kAccel * sx - kFriction * vx) * dt;
+    vy += (kAccel * sy - kFriction * vy) * dt;
+    px += vx * dt;
+    py += vy * dt;
+    if (px > 2.5 || px < -2.5) { px = std::clamp(px, -2.5, 2.5); vx = 0; }
+    if (py > 1.5 || py < -1.5) { py = std::clamp(py, -1.5, 1.5); vy = 0; }
+    cx = px;
+    cy = py;
+    g.sThumbLX = g.sThumbLY = 0;   // (the game adds nothing itself)
+  } __except (EXCEPTION_EXECUTE_HANDLER) {
+    active = false;
+  }
+}
+
 DWORD GameState(XINPUT_STATE* out) {
   XINPUT_STATE st;
   // Pad 1 is always reported connected (idle without a pad): the game asks once at its start and, told "not
@@ -542,6 +606,7 @@ DWORD GameState(XINPUT_STATE* out) {
     if (controls::DirHeld(controls::kRight)) g.wButtons |= XINPUT_GAMEPAD_DPAD_RIGHT;
   }
   if (!g_menu_request) FovOnDpad(g);
+  if (!g_menu_request) WarpSteer(g);
   if (std::memcmp(&g, &g_last_out, sizeof(g)) != 0) ++g_packet;
   g_last_out = g;
   out->dwPacketNumber = g_packet;
@@ -1021,6 +1086,7 @@ void ReadCameraSettings() {
   g_fov_tan_scale = float(std::tan(fov * 3.14159265358979 / 360) / std::tan(22.5 * 3.14159265358979 / 180));
   g_hud_edge = float(std::clamp(settings::Num("hud_edge", 10), 0.0, 30.0) / 100);
   g_margin = std::clamp(settings::Num("claw_margin", 5), 0.0, 20.0) / 100;
+  g_warp_vita = settings::Num("warp_steer", 1) != 0;
 }
 
 void InstallCamera() {
@@ -1099,6 +1165,94 @@ void PatchLevelSelect() {
   VirtualProtect(at, 10, old, &old);
   FlushInstructionCache(GetCurrentProcess(), at, 10);
   Log("level select: only levels reached (the demo's 17 taken out, limit - 1)\n");
+}
+
+// ---- bonus round failure message (2026-12-07; a player: rings say "YOU STRAYED FROM THE GREEN PATH", the path says
+// "YOU MISSED A RING"). The bonus object ([game+0x70c8], vtable 0x50ce84, init 0x40be60) picks its kind from a bonus
+// counter: kind = [game+0x6f50] & 1, kept at bonus+0xc (0 rings, 1 green path; the demo alternates). The failure
+// message at 0x4361ba still tests the level's bit 4 ([game+0x6f70] & 0x10), as the PS Vita - which picks the kind from
+// that bit too (eboot 0x81036d56; ubfx level #4 into its bonus object). So the test is pointed at the kind: the 7-byte
+// test becomes a call to BonusKindTest + 2 NOPs; flags survive to the jne at 0x436208 (only x87 loads / stores, movs).
+__declspec(naked) void BonusKindTest() {
+  __asm {
+    push eax
+    mov eax, dword ptr [ebx + 0x70c8]
+    test byte ptr [eax + 0x0c], 1
+    pop eax
+    ret
+  }
+}
+void PatchBonusMessage() {
+  static const BYTE kDemo[7] = {0xf6, 0x83, 0x70, 0x6f, 0x00, 0x00, 0x10};   // test byte ptr [ebx+6f70h], 10h
+  auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+  BYTE* at = base + (0x4361ba - 0x400000);
+  BYTE fix[7] = {0xe8, 0, 0, 0, 0, 0x90, 0x90};
+  const int32_t rel = int32_t(reinterpret_cast<BYTE*>(&BonusKindTest) - (at + 5));
+  std::memcpy(fix + 1, &rel, 4);
+  if (std::memcmp(at, fix, 7) == 0) return;
+  if (std::memcmp(at, kDemo, 7) != 0) {
+    static bool told = false;
+    if (!told) Log("bonus message: unexpected bytes at 004361ba: left alone\n");
+    told = true;
+    return;
+  }
+  DWORD old;
+  if (!VirtualProtect(at, 7, PAGE_EXECUTE_READWRITE, &old)) return;
+  std::memcpy(at, fix, 7);
+  VirtualProtect(at, 7, old, &old);
+  FlushInstructionCache(GetCurrentProcess(), at, 7);
+  Log("bonus message: follows the round's kind\n");
+}
+
+// Rings round, stick up / down (2026-12-07; a player: "the stick is supposed to be inverted vertically on the rings").
+// The bonus update (0x40e270, vtable 0x50ce84 slot 0) copies the game's stick (+0x108 x, +0x10c y) into locals; only
+// the rings use y (the green path overwrites it, 0x40e3ce). The PS Vita's stick y grows downward and its game reads it
+// as is - the same cause as the warp's inverted feel. With "Steering in warps and rings: PS Vita" the load of y
+// (fld dword ptr [ecx+10Ch], 6 bytes at 0x40e292) becomes a call to RingsStickY (+ a NOP): load, negate, return - no
+// flags touched (the je at 0x40e29e tests the kind's sub before it).
+__declspec(naked) void RingsStickY() {
+  __asm {
+    fld dword ptr [ecx + 0x10c]
+    fchs
+    ret
+  }
+}
+void PatchRingsStickY() {
+  static const BYTE kDemo[6] = {0xd9, 0x81, 0x0c, 0x01, 0x00, 0x00};   // fld dword ptr [ecx+10Ch]
+  auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+  BYTE* at = base + (0x40e292 - 0x400000);
+  BYTE fix[6] = {0xe8, 0, 0, 0, 0, 0x90};
+  const int32_t rel = int32_t(reinterpret_cast<BYTE*>(&RingsStickY) - (at + 5));
+  std::memcpy(fix + 1, &rel, 4);
+  const BYTE* want = g_warp_vita ? fix : kDemo;
+  if (std::memcmp(at, want, 6) == 0) return;
+  if (std::memcmp(at, kDemo, 6) != 0 && std::memcmp(at, fix, 6) != 0) {
+    static bool told = false;
+    if (!told) Log("rings stick: unexpected bytes at 0040e292: left alone\n");
+    told = true;
+    return;
+  }
+  DWORD old;
+  if (!VirtualProtect(at, 6, PAGE_EXECUTE_READWRITE, &old)) return;
+  std::memcpy(at, want, 6);
+  VirtualProtect(at, 6, old, &old);
+  FlushInstructionCache(GetCurrentProcess(), at, 6);
+  Log("rings stick: up / down %s\n", g_warp_vita ? "as the PS Vita (inverted)" : "as the demo");
+}
+
+// The test menu's bonus round: the game starts one when [game+0x6f84] is set (checked each frame at 0x431edf, cleared
+// by the starter 0x435730); its kind is the bonus counter's lowest bit ([game+0x6f50]; 0 rings, 1 green path; the
+// init 0x40be60 counts it on). Started mid-level the level's enemies / labels may linger; the round ends as usual.
+void StartBonusRequest() {
+  if (g_bonus_request < 0) return;
+  const int kind = g_bonus_request;
+  g_bonus_request = -1;
+  BYTE* g = *reinterpret_cast<BYTE**>(0x59381c);
+  if (!g || !InPlayNow()) return;
+  int& counter = *reinterpret_cast<int*>(g + 0x6f50);
+  counter = (counter & ~1) | kind;
+  g[0x6f84] = 1;
+  Log("test menu: bonus round %s started\n", kind ? "green path" : "rings");
 }
 
 // ---- the player's name on the high-score boards ----
@@ -1541,6 +1695,14 @@ void RunMenu(IDXGISwapChain* sc, UINT sync, ID3D11Texture2D* bb_first) {
         else menu::Toast(arena::g_why, SDL_GetTicksNS());
       }
     }
+    if (action == kBonusRingsAction || action == kBonusPathAction) {
+      if (InPlayNow()) {
+        g_bonus_request = action == kBonusPathAction ? 1 : 0;
+        menu::Close();
+      } else {
+        menu::Toast("Start a game first: this works during play", SDL_GetTicksNS());
+      }
+    }
     if (action == kPlayerNameAction)   // (ApplyPlayerName gives it to the game at the next Present)
       menu::Toast("Name saved: your scores use it now", SDL_GetTicksNS());
     if (action != menu::kNone) Log("menu action %d\n", action);
@@ -1615,8 +1777,64 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* sc, UINT sync, UINT flags)
     static const uint64_t test_load = std::getenv("TXKPC_TEST_LOAD") ? std::strtoull(std::getenv("TXKPC_TEST_LOAD"), nullptr, 10) : 0;
     if (test_load && g_presents == test_load)
       Log("test load state: %s\n", arena::LoadFile(SlotPath().string().c_str()) ? "ok" : arena::g_why.c_str());
+    // TXKPC_TEST_POKE=<present>:<offset hex>:<value>[:1],... (tests): write a 32-bit (or with :1 a byte) value into the
+    // game object ([0x59381c]) at that present. E.g. +6f84 = 1 starts a bonus round; +6f50's lowest bit picks its kind.
+    if (static const char* pk = std::getenv("TXKPC_TEST_POKE"); pk) {
+      for (const char* s = pk; s && *s;) {
+        char* e = nullptr;
+        const uint64_t at = std::strtoull(s, &e, 10);
+        const uint32_t off = (e && *e == ':') ? std::strtoul(e + 1, &e, 16) : 0;
+        const long val = (e && *e == ':') ? std::strtol(e + 1, &e, 0) : 0;
+        const bool byte = e && e[0] == ':' && e[1] == '1';
+        if (at == g_presents) {
+          if (BYTE* g = *reinterpret_cast<BYTE**>(0x59381c)) {
+            if (byte) g[off] = BYTE(val); else std::memcpy(g + off, &val, 4);
+            Log("test poke: game+%x = %ld\n", off, val);
+          }
+        }
+        s = std::strchr(s, ',');
+        if (s) ++s;
+      }
+    }
+    // TXKPC_WARPLOG=<n> (research): every n Presents, the game's input fields and the claw's warp state.
+    if (static const int wl = std::getenv("TXKPC_WARPLOG") ? std::atoi(std::getenv("TXKPC_WARPLOG")) : 0;
+        wl > 0 && g_presents % wl == 0) {
+      if (BYTE* g = *reinterpret_cast<BYTE**>(0x59381c)) {
+        BYTE* c = *reinterpret_cast<BYTE**>(g + 0x680);
+        auto F = [](BYTE* b, int o) { return *reinterpret_cast<float*>(b + o); };
+        auto D = [](BYTE* b, int o) { return *reinterpret_cast<double*>(b + o); };
+        if (c)
+          Log("warp %llu: st %d g108 %.3f g10c %.3f g120 %.3f g124 %.3f g248 %.3f g250 %.3f g727c %.3f | c210 %.3f "
+              "c218 %.3f c464 %.3f c468 %.3f c1c=g %d\n", (unsigned long long)g_presents,
+              *reinterpret_cast<int*>(c + 0xfc), F(g, 0x108), F(g, 0x10c), F(g, 0x120), F(g, 0x124), D(g, 0x248),
+              D(g, 0x250), F(g, 0x727c), D(c, 0x210), D(c, 0x218), F(c, 0x464), F(c, 0x468),
+              *reinterpret_cast<BYTE**>(c + 0x1c) == g);
+      }
+    }
+    // TXKPC_BONUSLOG=<n> (research): every n Presents during a bonus round, the bonus object's main fields.
+    if (static const int bl = std::getenv("TXKPC_BONUSLOG") ? std::atoi(std::getenv("TXKPC_BONUSLOG")) : 0;
+        bl > 0 && g_presents % bl == 0) {
+      BYTE* g = *reinterpret_cast<BYTE**>(0x59381c);
+      BYTE* b = g ? *reinterpret_cast<BYTE**>(g + 0x70c8) : nullptr;
+      if (b) {
+        auto F = [](BYTE* p, int o) { return *reinterpret_cast<float*>(p + o); };
+        auto D = [](BYTE* p, int o) { return *reinterpret_cast<double*>(p + o); };
+        Log("bonus %llu: kind %d sx %.2f sy %.2f | p %.3f %.3f %.3f v %.3f %.3f %.3f | 88 %.3f c8 %.3f d0 %.3f 60 %.3f "
+            "b8 %.3f 18 %.3f 20 %.3f | fc %d\n", (unsigned long long)g_presents, *reinterpret_cast<int*>(b + 0xc),
+            F(g, 0x108), F(g, 0x10c), D(b, 0x30), D(b, 0x38), D(b, 0x40), D(b, 0x70), D(b, 0x78), D(b, 0x80),
+            D(b, 0x88), D(b, 0xc8), D(b, 0xd0), F(b, 0x60), F(b, 0xb8), D(b, 0x18), D(b, 0x20),
+            *reinterpret_cast<int*>(g + 0x70c8 + 0) ? *reinterpret_cast<int*>(b + 0xfc) : 0);
+      }
+    }
+    // TXKPC_TEST_SAVE=<present>:<file> (tests): save a state there.
+    static const char* test_save = std::getenv("TXKPC_TEST_SAVE");
+    if (test_save && std::strchr(test_save, ':') && g_presents == std::strtoull(test_save, nullptr, 10))
+      Log("test save state: %s\n", arena::SaveFile(std::strchr(test_save, ':') + 1) ? "ok" : arena::g_why.c_str());
     ApplyCamera();
+    StartBonusRequest();
+    PatchRingsStickY();
     PatchLevelSelect();
+    PatchBonusMessage();
     ApplyPlayerName();
     KeepImport();
     arena::MusicReport();

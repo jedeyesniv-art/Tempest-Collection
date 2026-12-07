@@ -305,26 +305,117 @@ void RecordOnce(int kind, const void* p) {
   if (!seen) Record(kind, p);
 }
 
+// RECIPES (2026-12-07): shaders, input layouts and state objects are made the first time the game draws something
+// (the owner's state saved in a warp had 9 the loading session at the title hadn't made yet: stale pointers after the
+// load). Each one's inputs are kept (bytecode / description) and the object kept alive; a state carries them, and a
+// load maps an old object to this session's one with the same recipe, or makes it from the recipe.
+// kind -> 11 input layout, 12 vertex / 13 geometry / 15 pixel / 16 hull / 17 domain / 18 compute shader, 20 blend /
+// 21 depth-stencil / 22 rasterizer / 23 sampler state.
+std::unordered_map<uint32_t, std::pair<int, std::string>> g_recipes;   // object -> (kind, recipe)
+constexpr uint32_t kRecipeMagic = 0x31504352;                          // "RCP1"
+bool RecipeKind(int k) { return k == 11 || (k >= 12 && k <= 18 && k != 14) || (k >= 20 && k <= 23); }
+void KeepRecipe(int kind, void* obj, void* a, void* b, void* c, void* d) {
+  if (!obj || !RecipeKind(kind)) return;
+  std::string r;
+  auto put = [&](const void* p, size_t n) { r.append(static_cast<const char*>(p), n); };
+  if (kind == 11) {   // (descs, count, bytecode, length)
+    const auto* e = static_cast<const D3D11_INPUT_ELEMENT_DESC*>(a);
+    const uint32_t n = uint32_t(uintptr_t(b));
+    put(&n, 4);
+    for (uint32_t i = 0; i < n; ++i) {
+      const uint32_t len = uint32_t(std::strlen(e[i].SemanticName));
+      put(&len, 4);
+      put(e[i].SemanticName, len);
+      const uint32_t f[6] = {e[i].SemanticIndex, uint32_t(e[i].Format), e[i].InputSlot, e[i].AlignedByteOffset,
+                             uint32_t(e[i].InputSlotClass), e[i].InstanceDataStepRate};
+      put(f, sizeof(f));
+    }
+    put(c, uint32_t(uintptr_t(d)));
+  } else if (kind <= 18) {   // (bytecode, length, class linkage)
+    if (c) return;           // (a class linkage can't be made again: none seen)
+    put(a, uint32_t(uintptr_t(b)));
+  } else {
+    static const size_t kSize[] = {sizeof(D3D11_BLEND_DESC), sizeof(D3D11_DEPTH_STENCIL_DESC),
+                                   sizeof(D3D11_RASTERIZER_DESC), sizeof(D3D11_SAMPLER_DESC)};
+    put(a, kSize[kind - 20]);
+  }
+  static_cast<IUnknown*>(obj)->AddRef();   // (kept alive: a state may point at it)
+  AcquireSRWLockExclusive(&g_obj_lock);
+  g_recipes[uint32_t(uintptr_t(obj))] = {kind, std::move(r)};
+  ReleaseSRWLockExclusive(&g_obj_lock);
+}
+// Makes an object from a recipe on the device (through the hooked methods: recorded + recipe kept, as the game's while
+// g_loading). Null if it fails.
+void* MakeFromRecipe(ID3D11Device* dev, int kind, const std::string& r) {
+  void* out = nullptr;
+  const char* p = r.data();
+  HRESULT hr = E_FAIL;
+  if (kind == 11) {
+    if (r.size() < 4) return nullptr;
+    uint32_t n;
+    std::memcpy(&n, p, 4);
+    size_t o = 4;
+    std::vector<std::string> names(n);
+    std::vector<D3D11_INPUT_ELEMENT_DESC> e(n);
+    for (uint32_t i = 0; i < n; ++i) {
+      uint32_t len, f[6];
+      if (o + 4 > r.size()) return nullptr;
+      std::memcpy(&len, p + o, 4);
+      o += 4;
+      if (o + len + sizeof(f) > r.size()) return nullptr;
+      names[i].assign(p + o, len);
+      o += len;
+      std::memcpy(f, p + o, sizeof(f));
+      o += sizeof(f);
+      e[i] = {nullptr, f[0], DXGI_FORMAT(f[1]), f[2], f[3], D3D11_INPUT_CLASSIFICATION(f[4]), f[5]};
+    }
+    for (uint32_t i = 0; i < n; ++i) e[i].SemanticName = names[i].c_str();
+    hr = dev->CreateInputLayout(e.data(), n, p + o, r.size() - o, reinterpret_cast<ID3D11InputLayout**>(&out));
+  } else if (kind == 12) hr = dev->CreateVertexShader(p, r.size(), nullptr, reinterpret_cast<ID3D11VertexShader**>(&out));
+  else if (kind == 13) hr = dev->CreateGeometryShader(p, r.size(), nullptr, reinterpret_cast<ID3D11GeometryShader**>(&out));
+  else if (kind == 15) hr = dev->CreatePixelShader(p, r.size(), nullptr, reinterpret_cast<ID3D11PixelShader**>(&out));
+  else if (kind == 16) hr = dev->CreateHullShader(p, r.size(), nullptr, reinterpret_cast<ID3D11HullShader**>(&out));
+  else if (kind == 17) hr = dev->CreateDomainShader(p, r.size(), nullptr, reinterpret_cast<ID3D11DomainShader**>(&out));
+  else if (kind == 18) hr = dev->CreateComputeShader(p, r.size(), nullptr, reinterpret_cast<ID3D11ComputeShader**>(&out));
+  else if (kind == 20 && r.size() == sizeof(D3D11_BLEND_DESC))
+    hr = dev->CreateBlendState(reinterpret_cast<const D3D11_BLEND_DESC*>(p), reinterpret_cast<ID3D11BlendState**>(&out));
+  else if (kind == 21 && r.size() == sizeof(D3D11_DEPTH_STENCIL_DESC))
+    hr = dev->CreateDepthStencilState(reinterpret_cast<const D3D11_DEPTH_STENCIL_DESC*>(p),
+                                      reinterpret_cast<ID3D11DepthStencilState**>(&out));
+  else if (kind == 22 && r.size() == sizeof(D3D11_RASTERIZER_DESC))
+    hr = dev->CreateRasterizerState(reinterpret_cast<const D3D11_RASTERIZER_DESC*>(p),
+                                    reinterpret_cast<ID3D11RasterizerState**>(&out));
+  else if (kind == 23 && r.size() == sizeof(D3D11_SAMPLER_DESC))
+    hr = dev->CreateSamplerState(reinterpret_cast<const D3D11_SAMPLER_DESC*>(p), reinterpret_cast<ID3D11SamplerState**>(&out));
+  return SUCCEEDED(hr) ? out : nullptr;
+}
+
 // Any other device Create method: every argument is 4 bytes on x86 and the object comes back through the last one.
 template <int I, int N> struct DevHook;
-#define TXKPC_DEVHOOK(N, PARAMS, ARGS)                                                                       \
+#define TXKPC_DEVHOOK(N, PARAMS, ARGS, RARGS)                                                                \
   template <int I> struct DevHook<I, N> {                                                                    \
     static inline HRESULT(STDMETHODCALLTYPE* real)(ID3D11Device* PARAMS, void**) = nullptr;                   \
     static HRESULT STDMETHODCALLTYPE Fn(ID3D11Device* d PARAMS, void** out) {                                 \
       const HRESULT hr = real(d ARGS, out);                                                                   \
-      if (SUCCEEDED(hr) && out && !FromUs(_ReturnAddress())) Record(I, *out);                                 \
+      if (SUCCEEDED(hr) && out && !FromUs(_ReturnAddress())) {                                                \
+        Record(I, *out);                                                                                      \
+        KeepRecipe(I, *out, RARGS);                                                                           \
+      }                                                                                                       \
       return hr;                                                                                              \
     }                                                                                                         \
   };
 #define TXKPC_C ,
-TXKPC_DEVHOOK(0, , )
-TXKPC_DEVHOOK(1, TXKPC_C void* a, TXKPC_C a)
-TXKPC_DEVHOOK(2, TXKPC_C void* a TXKPC_C void* b, TXKPC_C a TXKPC_C b)
-TXKPC_DEVHOOK(3, TXKPC_C void* a TXKPC_C void* b TXKPC_C void* c, TXKPC_C a TXKPC_C b TXKPC_C c)
-TXKPC_DEVHOOK(4, TXKPC_C void* a TXKPC_C void* b TXKPC_C void* c TXKPC_C void* d2, TXKPC_C a TXKPC_C b TXKPC_C c TXKPC_C d2)
+TXKPC_DEVHOOK(0, , , nullptr TXKPC_C nullptr TXKPC_C nullptr TXKPC_C nullptr)
+TXKPC_DEVHOOK(1, TXKPC_C void* a, TXKPC_C a, a TXKPC_C nullptr TXKPC_C nullptr TXKPC_C nullptr)
+TXKPC_DEVHOOK(2, TXKPC_C void* a TXKPC_C void* b, TXKPC_C a TXKPC_C b, a TXKPC_C b TXKPC_C nullptr TXKPC_C nullptr)
+TXKPC_DEVHOOK(3, TXKPC_C void* a TXKPC_C void* b TXKPC_C void* c, TXKPC_C a TXKPC_C b TXKPC_C c,
+              a TXKPC_C b TXKPC_C c TXKPC_C nullptr)
+TXKPC_DEVHOOK(4, TXKPC_C void* a TXKPC_C void* b TXKPC_C void* c TXKPC_C void* d2, TXKPC_C a TXKPC_C b TXKPC_C c TXKPC_C d2,
+              a TXKPC_C b TXKPC_C c TXKPC_C d2)
 TXKPC_DEVHOOK(8, TXKPC_C void* a TXKPC_C void* b TXKPC_C void* c TXKPC_C void* d2 TXKPC_C void* e TXKPC_C void* f
                      TXKPC_C void* g TXKPC_C void* h,
-              TXKPC_C a TXKPC_C b TXKPC_C c TXKPC_C d2 TXKPC_C e TXKPC_C f TXKPC_C g TXKPC_C h)
+              TXKPC_C a TXKPC_C b TXKPC_C c TXKPC_C d2 TXKPC_C e TXKPC_C f TXKPC_C g TXKPC_C h,
+              nullptr TXKPC_C nullptr TXKPC_C nullptr TXKPC_C nullptr)
 #undef TXKPC_C
 #undef TXKPC_DEVHOOK
 template <int I, int N> void HookDev(void** vt) {
@@ -1069,6 +1160,22 @@ bool SaveFile(const char* path) {
     Log("arena: music: %s channel %08x stream %08x at %u ms, volume %.2f%s\n", mr.playing ? "playing" : "none", mr.ch,
         mr.snd, mr.pos_ms, mr.vol, mr.paused ? ", paused" : "");
   }
+  {   // the recipes (optional at load: older states end above)
+    AcquireSRWLockExclusive(&g_obj_lock);
+    const auto recipes = g_recipes;
+    ReleaseSRWLockExclusive(&g_obj_lock);
+    const uint32_t magic = kRecipeMagic, n = uint32_t(recipes.size());
+    z.Put(&magic, 4);
+    z.Put(&n, 4);
+    for (const auto& [ptr, kr] : recipes) {
+      const int32_t kind = kr.first;
+      const uint32_t len = uint32_t(kr.second.size());
+      z.Put(&ptr, 4);
+      z.Put(&kind, 4);
+      z.Put(&len, 4);
+      z.Put(kr.second.data(), len);
+    }
+  }
   const bool ok = z.Finish();
   const long bytes = std::ftell(f);
   const bool closed = std::fclose(f) == 0;
@@ -1119,29 +1226,43 @@ bool LoadFile(const char* path) {
        z.Get(BAD.data(), BAD.size() * 4) && z.Get(&base_exe, 4);
   // The two sessions' start-ups must have laid the heap out alike (the game's stack and registers hold this session's
   // addresses when the load returns to it): every block at the same place with the same class and size.
+  // The baseline is taken at the first Present while a worker thread may still be allocating (2026-12-07: the owner's
+  // state had 6 blocks fewer than a new session - the same 7832-byte objects, made just after the saving session's
+  // baseline). So the two chains are compared as far as both go; the longer one's extra blocks must be in the other
+  // session's later heap too, at the same places (this session's start-up longer: in the saved heap; the saved one
+  // longer: in this session's heap now).
   if (ok) {
     const std::vector<uint32_t>& NB = g_baseline.heap;
-    size_t blocks = 0, bad_at = 0;
-    bool same = BA.size() == NB.size();
-    for (size_t o = ((sizeof(State) + 15) & ~size_t(15)) / 4; same && o + 4 <= BA.size();) {
-      const uint32_t cls = BA[o], size = BA[o + 1], magic = BA[o + 2];
-      if (cls != NB[o] || size != NB[o + 1] || magic != NB[o + 2] || (magic != kMagicUsed && magic != kMagicFree) ||
-          cls >= kClasses) {
+    const bool ours_longer = NB.size() > BA.size();
+    const std::vector<uint32_t>& L = ours_longer ? NB : BA;   // the longer start-up
+    const uint32_t* later = ours_longer ? S.data() : reinterpret_cast<const uint32_t*>(g_base);
+    const size_t later_n = ours_longer ? S.size() : g_st->bump / 4;
+    const size_t common = std::min(BA.size(), NB.size());
+    size_t blocks = 0, extra = 0, bad_at = 0;
+    bool same = true;
+    for (size_t o = ((sizeof(State) + 15) & ~size_t(15)) / 4; o + 4 <= L.size();) {
+      const uint32_t cls = L[o], size = L[o + 1], magic = L[o + 2];
+      const bool in_both = o + 4 <= common;
+      const uint32_t* other = in_both ? (ours_longer ? BA.data() : NB.data()) + o
+                                      : (o + 4 <= later_n ? later + o : nullptr);
+      if (!other || cls != other[0] || size != other[1] || magic != other[2] ||
+          (magic != kMagicUsed && magic != kMagicFree) || cls >= kClasses) {
         same = false;
         bad_at = o * 4;
         break;
       }
-      ++blocks;
+      ++(in_both ? blocks : extra);
       o += (16 + ClassSize(int(cls))) / 4;
     }
     if (!same) {
       Log("arena: %s: refused - this session's start-up laid the heap out differently (sizes %zu / %zu words, first "
-          "difference at +%zx after %zu blocks)\n", path, BA.size(), NB.size(), bad_at, blocks);
+          "difference at +%zx after %zu blocks)\n", path, BA.size(), NB.size(), bad_at, blocks + extra);
       g_why = "This state can't be loaded here";
       std::fclose(f);
       return false;
     }
-    Log("arena: start-up layouts alike (%zu blocks)\n", blocks);
+    Log("arena: start-up layouts alike (%zu blocks; %zu more in %s, made later in the other)\n", blocks, extra,
+        ours_longer ? "this session's" : "the saved one's");
   }
   // the saved buffers, made again
   g_loading = true;
@@ -1175,6 +1296,19 @@ bool LoadFile(const char* path) {
   }
   MusicRec music{};
   const bool have_music = ok && z.Get(&music, sizeof(music)) && music.magic == MusicRec{}.magic;
+  std::unordered_map<uint32_t, std::pair<int, std::string>> old_recipes;   // (states from 2026-12-07 on)
+  if (have_music) {
+    uint32_t magic = 0, n = 0;
+    if (z.Get(&magic, 4) && magic == kRecipeMagic && z.Get(&n, 4) && n < 100000)
+      for (uint32_t i = 0; i < n; ++i) {
+        uint32_t ptr = 0, len = 0;
+        int32_t kind = 0;
+        if (!z.Get(&ptr, 4) || !z.Get(&kind, 4) || !z.Get(&len, 4) || len > (64u << 20)) { ok = false; break; }
+        std::string r(len, '\0');
+        if (!z.Get(r.data(), len)) { ok = false; break; }
+        old_recipes[ptr] = {kind, std::move(r)};
+      }
+  }
   std::fclose(f);
   if (!ok) {
     Log("arena: state file %s unusable\n", path);
@@ -1204,9 +1338,31 @@ bool LoadFile(const char* path) {
     for (const Obj& o : now)
       if (o.kind != 3) now_by_kind[o.kind].push_back(o.ptr);
     std::map<int, size_t> seen;
+    std::map<std::pair<int, std::string>, uint32_t> by_recipe;   // this session's objects by recipe
+    {
+      AcquireSRWLockExclusive(&g_obj_lock);
+      for (const auto& [ptr, kr] : g_recipes) by_recipe.emplace(kr, ptr);
+      ReleaseSRWLockExclusive(&g_obj_lock);
+    }
+    size_t n_recipe_same = 0, n_recipe_made = 0;
     for (const Obj& o : old) {
       if (o.kind == 3) continue;   // buffers: made again from the file
       const size_t k = seen[o.kind]++;
+      if (auto rit = old_recipes.find(o.ptr); rit != old_recipes.end() && rit->second.first == o.kind) {
+        if (objmap.count(o.ptr)) continue;   // (state objects: the same pointer for the same description)
+        if (auto it = by_recipe.find(rit->second); it != by_recipe.end()) {
+          objmap[o.ptr] = it->second;
+          ++n_recipe_same;
+        } else if (void* made = MakeFromRecipe(g_device, o.kind, rit->second.second)) {
+          objmap[o.ptr] = uint32_t(uintptr_t(made));
+          by_recipe.emplace(rit->second, uint32_t(uintptr_t(made)));
+          ++n_recipe_made;
+        } else {
+          ++n_obj_missing;
+          Log("arena: object kind %d #%zu (%08x) could not be made from its recipe\n", o.kind, k, o.ptr);
+        }
+        continue;
+      }
       if (o.kind == 202) {         // a stream: this session's of that name, else a new one
         uint32_t found = 0;
         for (const Obj& n : now)
@@ -1226,6 +1382,9 @@ bool LoadFile(const char* path) {
       if (k < v.size()) objmap[o.ptr] = v[k];
       else { ++n_obj_missing; Log("arena: no counterpart for object kind %d #%zu (%08x)\n", o.kind, k, o.ptr); }
     }
+    if (!old_recipes.empty())
+      Log("arena: recipes: %zu saved, %zu objects found in this session, %zu made\n", old_recipes.size(),
+          n_recipe_same, n_recipe_made);
   }
   if (have_music && Fm().ok()) {
     const FmodCalls& fm = Fm();
