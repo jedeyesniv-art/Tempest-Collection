@@ -73,6 +73,9 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
 ## Where we are (2026-12-07)
+- 2026-12-07 (late night): Tempest 4000 helper keeps the 16:9 width on narrower screens (the Deck's 16:10 cut the 4th
+  warp gem off; owner: keep the width, add height). NOTES.md "T4K 16:9 width". Title tested; play / gems / HUD and the
+  Deck for the owner by hand. Play folder helper refreshed (.2026-12-07.bak). Not released.
 - 2026-12-07 (night): **v1.7.0 released** (latest): arcade Tempest + Tubes spinner / mouse; TxK PC beta states after
   a restart, Vita warps (drift), rings round at the Vita's pace (speed, steering, spin), green path camera. Pushed.
 - 2026-12-07 (late): Tempest arcade + Tubes (t81.exe): mouse / USB spinner controls, as T2K (NOTES.md "T81 spinner /

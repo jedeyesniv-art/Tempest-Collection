@@ -1345,6 +1345,28 @@ emulator) work for T2K? First answer: YES for the 68K game logic - the first por
   Verified: lr ramps 0.073 -> 0.45 over 14 frames, 2-frame ease; aim up -> top lane, left -> left lane.
   Open webs are not verified yet.
 
+### T4K 16:9 width on narrower screens (2026-12-07; a player: the 4th warp gem cut off on the Deck's 16:10)
+- Owner: "keeping the width in tempest is key, and adding height is more helpful" - no setting (T4K_VERT_PLUS=0 in the
+  environment turns it off, for tests).
+- FOUND: every 3D view takes tan(pi/8) (45 degrees vertical; one view tan(x * pi/4)) and divides the width by the
+  render aspect (w / h from [object + 0x2b2c] / [+ 0x2b30]): fixed vertical view = Hor-, a 16:10 screen loses ~10% of
+  the width. The CRT tan (Win10 0x4acb00, Win7-8 0x4acb90) takes and returns xmm0. At start-up the game also stores
+  (w/h)/(16/9) in two globals (0.9 at 16:10; Win10 0x4ddfb4 / 0x4de414) used by 2D HUD layout code (0x4086e0 ...).
+- FIX (src/t4k/xinput_proxy.cpp PatchWideViews / WideTan): the helper finds the view setups by pattern - movsd / mulsd
+  xmm0,[angle = pi/8 or pi/4, float precision!] + call within 16 bytes, and a "2C 2B 00 00" (the width read) within
+  0x80 bytes - 6 views in each exe (Win10 and Win7-8 are different builds: same 6, other addresses). A square view
+  (into a texture, no width read) and an unrelated pi/4 are left alone. The calls go to WideTan: tan x max(1,
+  (16/9) / aspect), the aspect from the game's own object (the global loaded near the width reads, size checked).
+  Log: t4k_autostart.log ("16:9 width: 6 views", "screen W x H ... view height x K").
+- TESTED (a copy of Win10 in logs\t4k_test, saves in Documents\Tempest4000_Savedata backed up to
+  logs\t4k_savebackup and restored - the game always writes there; test runs change UserPrefs): starts clean, title
+  at 1280x800 shows the 16:9 width (smaller, more room above / below; logs\t4k_shots\cmp30.png off vs on), 1280x720
+  unchanged (x 1.0). Test switch T4K_TEST_MODE=1280x800 (the mode instead of the desktop's; with display scaling the
+  game then draws in the window's top-left quarter - test only).
+- NOT TESTED: play (the game ignored injected XInput presses - probably detects pads another way; no attract demo),
+  so the warp gems, the 2D HUD (score / lives use the 0.9 globals) and the Win7-8 build (the Deck's) in play are for
+  the owner by hand.
+
 ### T81 spinner / mouse (2026-12-07; owner: "mouse / spinner controls for Tempest and Tubes")
 - Tubes is a version of t81.exe, so one change covers both. As T2K's: relative mouse X (USB spinners are mice), SDL
   relative mode while on and the menu is closed, counts gathered across presents and handed to the first emulated frame;

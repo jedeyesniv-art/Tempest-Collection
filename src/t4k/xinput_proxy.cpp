@@ -17,6 +17,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cmath>
+#include <cstdint>
 #include <cwchar>
 
 extern "C" IMAGE_DOS_HEADER __ImageBase;   // this DLL's own module (linker-provided)
@@ -88,7 +90,12 @@ bool StartWithDesktopMode(HWND dlg) {
   DEVMODEW dm{};
   dm.dmSize = sizeof(dm);
   EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &dm);
-  const int want_w = int(dm.dmPelsWidth), want_h = int(dm.dmPelsHeight), want_r = int(dm.dmDisplayFrequency);
+  int want_w = int(dm.dmPelsWidth), want_h = int(dm.dmPelsHeight), want_r = int(dm.dmDisplayFrequency);
+  // Test: T4K_TEST_MODE=1280x800 starts at that size instead of the desktop's (e.g. a Steam Deck's screen in a window).
+  if (const char* m = std::getenv("T4K_TEST_MODE")) {
+    int w = 0, h = 0;
+    if (std::sscanf(m, "%dx%d", &w, &h) == 2 && w > 0 && h > 0) { want_w = w; want_h = h; Log("test mode %dx%d\n", w, h); }
+  }
   Log("desktop %dx%d @%d Hz, %d modes in the list\n", want_w, want_h, want_r, n);
   // Score: the desktop's size (exact), else its aspect ratio and the biggest size; then the rate nearest the desktop's.
   int best = -1;
@@ -184,6 +191,113 @@ void HookImport() {
   Log("DialogBoxParamW import not found: nothing hooked\n");
 }
 
+// ---- Full 16:9 width on narrower screens ("Vert+"; 2026-12-07, a player: the fourth warp gem was cut off on the Deck's
+// 16:10 screen; owner: "keeping the width in tempest is key, and adding height is more helpful").
+// The game's 3D views keep a fixed vertical field of view (45 degrees: tan(pi/8); one view takes tan(x * pi/4)) and
+// divide the width by the screen's aspect, so a screen narrower than 16:9 loses picture at the sides (Hor-). Each view
+// setup is: movsd / mulsd xmm0, [angle] ; call tan (the CRT's SSE2 tan: argument and result in xmm0) ; then
+// 1 / (aspect * t) and 1 / t into the projection. We point those tan calls at WideTan, which returns
+// tan * max(1, (16/9) / aspect): the horizontal scale then equals 16:9's and the extra room goes to the height.
+// Found by pattern (the Win10 and Win7-8 exes are different builds): the angle constant is pi/8 or pi/4 and the view
+// reads the render width, [object + 0x2b2c] (height + 0x2b30), within 0x80 bytes - 6 views in each exe (a square
+// view drawn into a texture has no width read and is left alone). The aspect is the game's own: the object pointer is
+// the global the code near those reads loads (mov reg, [global]); checked for a sane size before use.
+// Off: T4K_VERT_PLUS=0 in the environment.
+uintptr_t g_screen_globals[16];
+int g_screen_global_count = 0;
+volatile LONG g_aspect_logged_w = 0, g_aspect_logged_h = 0;
+
+bool ReadScreenSize(int* w, int* h) {
+  for (int i = 0; i < g_screen_global_count; ++i) {
+    __try {
+      const auto obj = *reinterpret_cast<const BYTE* const*>(g_screen_globals[i]);
+      if (!obj) continue;
+      const int ww = *reinterpret_cast<const int*>(obj + 0x2b2c);
+      const int hh = *reinterpret_cast<const int*>(obj + 0x2b30);
+      if (ww >= 320 && ww <= 16384 && hh >= 200 && hh <= 16384) { *w = ww; *h = hh; return true; }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+  }
+  return false;
+}
+
+extern "C" double __cdecl WideTanC(double angle) {
+  const double t = std::tan(angle);
+  int w = 0, h = 0;
+  if (!ReadScreenSize(&w, &h)) return t;
+  const double aspect = double(w) / double(h);
+  const double k = std::max(1.0, (16.0 / 9.0) / aspect);
+  if (InterlockedExchange(&g_aspect_logged_w, w) != w || InterlockedExchange(&g_aspect_logged_h, h) != h)
+    Log("screen %d x %d (aspect %.4f): view height x %.4f\n", w, h, aspect, k);
+  return t * k;
+}
+
+// The game's tan convention: the argument in xmm0, the result in xmm0 (clobbers only the usual scratch registers).
+__declspec(naked) void WideTan() {
+  __asm {
+    sub esp, 8
+    movsd qword ptr [esp], xmm0
+    call WideTanC
+    fstp qword ptr [esp]
+    movsd xmm0, qword ptr [esp]
+    add esp, 8
+    ret
+  }
+}
+
+void PatchWideViews() {
+  const char* off = std::getenv("T4K_VERT_PLUS");
+  if (off && off[0] == '0') { Log("16:9 width: off (T4K_VERT_PLUS=0)\n"); return; }
+  auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+  auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+  const uintptr_t lo = uintptr_t(base), hi = lo + nt->OptionalHeader.SizeOfImage;
+  auto* sec = IMAGE_FIRST_SECTION(nt);
+  BYTE* text = nullptr;
+  size_t size = 0;
+  for (int i = 0; i < nt->FileHeader.NumberOfSections; ++i)
+    if (std::memcmp(sec[i].Name, ".text", 6) == 0) { text = base + sec[i].VirtualAddress; size = sec[i].Misc.VirtualSize; }
+  if (!text) { Log("16:9 width: no .text section\n"); return; }
+  const BYTE kWidth[4] = {0x2c, 0x2b, 0x00, 0x00};   // the displacement of [object + 0x2b2c]
+  int patched = 0;
+  for (size_t i = 0; i + 24 < size; ++i) {
+    const BYTE* p = text + i;
+    if (p[0] != 0xF2 || p[1] != 0x0F || (p[2] != 0x10 && p[2] != 0x59) || p[3] != 0x05) continue;   // movsd/mulsd xmm0,[d]
+    uintptr_t d;
+    std::memcpy(&d, p + 4, 4);
+    if (d < lo || d + 8 > hi) continue;
+    double angle;
+    std::memcpy(&angle, reinterpret_cast<const void*>(d), 8);
+    if (std::fabs(angle - 0.39269908) > 1e-6 && std::fabs(angle - 0.78539816) > 1e-6) continue;   // pi/8, pi/4
+    const BYTE* call = nullptr;
+    for (int j = 8; j < 24; ++j)
+      if (p[j] == 0xE8) { call = p + j; break; }
+    if (!call) continue;
+    const BYTE* from = std::max<const BYTE*>(text, p - 0x80);
+    const BYTE* to = std::min<const BYTE*>(text + size, p + 0x80);
+    const BYTE* width = std::search(from, to, kWidth, kWidth + 4);
+    if (width == to) continue;
+    // The object's global: mov reg, [global] (8B, mod 00 rm 101) or mov eax, [global] (A1) before the site.
+    for (const BYTE* q = from; q + 6 <= p; ++q) {
+      uintptr_t g = 0;
+      if (q[0] == 0x8B && (q[1] & 0xC7) == 0x05) std::memcpy(&g, q + 2, 4);
+      else if (q[0] == 0xA1) std::memcpy(&g, q + 1, 4);
+      if (g < lo || g + 4 > hi) continue;
+      bool known = false;
+      for (int k = 0; k < g_screen_global_count; ++k) known |= g_screen_globals[k] == g;
+      if (!known && g_screen_global_count < 16) g_screen_globals[g_screen_global_count++] = g;
+    }
+    const int32_t rel = int32_t(reinterpret_cast<uintptr_t>(&WideTan) - (uintptr_t(call) + 5));
+    DWORD old = 0;
+    VirtualProtect(const_cast<BYTE*>(call + 1), 4, PAGE_EXECUTE_READWRITE, &old);
+    std::memcpy(const_cast<BYTE*>(call + 1), &rel, 4);
+    VirtualProtect(const_cast<BYTE*>(call + 1), 4, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), call, 5);
+    Log("16:9 width: view at %08x (angle %.4f) -> wide tan\n", unsigned(uintptr_t(call)), angle);
+    ++patched;
+  }
+  Log("16:9 width: %d views, %d object globals\n", patched, g_screen_global_count);
+}
+
 }  // namespace
 
 extern "C" {
@@ -243,6 +357,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
       if (!set_process && !set_thread) Log("DPI aware (old Windows): %s\n", SetProcessDPIAware() ? "yes" : "no");
     }
     HookImport();
+    PatchWideViews();
   }
   return TRUE;
 }
