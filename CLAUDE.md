@@ -76,7 +76,8 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
 - 2026-12-07 (late night, after v1.7.2): **Vulkan (SPIR-V) shaders** for every shader (T3K, T2K / T81 CRT): Direct3D
   12 first, Vulkan when it can't start (TEMPEST_GPU=vulkan: Vulkan first); for the Flip 2 player (begin_boot_worker =
   no Direct3D 12) and Linux / ARM generally. Frogacuda's Android T3K showed the way. NOTES.md "Vulkan (SPIR-V)
-  shaders". Committed, not pushed / released; play folder not refreshed.
+  shaders". **v1.7.3 released** (pushed); play folder refreshed (5 exes, .2026-12-07f.bak). Waiting for the Flip 2
+  player's report; owner to try TEMPEST_GPU=vulkan on the Deck (performance vs Direct3D 12 via vkd3d-proton).
 - 2026-12-07 (night, after v1.7.1): **v1.7.2 released** (latest): T3K start-up failures name their step (message box
   too) for a player whose T3K exits silently on a Retroid Pocket Flip 2 (ROCKNIX / FEX / DXVK). Waiting for their step
   (NOTES.md "T3K start-up failures name their step"). Pushed.
