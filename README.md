@@ -135,7 +135,10 @@ as a launcher. Game files added later go in the bottle (Open C: Drive > Tempest 
 **Tempest (1981)**
 - MAME 0.289, cut down to just the Tempest driver. The vector beams are drawn by us, not MAME: thick, glowing,
   sub-pixel lines at any resolution, with wide-screen framing.
-- Stick or d-pad spins the spinner (with a curve for fine control); mouse spinner supported.
+- Stick or d-pad spins the spinner (with a curve for fine control).
+- Spinner / mouse controls alongside the pad (USB spinners, trackballs, a mouse or the Steam Deck trackpad as a
+  mouse), in both versions: Controls > Spinner / mouse sets the sensitivity and direction; left click fires, right
+  click is the Superzapper.
 - Versions: rev 3 and Tempest Tubes. Save states.
 
 **Tempest 2000**
@@ -211,6 +214,13 @@ as a launcher. Game files added later go in the bottle (Open C: Drive > Tempest 
   earlier "last-logged" scores take it too, and new scores use it at once.
 - The level select offers the levels you have reached, as on the PS Vita (the 2015 demo opened levels 1 - 17,
   and an unreached one started with no lives).
+- Warps and bonus rounds as on the PS Vita (Game > Steering in warps and rings; Original keeps the VR demo's):
+  the warp between levels steers with inertia and up / down inverted, and drifts so you have to work to stay
+  centred (or PS Vita without the drift); the rings round runs at the PS Vita's pace (the VR demo slowed it to
+  about a fifth), with its steering, and the spin rings really spin the course.
+- Green path bonus round: the camera sits near the middle of the tube, so you can see the wall you ride
+  (Game > Green path camera: near the centre, on the tube's axis, or the original on the wall).
+- The bonus round failure message matches the round ("YOU STRAYED FROM THE GREEN PATH" was shown as a missed ring).
 
 **Tempest 4000** (Steam)
 - A small helper (a proxy `xinput1_4.dll`) skips the start-up video mode window and starts at your desktop's
@@ -229,8 +239,7 @@ as a launcher. Game files added later go in the bottle (Open C: Drive > Tempest 
 
 - Space Giraffe: the in-game "hi-res objects" option is not remembered between sessions (a bug in the game itself).
 - TxK: touchscreen input on the Steam Deck is untested.
-- TxK PC beta: VR is tested by a player with PlayStation VR2 (SteamVR) only; loading a save state after the PC
-  restarts is untested.
+- TxK PC beta: VR is tested by a player with PlayStation VR2 (SteamVR) only.
 - Tempest 3000: at 60Hz / 120Hz the framebuffer effects (trails, zooms) are tuned approximations of the original's;
   Original framerate uses the exact per-tick effects.
 
