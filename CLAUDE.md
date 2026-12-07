@@ -76,7 +76,8 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
 - 2026-12-07 (evening): TxK PC beta, owner's feedback on the warp / bonus build: warp DRIFT added (the stick fights
   you; "PS Vita without the drift" choice) and the GREEN PATH CAMERA moved off the tube wall towards the axis (own
   look-at hook; 3 choices). NOTES.md "WARP DRIFT", "GREEN PATH CAMERA". Play folder helper refreshed
-  (.2026-12-07c.bak); owner to try both by hand. Rings round: owner happy.
+  (.2026-12-07c.bak); owner to try both by hand. Then: rings steering numbers as the Vita's (NOTES.md "RINGS VITA
+  vs PC"; play folder .2026-12-07d.bak); only 2 bonus kinds exist.
 - 2026-12-07: TxK PC beta (a player's report): save states refused after a restart fixed (start-up check too strict;
   owner-verified), Vita-style warp steering (inverted + inertia) and rings up / down, bonus failure message fixed,
   test menu "Start a bonus round". NOTES.md "STATE REFUSED ..." and "TxK PC BETA: WARP AND BONUS ROUNDS". Play folder

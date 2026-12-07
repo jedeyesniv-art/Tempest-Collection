@@ -856,6 +856,21 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
     tube_camera 1 (default) = 0.4 of the way out (tube looks centred, ship well inside), 2 = on the axis (whole tube,
     ship near the top edge), 0 = original; glides in over 0.5 s. Shots: logs\tube\cmp.png (rows original / axis /
     0.4). Test switch TXKPC_TUBE_EYE=<f>. Not played by hand. Rings round untouched.
+  - BONUS KINDS: only two in either game (PC update / draw: kind 0 rings, 1 path, anything else does nothing; the Vita's
+    trophies "COMPLETED RINGS / PATH BONUS ROUND"). "TRAVERSE THE SOUL TUNNEL", "SUPER PLEASURE WARP" ... = a ~50-line
+    slogan list. Variants: path 8 layouts (table 0x56dc10, by G+0x60), rings 8 layouts (0x50c590, by G+0x5c). (Owner:
+    T2K / T3K have a third "indentation" round; TxK doesn't - fine unless the player says otherwise.)
+  - RINGS VITA vs PC (owner: "compare to make it more accurate"). Vita update 0x81018e4a (fields 8 bytes lower than the
+    PC's; stick = G+0xe0 / 0xe4 as its warp, no tilt term; rotated by -spin as the PC). Same code shape, different
+    numbers: PC per layout (table 0x50c590: +0x4c x 10 = x top, / 20 = accel; +0x5c x x top = y top, / 20 = accel;
+    layout 0: x 0.002 / 0.04, y 0.006 / 0.12; 3-7 slower), damping 0.9 when centred; Vita FIXED for every layout:
+    x accel 0.005 top 0.2, y accel 0.01 top 0.03, damping 0.95. The 0.97 / 0.0001 / 0.3 / 0.4 terms and the +-4 height
+    stops are alike. (Guess: the VR demo slowed the sideways swing for comfort.) BUILT (helper RingsVita, with
+    warp_steer 1 / 2): the Vita's four written into the round (+0xa48..54, used only by the update; Original puts the
+    layout's own back, computed from the table so a state can't fool it) + 0x40e49f's damping load reads g_rings_damp
+    (0.95 / 0.9; the 0.9 constant is shared by ~20 places). Measured: stick left -> x velocity -0.2 within ~25 frames
+    (was 0.04). Not compared yet: the Vita's ring layouts (its own table, another format, ~0x81070e10), the HUD markers
+    (Vita's HUD reads -vx at +0xa8 as the PC's +0xb8; their scale not compared). Feel: owner / the player.
   - Research tools: TXKPC_WARPLOG=n, TXKPC_BONUSLOG=n (bonus fields + "path" lines: rings / roll), stick test presses stu / std. Scratch:
     pe.py (PE image, refs, disp_uses), vita.py (eboot Thumb disassembly, movw/movt refs), run_beta.py; copies kept
     in logs\txk_research\ (not in git; run_beta.py drives the test copy logs\txxx...\ with env switches).

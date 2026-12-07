@@ -1324,6 +1324,69 @@ void PatchRingsStickY() {
   Log("rings stick: up / down %s\n", g_warp_vita ? "as the PS Vita (inverted)" : "as the demo");
 }
 
+// ---- rings steering as the PS Vita's (2026-12-07; owner: "compare the Vita / PC rings round"). Both updates are the
+// same code (Vita 0x81018e4a, fields 8 bytes lower; PC 0x40e3f7) reading the same stick (Vita G+0xe0 / 0xe4 = PC
+// G+0x108 / 0x10c), rotated by the round's spin, then per game frame: velocity += stick x accel, clamped; x 0.9 per
+// frame while that stick axis is exactly 0. The numbers differ:
+//   PC demo: per layout (8; table 0x50c590, 96 bytes each: +0x4c x 10 = x top, / 20 = x accel; +0x5c x x top = y top,
+//            / 20 = y accel) -> layout 0: x accel 0.002, top 0.04; y accel 0.006, top 0.12 (layouts 3-7 slower); 0.9.
+//   PS Vita: fixed in the code for every layout: x accel 0.005, top 0.2; y accel 0.01, top 0.03; 0.95 (0x81018f40 ..
+//            0x8101912c). So: sideways 2.5x the push and 5x the top speed, up / down a quarter of the top speed,
+//            more coasting. The rest (0.97 / 0.0001 / 0.3 / 0.4 terms, the +-4 height stops) is alike.
+// With "Steering: PS Vita" (warp_steer 1 / 2) RingsVita writes the Vita's four into the round (bonus +0xa48 x top,
+// +0xa4c x accel, +0xa50 y top, +0xa54 y accel: used only by the update; the layout's own are kept and put back for
+// "Original"), and the update's damping load (fld qword [0x519cf0] at 0x40e49f, a 0.9 shared by ~20 other places) reads
+// g_rings_damp instead. Not compared: the Vita's ring layouts (its table 0x81070e10.. has another record format).
+double g_rings_damp = 0.9;
+void RingsVita() {
+  static const BYTE kDemo[6] = {0xdd, 0x05, 0xf0, 0x9c, 0x51, 0x00};   // fld qword ptr [0x519cf0]
+  auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+  if (base != reinterpret_cast<BYTE*>(0x400000)) return;   // (absolute addresses: the fixed-base copy only)
+  BYTE* at = base + (0x40e49f - 0x400000);
+  BYTE fix[6] = {0xdd, 0x05, 0, 0, 0, 0};
+  const uint32_t addr = uint32_t(reinterpret_cast<uintptr_t>(&g_rings_damp));
+  std::memcpy(fix + 2, &addr, 4);
+  if (std::memcmp(at, fix, 6) != 0) {
+    if (std::memcmp(at, kDemo, 6) != 0) {
+      static bool told = false;
+      if (!told) Log("rings: unexpected bytes at 0040e49f: left alone\n");
+      told = true;
+      return;
+    }
+    DWORD old;
+    if (!VirtualProtect(at, 6, PAGE_EXECUTE_READWRITE, &old)) return;
+    std::memcpy(at, fix, 6);
+    VirtualProtect(at, 6, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), at, 6);
+    Log("rings: damping read from the helper\n");
+  }
+  g_rings_damp = g_warp_vita ? 0.95 : 0.9;
+  static BYTE* seen = nullptr;   // the round whose own numbers are kept
+  static float own[4] = {0, 0, 0, 0};
+  __try {
+    BYTE* g = *reinterpret_cast<BYTE**>(0x59381c);
+    BYTE* b = g ? *reinterpret_cast<BYTE**>(g + 0x70c8) : nullptr;
+    if (!b || *reinterpret_cast<int*>(b + 0xc) != 0) { seen = nullptr; return; }
+    auto* f = reinterpret_cast<float*>(b + 0xa48);   // x top, x accel, y top, y accel
+    static const float kVita[4] = {0.2f, 0.005f, 0.03f, 0.01f};
+    if (b != seen) {   // (the layout's own, made as the init 0x40c13a.. does: not read back, a state may hold ours)
+      seen = b;
+      const int layout = *reinterpret_cast<int*>(b + 0xa3c);
+      if (layout < 0 || layout > 7) { seen = nullptr; return; }
+      const BYTE* rec = reinterpret_cast<const BYTE*>(0x50c590 + 96 * layout);
+      own[0] = float(*reinterpret_cast<const float*>(rec + 0x4c) * 10.0);
+      own[1] = float(own[0] / 20.0);
+      own[2] = *reinterpret_cast<const float*>(rec + 0x5c) * own[0];
+      own[3] = float(own[2] / 20.0);
+      Log("rings: layout's steering x %.4f / %.4f, y %.4f / %.4f -> %s\n", own[1], own[0], own[3], own[2],
+          g_warp_vita ? "PS Vita's" : "kept");
+    }
+    std::memcpy(f, g_warp_vita ? kVita : own, sizeof(own));
+  } __except (EXCEPTION_EXECUTE_HANDLER) {
+    seen = nullptr;
+  }
+}
+
 // The test menu's bonus round: the game starts one when [game+0x6f84] is set (checked each frame at 0x431edf, cleared
 // by the starter 0x435730); its kind is the bonus counter's lowest bit ([game+0x6f50]; 0 rings, 1 green path; the
 // init 0x40be60 counts it on). Started mid-level the level's enemies / labels may linger; the round ends as usual.
@@ -1923,6 +1986,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* sc, UINT sync, UINT flags)
     ApplyCamera();
     StartBonusRequest();
     PatchRingsStickY();
+    RingsVita();
     PatchLevelSelect();
     PatchBonusMessage();
     ApplyPlayerName();
