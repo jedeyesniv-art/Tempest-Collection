@@ -464,8 +464,10 @@ void InstallMenu() {
            {"35", "40", "45 (as made)", "50", "55", "60", "65", "70", "75", "80"})->def_value = "40";
   p.Choice("Keep the claw in view", "claw_margin", {"5", "10", "0"}, {"5% from the edge", "10% from the edge", "Off"})
       ->def_value = "5";
-  p.Choice("Steering in warps and rings", "warp_steer", {"1", "0"},
-           {"PS Vita (up / down inverted, warp with inertia)", "Original (VR demo)"});
+  p.Choice("Steering in warps and rings", "warp_steer", {"1", "2", "0"},
+           {"PS Vita (inverted, warp with inertia + drift)", "PS Vita without the drift", "Original (VR demo)"});
+  p.Choice("Green path camera", "tube_camera", {"1", "2", "0"},
+           {"Near the centre (ship in view)", "On the tube's axis", "Original (on the wall)"});
   p.Choice("Score and lives", "hud_edge", {"15", "10", "5", "0"},
            {"15% from the edge", "10% from the edge", "5% from the edge", "As made"})
       ->def_value = "10";
@@ -527,13 +529,22 @@ void FovOnDpad(XINPUT_GAMEPAD& g) {
 // (Vita stick y grows downward; its smoothing not traced). Here, "Warp steering: PS Vita" (warp_steer = 1): in the
 // warp the stick pushes (acceleration, y inverted), friction slows, the position is ours and the game gets a centred
 // stick. A position changed by anything else (a state load, the game's own d-pad term) is taken as it is.
+// DRIFT (owner, 2026-12-07, after trying it: "in TxK Vita the control kind of fights the player a little, it drifts
+// and you need to constantly work to stay centred"): warp_steer = 1 adds a slowly wandering push (two sines per axis,
+// fresh phases each warp; kDrift units/s^2) and a push away from the centre (kPush x position): the middle is a
+// balance point you hold, not a resting place. warp_steer = 2 = PS Vita without the drift. (The Vita's warp code has
+// no drift term of its own - its feel likely comes from the hardware / the Vita's other inputs; this is a stand-in.)
 bool g_warp_vita = true;
+bool g_warp_drift = true;
 void WarpSteer(XINPUT_GAMEPAD& g) {
   static bool active = false;
   static double vx = 0, vy = 0, px = 0, py = 0;
   static LARGE_INTEGER last{};
   static const double kAccel = std::getenv("TXKPC_WARP_ACCEL") ? std::atof(std::getenv("TXKPC_WARP_ACCEL")) : 1.6;
   static const double kFriction = std::getenv("TXKPC_WARP_FRICTION") ? std::atof(std::getenv("TXKPC_WARP_FRICTION")) : 1.4;
+  static const double kDrift = std::getenv("TXKPC_WARP_DRIFT") ? std::atof(std::getenv("TXKPC_WARP_DRIFT")) : 0.8;
+  static const double kPush = std::getenv("TXKPC_WARP_PUSH") ? std::atof(std::getenv("TXKPC_WARP_PUSH")) : 0.4;
+  static double t = 0, ph[4] = {0, 0, 0, 0};
   LARGE_INTEGER now, freq;
   QueryPerformanceCounter(&now);
   QueryPerformanceFrequency(&freq);
@@ -553,14 +564,26 @@ void WarpSteer(XINPUT_GAMEPAD& g) {
       px = cx;
       py = cy;
       active = true;
+      t = 0;
+      uint64_t r = uint64_t(now.QuadPart) * 6364136223846793005ull + 1442695040888963407ull;
+      for (double& p : ph) {
+        r = r * 6364136223846793005ull + 1442695040888963407ull;
+        p = double(r >> 11) / double(1ull << 53) * 6.283185307179586;
+      }
     }
     auto axis = [](SHORT v) {   // -1 .. 1 past a dead zone
       const double a = std::max(-1.0, double(v) / 32767.0), dz = 0.24;
       return std::abs(a) < dz ? 0.0 : (a - std::copysign(dz, a)) / (1 - dz);
     };
     const double sx = axis(g.sThumbLX), sy = -axis(g.sThumbLY);   // (y inverted, as the Vita)
-    vx += (kAccel * sx - kFriction * vx) * dt;
-    vy += (kAccel * sy - kFriction * vy) * dt;
+    double dx = 0, dy = 0;   // the drift's push
+    if (g_warp_drift) {
+      t += dt;
+      dx = kDrift * (0.65 * std::sin(0.83 * t + ph[0]) + 0.35 * std::sin(2.17 * t + ph[1])) + kPush * px;
+      dy = kDrift * (0.65 * std::sin(0.71 * t + ph[2]) + 0.35 * std::sin(1.93 * t + ph[3])) + kPush * py;
+    }
+    vx += (kAccel * sx + dx - kFriction * vx) * dt;
+    vy += (kAccel * sy + dy - kFriction * vy) * dt;
     px += vx * dt;
     py += vy * dt;
     if (px > 2.5 || px < -2.5) { px = std::clamp(px, -2.5, 2.5); vx = 0; }
@@ -950,6 +973,62 @@ constexpr double kSoftZone = 0.2, kGlide = 0.35;
 double g_glide[2] = {0, 0};
 LARGE_INTEGER g_glide_at{};
 
+// ---- the green path's camera (2026-12-07; owner: "the camera tracks the player ... riding the wall of the tube, it
+// makes it hard to actually see that wall; ideally centred in the tube"). Bonus rounds have a camera of their own
+// (0x435830; the main one at 0x4339eb does not run): look-at 0x47cb00 (stdcall: renderer, eye, target, up) called at
+// 0x435c61. Measured (TXKPC_TUBELOG): eye = (sin a, cos a, 0) = ON the wall at the player's angle (path radius 1.2),
+// target (0, cos a, 6), up (0, -1, 0). "Green path camera" moves eye x / y and target y towards the axis, to
+// g_tube_eye of the way out (tube_camera = 1, default: 0.4 - the tube looks centred and the ship stays well inside
+// the screen; 2 = 0, on the axis: the whole tube, the ship near the top edge; 0 = Original, as made; compared in
+// logs\tube\cmp.png), gliding in over kTubeGlide s at the round's start. The rings round (kind 0) is left alone.
+// Monitor mode only. TXKPC_TUBE_EYE=<f> (test) overrides the fraction.
+bool g_tube_centre = true;
+double g_tube_eye = 0.4;
+constexpr double kTubeGlide = 0.5;
+double g_tube_k = 0;
+LARGE_INTEGER g_tube_at{};
+using LookAtFn = void(__stdcall*)(void*, float, float, float, float, float, float, float, float, float);
+LookAtFn g_real_look_at = nullptr;
+void __stdcall HookBonusLookAt(void* r, float a0, float a1, float a2, float a3, float a4, float a5, float a6, float a7,
+                               float a8) {
+  static const char* test_eye = std::getenv("TXKPC_TUBE_EYE");
+  const double eye = test_eye ? std::atof(test_eye) : g_tube_eye;
+  bool path = false;
+  __try {
+    BYTE* g = *reinterpret_cast<BYTE**>(0x59381c);
+    BYTE* b = g ? *reinterpret_cast<BYTE**>(g + 0x70c8) : nullptr;
+    path = g_tube_centre && b && *reinterpret_cast<int*>(b + 0xc) == 1;
+  } __except (EXCEPTION_EXECUTE_HANDLER) {
+  }
+  LARGE_INTEGER now, freq;
+  QueryPerformanceCounter(&now);
+  QueryPerformanceFrequency(&freq);
+  if (!path) {
+    g_tube_k = 0;
+    g_tube_at.QuadPart = 0;
+  } else {
+    if (g_tube_at.QuadPart)
+      g_tube_k = std::min(1.0, g_tube_k + std::clamp(double(now.QuadPart - g_tube_at.QuadPart) / freq.QuadPart, 0.0,
+                                                     0.1) / kTubeGlide);
+    g_tube_at = now;
+    const double k = g_tube_k * g_tube_k * (3 - 2 * g_tube_k);   // (smooth start and end)
+    const float f = float(1 - k * (1 - eye));
+    a0 *= f;
+    a1 *= f;
+    a4 *= f;
+  }
+  static const int every = std::getenv("TXKPC_TUBELOG") ? std::atoi(std::getenv("TXKPC_TUBELOG")) : 0;
+  if (every > 0 && g_presents % every == 0) {
+    static uint64_t last = ~0ull;
+    if (last != g_presents) {
+      last = g_presents;
+      Log("tube %llu: %.3f %.3f %.3f | %.3f %.3f %.3f | %.3f %.3f %.3f\n", (unsigned long long)g_presents, a0, a1, a2,
+          a3, a4, a5, a6, a7, a8);
+    }
+  }
+  g_real_look_at(r, a0, a1, a2, a3, a4, a5, a6, a7, a8);
+}
+
 void KeepClawInView(BYTE* frame, const float* view, const float* proj) {
   auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
   BYTE* g = *reinterpret_cast<BYTE**>(base + (0x59381c - 0x400000));
@@ -1087,6 +1166,9 @@ void ReadCameraSettings() {
   g_hud_edge = float(std::clamp(settings::Num("hud_edge", 10), 0.0, 30.0) / 100);
   g_margin = std::clamp(settings::Num("claw_margin", 5), 0.0, 20.0) / 100;
   g_warp_vita = settings::Num("warp_steer", 1) != 0;
+  g_warp_drift = settings::Num("warp_steer", 1) == 1;
+  g_tube_centre = settings::Num("tube_camera", 1) != 0;
+  g_tube_eye = settings::Num("tube_camera", 1) == 2 ? 0.0 : 0.4;
 }
 
 void InstallCamera() {
@@ -1096,6 +1178,8 @@ void InstallCamera() {
   int n = 0;
   n += RedirectCall(0x433c57, 0x47ed40, reinterpret_cast<void*>(&HookEyeMatPlay));
   n += RedirectCall(0x435964, 0x47ed40, reinterpret_cast<void*>(&HookEyeMat));
+  g_real_look_at = reinterpret_cast<LookAtFn>(base + (0x47cb00 - 0x400000));
+  if (!RedirectCall(0x435c61, 0x47cb00, reinterpret_cast<void*>(&HookBonusLookAt))) Log("camera: bonus hook FAILED\n");
   g_real_pass_proj = reinterpret_cast<PassProjFn>(base + (0x43bc10 - 0x400000));
   if (!RedirectCall(0x434abb, 0x43bc10, reinterpret_cast<void*>(&HookHudProj))) Log("camera: HUD hook FAILED\n");
   Log("camera: %d of 2 eye matrix calls hooked\n", n);
@@ -1824,6 +1908,12 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* sc, UINT sync, UINT flags)
             F(g, 0x108), F(g, 0x10c), D(b, 0x30), D(b, 0x38), D(b, 0x40), D(b, 0x70), D(b, 0x78), D(b, 0x80),
             D(b, 0x88), D(b, 0xc8), D(b, 0xd0), F(b, 0x60), F(b, 0xb8), D(b, 0x18), D(b, 0x20),
             *reinterpret_cast<int*>(g + 0x70c8 + 0) ? *reinterpret_cast<int*>(b + 0xfc) : 0);
+        // the green path's rings (bonus +0x228 + 24 i: x, y, z doubles, 64 of them; current = [+0xa28] - 1) + roll
+        const int cur = (*reinterpret_cast<int*>(b + 0xa28) - 1) & 63;
+        auto R = [&](int i, int k) { return D(b, 0x228 + 24 * (i & 63) + 8 * k); };
+        Log("path %llu: a28 %d roll188 %.3f 1e0 %.3f | r0 %.3f %.3f %.3f | r4 %.3f %.3f %.3f | r16 %.3f %.3f %.3f\n",
+            (unsigned long long)g_presents, cur, F(b, 0x188), F(b, 0x1e0), R(cur, 0), R(cur, 1), R(cur, 2),
+            R(cur + 4, 0), R(cur + 4, 1), R(cur + 4, 2), R(cur + 16, 0), R(cur + 16, 1), R(cur + 16, 2));
       }
     }
     // TXKPC_TEST_SAVE=<present>:<file> (tests): save a state there.

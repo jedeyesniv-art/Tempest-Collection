@@ -840,7 +840,23 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
     rulers' ticks scroll with the position mod 1 (+0x18 / +0x20). What the final game shows: not checked (compare on
     the Vita by hand). Also NOT looked at: rings "spinning like crazy", points for empty space (in my runs points came
     with green rings passed at the centre), the path camera (looks down the tube's middle on a monitor: VR's eye).
-  - Research tools: TXKPC_WARPLOG=n, TXKPC_BONUSLOG=n (bonus fields), stick test presses stu / std. Scratch:
+  - WARP DRIFT (owner, same evening, after trying it: "better but not quite ... in TxK Vita the control fights the
+    player a little, it drifts and you need to constantly work to stay centred"). The Vita's warp update (0x81022aea)
+    adds 0.05 x stick + 0.15 x one other field per axis (x: [r4+0x208], written 0x810244b2 / 0x81024536 as a position
+    difference; y: [r1+0x9c] - [r4+0x210]) - not traced further; the eboot links libSceMotion (tilt) but nothing tied it
+    to the warp. Built a stand-in: warp_steer = 1 adds a wandering push (2 sines per axis, fresh phases each warp,
+    kDrift 0.8 units/s^2) + a push away from the centre (kPush 0.4 x position); warp_steer = 2 = PS Vita without the
+    drift (menu "Steering in warps and rings": 3 choices). TXKPC_WARP_DRIFT / _PUSH for tuning. Measured at 0.55 / 0.35
+    from slot 4 (the warp state), hands off: wanders ~1 unit in 8 s, the warp ends normally. Feel: owner.
+  - GREEN PATH CAMERA (owner: "the camera tracks the player ... riding the wall of the tube, hard to see that wall;
+    ideally centred in the tube"). Bonus rounds have their own frame (0x435830; the main camera 0x4339eb does NOT run:
+    G+0x70 / 0x71a0 frozen): look-at 0x47cb00 at 0x435c61, eye = (sin a, cos a, 0), a = bonus +0xb8 + +0x10 - ON the
+    wall at the player's angle (path radius 1.2), target (0, cos a, 6), up (0, -1, 0) (TXKPC_TUBELOG=n logs them).
+    Helper HookBonusLookAt scales eye x / y + target y towards the axis in green path rounds (kind 1): setting
+    tube_camera 1 (default) = 0.4 of the way out (tube looks centred, ship well inside), 2 = on the axis (whole tube,
+    ship near the top edge), 0 = original; glides in over 0.5 s. Shots: logs\tube\cmp.png (rows original / axis /
+    0.4). Test switch TXKPC_TUBE_EYE=<f>. Not played by hand. Rings round untouched.
+  - Research tools: TXKPC_WARPLOG=n, TXKPC_BONUSLOG=n (bonus fields + "path" lines: rings / roll), stick test presses stu / std. Scratch:
     pe.py (PE image, refs, disp_uses), vita.py (eboot Thumb disassembly, movw/movt refs), run_beta.py; copies kept
     in logs\txk_research\ (not in git; run_beta.py drives the test copy logs\txxx...\ with env switches).
   Play folder helper refreshed (.2026-12-07b.bak = the save-state build). Owner to test by hand.
