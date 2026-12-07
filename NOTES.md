@@ -841,7 +841,8 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
     the Vita by hand). Also NOT looked at: rings "spinning like crazy", points for empty space (in my runs points came
     with green rings passed at the centre), the path camera (looks down the tube's middle on a monitor: VR's eye).
   - Research tools: TXKPC_WARPLOG=n, TXKPC_BONUSLOG=n (bonus fields), stick test presses stu / std. Scratch:
-    pe.py (PE image, refs, disp_uses), vita.py (eboot Thumb disassembly, movw/movt refs).
+    pe.py (PE image, refs, disp_uses), vita.py (eboot Thumb disassembly, movw/movt refs), run_beta.py; copies kept
+    in logs\txk_research\ (not in git; run_beta.py drives the test copy logs\txxx...\ with env switches).
   Play folder helper refreshed (.2026-12-07b.bak = the save-state build). Owner to test by hand.
 - PLAYSTATION / OTHER PADS (2026-12-04; owner: "I can't make my dualsense work" - the game reads only XInput): the
   helper reads SDL's HIDAPI gamepads (DualSense, DualShock 4, Switch Pro ...) as an Xbox pad when no XInput pad is
