@@ -1337,7 +1337,31 @@ void PatchRingsStickY() {
 // +0xa4c x accel, +0xa50 y top, +0xa54 y accel: used only by the update; the layout's own are kept and put back for
 // "Original"), and the update's damping load (fld qword [0x519cf0] at 0x40e49f, a 0.9 shared by ~20 other places) reads
 // g_rings_damp instead. Not compared: the Vita's ring layouts (its table 0x81070e10.. has another record format).
+// SPIN RINGS: both games have the same 8 ring types (PC bonusRing vtable 0x50ce9c, handler 0x412fb9 switch on ring
+// +0x168; Vita 0x8101b148 on +0x140): 1 speed x1.1, 3 flag + timer, 5 / 6 spin speed (bonus +0x14) up / down, 7 / 8
+// sideways kick +-0.1 (+0xf4), else a plain ring. The spin step differs: PC 0.0004 ([0x51a908]), Vita 0.002 (5x) - on
+// the PC the course hardly turns. With PS Vita steering the fadd / fsub at 0x4130bb / 0x4130cf read g_ring_spin.
 double g_rings_damp = 0.9;
+double g_ring_spin = 0.0004;
+// A 6-byte x87 "op qword ptr [abs]" at `at` (exe address; opcode bytes op0 op1, as made reading `demo`) pointed at `to`.
+bool RedirectFpuOperand(uintptr_t at, BYTE op0, BYTE op1, uint32_t demo, const double* to, const char* what) {
+  BYTE* p = reinterpret_cast<BYTE*>(at);
+  BYTE want[6] = {op0, op1, 0, 0, 0, 0}, made[6] = {op0, op1, 0, 0, 0, 0};
+  const uint32_t addr = uint32_t(reinterpret_cast<uintptr_t>(to));
+  std::memcpy(want + 2, &addr, 4);
+  std::memcpy(made + 2, &demo, 4);
+  if (std::memcmp(p, want, 6) == 0) return true;
+  if (std::memcmp(p, made, 6) != 0) {
+    Log("%s: unexpected bytes at %08x: left alone\n", what, unsigned(at));
+    return false;
+  }
+  DWORD old;
+  if (!VirtualProtect(p, 6, PAGE_EXECUTE_READWRITE, &old)) return false;
+  std::memcpy(p, want, 6);
+  VirtualProtect(p, 6, old, &old);
+  FlushInstructionCache(GetCurrentProcess(), p, 6);
+  return true;
+}
 void RingsVita() {
   static const BYTE kDemo[6] = {0xdd, 0x05, 0xf0, 0x9c, 0x51, 0x00};   // fld qword ptr [0x519cf0]
   auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
@@ -1361,6 +1385,14 @@ void RingsVita() {
     Log("rings: damping read from the helper\n");
   }
   g_rings_damp = g_warp_vita ? 0.95 : 0.9;
+  g_ring_spin = g_warp_vita ? 0.002 : 0.0004;
+  static bool spin_tried = false;   // (once: the patch stays)
+  if (!spin_tried) {
+    spin_tried = true;
+    if (RedirectFpuOperand(0x4130bb, 0xdc, 0x05, 0x51a908, &g_ring_spin, "ring spin") &&
+        RedirectFpuOperand(0x4130cf, 0xdc, 0x25, 0x51a908, &g_ring_spin, "ring spin"))
+      Log("rings: spin step read from the helper\n");
+  }
   static BYTE* seen = nullptr;   // the round whose own numbers are kept
   static float own[4] = {0, 0, 0, 0};
   __try {
@@ -1380,6 +1412,15 @@ void RingsVita() {
       own[3] = float(own[2] / 20.0);
       Log("rings: layout's steering x %.4f / %.4f, y %.4f / %.4f -> %s\n", own[1], own[0], own[3], own[2],
           g_warp_vita ? "PS Vita's" : "kept");
+      // Forward speed (bonus +0x80, negative = forward; the speed-up rings x1.1 it): the PC's is the layout's
+      // (table +0x48: 0.01 .. 0.06), the Vita's init stores -0.14 for every layout (0x8101a54e). Set once per round.
+      static const char* test_speed = std::getenv("TXKPC_RINGS_SPEED");
+      double& vz = *reinterpret_cast<double*>(b + 0x80);
+      if (g_warp_vita && vz < 0 && vz > -0.1) {
+        const double was = vz;
+        vz = test_speed ? -std::atof(test_speed) : -0.14;
+        Log("rings: forward speed %.3f -> %.3f\n", -was, -vz);
+      }
     }
     std::memcpy(f, g_warp_vita ? kVita : own, sizeof(own));
   } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -1971,11 +2012,28 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* sc, UINT sync, UINT flags)
             F(g, 0x108), F(g, 0x10c), D(b, 0x30), D(b, 0x38), D(b, 0x40), D(b, 0x70), D(b, 0x78), D(b, 0x80),
             D(b, 0x88), D(b, 0xc8), D(b, 0xd0), F(b, 0x60), F(b, 0xb8), D(b, 0x18), D(b, 0x20),
             *reinterpret_cast<int*>(g + 0x70c8 + 0) ? *reinterpret_cast<int*>(b + 0xfc) : 0);
+        // rings course (+0xa88: 32-byte entries, type at +0x18; 3 = end): the type counts, once per round
+        static BYTE* course_seen = nullptr;
+        if (*reinterpret_cast<int*>(b + 0xc) == 0 && b != course_seen) {
+          course_seen = b;
+          const BYTE* list = *reinterpret_cast<BYTE**>(b + 0xa88);
+          int count[10] = {}, n = 0;
+          std::string seq;
+          for (; list && n < 4000; ++n) {
+            const int t = *reinterpret_cast<const int*>(list + 32 * n + 0x18);
+            if (t >= 0 && t < 10) ++count[t];
+            if (n < 200) seq += char('0' + (t >= 0 && t < 10 ? t : 9));
+            if (t == 3) break;
+          }
+          Log("rings course: layout %d, %d entries; types 0-8: %d %d %d %d %d %d %d %d %d\n  %s\n",
+              *reinterpret_cast<int*>(b + 0xa3c), n + 1, count[0], count[1], count[2], count[3], count[4], count[5],
+              count[6], count[7], count[8], seq.c_str());
+        }
         // the green path's rings (bonus +0x228 + 24 i: x, y, z doubles, 64 of them; current = [+0xa28] - 1) + roll
         const int cur = (*reinterpret_cast<int*>(b + 0xa28) - 1) & 63;
         auto R = [&](int i, int k) { return D(b, 0x228 + 24 * (i & 63) + 8 * k); };
-        Log("path %llu: a28 %d roll188 %.3f 1e0 %.3f | r0 %.3f %.3f %.3f | r4 %.3f %.3f %.3f | r16 %.3f %.3f %.3f\n",
-            (unsigned long long)g_presents, cur, F(b, 0x188), F(b, 0x1e0), R(cur, 0), R(cur, 1), R(cur, 2),
+        Log("path %llu: spin %.3f +%.4f a28 %d roll188 %.3f 1e0 %.3f | r0 %.3f %.3f %.3f | r4 %.3f %.3f %.3f | r16 %.3f %.3f %.3f\n",
+            (unsigned long long)g_presents, F(b, 0x10), F(b, 0x14), cur, F(b, 0x188), F(b, 0x1e0), R(cur, 0), R(cur, 1), R(cur, 2),
             R(cur + 4, 0), R(cur + 4, 1), R(cur + 4, 2), R(cur + 16, 0), R(cur + 16, 1), R(cur + 16, 2));
       }
     }

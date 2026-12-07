@@ -871,6 +871,23 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
     (0.95 / 0.9; the 0.9 constant is shared by ~20 places). Measured: stick left -> x velocity -0.2 within ~25 frames
     (was 0.04). Not compared yet: the Vita's ring layouts (its own table, another format, ~0x81070e10), the HUD markers
     (Vita's HUD reads -vx at +0xa8 as the PC's +0xb8; their scale not compared). Feel: owner / the player.
+  - RINGS COURSES + SPIN + SPEED (owner: "the PC layouts are a little boring - are we missing something? spinning =
+    the rings should rotate?"). Courses: hand-made lists (PC table 0x564f74 -> 8 courses, Vita 0x81083df8 (file
+    0x83df8)); entries 32 bytes: dx, dy doubles, type int at +0x18 (0 ring, 1 speed x1.1, 3 end, 4 gap, 5 / 6 spin
+    faster / slower, 7 / 8 kick +-0.1); the spawner 0x40e0c0 walks it (bonus +0xa88 list, +0xa84 index). SAME 8 courses
+    in both, same order: 0, 3, 5, 6, 7 byte-identical; 1 (same types, other positions), 2 (Vita: fewer speed-ups, one
+    spin ring more), 4 (Vita: fewer speed-ups at the end) differ a little. NOT missing anything. Layout 0 = 33 plain /
+    speed-up entries (the dull one); spin rings in 1, 2 (Vita), 4, 6, 7. Ring handler: PC bonusRing (vtable 0x50ce9c)
+    0x412fb9 switch on +0x168, Vita 0x8101b148 on +0x140 - same cases. THE DIFFERENCES = pace: spin step per spin ring
+    PC 0.0004 / Vita 0.002 (5x); forward speed PC per layout 0.01-0.06 (table +0x48) / Vita -0.14 for all (init
+    0x8101a54e; 4.7x layout 0's 0.03); sideways top 0.04 / 0.2 (5x). Looks like the VR demo slowed the round ~5x for
+    comfort. BUILT with PS Vita steering: spin step via g_ring_spin (fadd / fsub at 0x4130bb / 0x4130cf redirected
+    once, RedirectFpuOperand), forward speed set to -0.14 once per round (TXKPC_RINGS_SPEED=<v> test). Measured on
+    layout 7: speed 0.045 -> 0.14, speed-ups still stack (0.154, 0.169); the hands-off bot misses a ring soon (FAIL).
+    Spin not seen in a run (the bot never flies through a spin ring). The rings' own look: mesh style per layout
+    (0x40c8a0, 8 builders by table 0x56eb48; layout record fields 1-16); the Vita's records (0x8106fc40, 16 floats)
+    have far larger fields 4-6 (e.g. 2.5 / 0.5 / 0.7 vs 0 / 0.05 / 0.07) but its generator differs (a wave shape per
+    layout, table 0x8108874c) - not ported. TXKPC_BONUSLOG also logs "rings course" (type counts) once per round.
   - Research tools: TXKPC_WARPLOG=n, TXKPC_BONUSLOG=n (bonus fields + "path" lines: rings / roll), stick test presses stu / std. Scratch:
     pe.py (PE image, refs, disp_uses), vita.py (eboot Thumb disassembly, movw/movt refs), run_beta.py; copies kept
     in logs\txk_research\ (not in git; run_beta.py drives the test copy logs\txxx...\ with env switches).
