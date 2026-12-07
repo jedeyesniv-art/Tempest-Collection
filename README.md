@@ -226,6 +226,8 @@ as a launcher. Game files added later go in the bottle (Open C: Drive > Tempest 
 - A small helper (a proxy `xinput1_4.dll`) skips the start-up video mode window and starts at your desktop's
   resolution and refresh rate (including 4K at 120 Hz, which the game's own list can't reach).
 - Steam Deck: the music now plays (the launcher points the game at the music files Proton can play).
+- Screens narrower than 16:9 (the Steam Deck's 16:10): the HUD and on-screen text keep their 16:9 layout, so all
+  four warp gems fit on screen (the fourth was cut off), while the play area stays at the game's own size.
 
 **Everywhere**
 - One settings menu layout in every game: Game, Controls, Picture, CRT, Cheats, Return to launcher. Changes are saved
