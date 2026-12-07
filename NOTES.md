@@ -1366,6 +1366,20 @@ emulator) work for T2K? First answer: YES for the 68K game logic - the first por
 - NOT TESTED: play (the game ignored injected XInput presses - probably detects pads another way; no attract demo),
   so the warp gems, the 2D HUD (score / lives use the 0.9 globals) and the Win7-8 build (the Deck's) in play are for
   the owner by hand.
+- OWNER ON THE DECK (same day): the 16:9 width on every view looked "quite zoomed out ... the HUD should be our key".
+  Geometry check (the player's pre-fix shot): the gem row ends 675 px right of centre at 800 high, so even on a real
+  16:9 screen it is only ~2.5% of the width from the edge - one zoom for everything can't make the play area bigger
+  without cutting the gems again. So SPLIT BY VIEW: per-view stubs (WideTan0..7, the order found, the same 6 in both
+  builds) + test switches T4K_VIEW_K=k0,k1,... ("-" = normal) and a view-use count in the log (first 3 minutes of
+  every run; T4K_VIEW_LOG=1 all the time). On the title, each view put back to original in turn
+  (logs\t4k_shots\vk_sheet.png): view 0 = the tunnel behind, view 5 = logo + all text, view 4 no visible change
+  (same routine family as the UI: 0x48ada0, called by the width / 1920 UI function 0x48fc9b). Title uses views 0, 4, 5;
+  1 - 3 only elsewhere (play, we expect).
+- NOW: views 4 + 5 (the overlay) keep the 16:9 width; views 0 - 3 (play area) the game's own framing. Title at 16:10:
+  logo / text margins as at 16:9, tunnel full size (logs\t4k_shots\fin_sheet.png). Still unseen: play - whether the
+  HUD + gems are drawn by view 4 / 5 (if a gem is cut again, they are in a play-area view: the log's view counts in
+  play tell which).
+- Keyboard: the readme says Enter = A, but keys sent from a script (focused window, Alt trick) were ignored too.
 
 ### T81 spinner / mouse (2026-12-07; owner: "mouse / spinner controls for Tempest and Tubes")
 - Tubes is a version of t81.exe, so one change covers both. As T2K's: relative mouse X (USB spinners are mice), SDL

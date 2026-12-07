@@ -202,7 +202,7 @@ void HookImport() {
 // reads the render width, [object + 0x2b2c] (height + 0x2b30), within 0x80 bytes - 6 views in each exe (a square
 // view drawn into a texture has no width read and is left alone). The aspect is the game's own: the object pointer is
 // the global the code near those reads loads (mov reg, [global]); checked for a sane size before use.
-// Off: T4K_VERT_PLUS=0 in the environment.
+// Off: T4K_VERT_PLUS=0 in the environment. Only the overlay views use it now (WideTanC: views 4 + 5).
 uintptr_t g_screen_globals[16];
 int g_screen_global_count = 0;
 volatile LONG g_aspect_logged_w = 0, g_aspect_logged_h = 0;
@@ -221,29 +221,64 @@ bool ReadScreenSize(int* w, int* h) {
   return false;
 }
 
-extern "C" double __cdecl WideTanC(double angle) {
+// Per view (the order found; test: T4K_VIEW_K=k0,k1,... overrides each view's factor, "-" = the normal one) and a
+// count of each view's use, logged every 10 s (test: T4K_VIEW_LOG=1), to tell the HUD's view from the play area's.
+constexpr int kMaxViews = 8;
+double g_view_k[kMaxViews];
+volatile LONG g_view_calls[kMaxViews];
+bool g_view_log = false;
+
+extern "C" double __cdecl WideTanC(int view, double angle) {
   const double t = std::tan(angle);
+  if (view >= 0 && view < kMaxViews) InterlockedIncrement(&g_view_calls[view]);
+  {   // (every run, for the first 3 minutes: which views the title / play use; T4K_VIEW_LOG=1: all the time)
+    static ULONGLONG next = 0, stop = GetTickCount64() + 180000;
+    const ULONGLONG now = GetTickCount64();
+    if (now >= next && (g_view_log || now < stop)) {
+      next = now + 10000;
+      Log("view uses:");
+      for (int i = 0; i < kMaxViews; ++i) Log(" %ld", InterlockedExchange(&g_view_calls[i], 0));
+      Log("\n");
+    }
+  }
   int w = 0, h = 0;
   if (!ReadScreenSize(&w, &h)) return t;
   const double aspect = double(w) / double(h);
-  const double k = std::max(1.0, (16.0 / 9.0) / aspect);
+  // The 16:9 width only for the overlay (views 4 and 5: title logo, text, menus - and, we expect, the HUD with the warp
+  // gems); the play area (views 0 - 3) keeps the game's own framing, as big as the game draws it at this height.
+  // (Owner 2026-12-07 on the Deck, the 16:9 width on every view: "quite zoomed out ... the HUD should be our key".)
+  // Measured on the title at 1280x800: view 0 = the tunnel behind, view 5 = logo + text, view 4 no visible change.
+  const bool overlay = view == 4 || view == 5;
+  double k = overlay ? std::max(1.0, (16.0 / 9.0) / aspect) : 1.0;
+  if (view >= 0 && view < kMaxViews && g_view_k[view] > 0) k = g_view_k[view];
   if (InterlockedExchange(&g_aspect_logged_w, w) != w || InterlockedExchange(&g_aspect_logged_h, h) != h)
-    Log("screen %d x %d (aspect %.4f): view height x %.4f\n", w, h, aspect, k);
+    Log("screen %d x %d (aspect %.4f): view height x %.4f\n", w, h, aspect, std::max(1.0, (16.0 / 9.0) / aspect));
   return t * k;
 }
 
 // The game's tan convention: the argument in xmm0, the result in xmm0 (clobbers only the usual scratch registers).
-__declspec(naked) void WideTan() {
-  __asm {
-    sub esp, 8
-    movsd qword ptr [esp], xmm0
-    call WideTanC
-    fstp qword ptr [esp]
-    movsd xmm0, qword ptr [esp]
-    add esp, 8
-    ret
+// One stub per view, passing its number.
+#define WIDE_TAN_STUB(n)                 \
+  __declspec(naked) void WideTan##n() {  \
+    __asm sub esp, 8                     \
+    __asm movsd qword ptr [esp], xmm0    \
+    __asm push n                         \
+    __asm call WideTanC                  \
+    __asm add esp, 4                     \
+    __asm fstp qword ptr [esp]           \
+    __asm movsd xmm0, qword ptr [esp]    \
+    __asm add esp, 8                     \
+    __asm ret                            \
   }
-}
+WIDE_TAN_STUB(0)
+WIDE_TAN_STUB(1)
+WIDE_TAN_STUB(2)
+WIDE_TAN_STUB(3)
+WIDE_TAN_STUB(4)
+WIDE_TAN_STUB(5)
+WIDE_TAN_STUB(6)
+WIDE_TAN_STUB(7)
+void (*const kWideTan[kMaxViews])() = {WideTan0, WideTan1, WideTan2, WideTan3, WideTan4, WideTan5, WideTan6, WideTan7};
 
 void PatchWideViews() {
   const char* off = std::getenv("T4K_VERT_PLUS");
@@ -259,6 +294,16 @@ void PatchWideViews() {
   if (!text) { Log("16:9 width: no .text section\n"); return; }
   const BYTE kWidth[4] = {0x2c, 0x2b, 0x00, 0x00};   // the displacement of [object + 0x2b2c]
   int patched = 0;
+  g_view_log = std::getenv("T4K_VIEW_LOG") != nullptr;
+  if (const char* list = std::getenv("T4K_VIEW_K")) {   // (test)
+    int i = 0;
+    for (const char* q = list; *q && i < kMaxViews; ++i) {
+      g_view_k[i] = std::atof(q);   // ("-" reads as 0 = the normal factor)
+      q = std::strchr(q, ',');
+      if (!q) break;
+      ++q;
+    }
+  }
   for (size_t i = 0; i + 24 < size; ++i) {
     const BYTE* p = text + i;
     if (p[0] != 0xF2 || p[1] != 0x0F || (p[2] != 0x10 && p[2] != 0x59) || p[3] != 0x05) continue;   // movsd/mulsd xmm0,[d]
@@ -286,13 +331,14 @@ void PatchWideViews() {
       for (int k = 0; k < g_screen_global_count; ++k) known |= g_screen_globals[k] == g;
       if (!known && g_screen_global_count < 16) g_screen_globals[g_screen_global_count++] = g;
     }
-    const int32_t rel = int32_t(reinterpret_cast<uintptr_t>(&WideTan) - (uintptr_t(call) + 5));
+    if (patched >= kMaxViews) break;
+    const int32_t rel = int32_t(reinterpret_cast<uintptr_t>(kWideTan[patched]) - (uintptr_t(call) + 5));
     DWORD old = 0;
     VirtualProtect(const_cast<BYTE*>(call + 1), 4, PAGE_EXECUTE_READWRITE, &old);
     std::memcpy(const_cast<BYTE*>(call + 1), &rel, 4);
     VirtualProtect(const_cast<BYTE*>(call + 1), 4, old, &old);
     FlushInstructionCache(GetCurrentProcess(), call, 5);
-    Log("16:9 width: view at %08x (angle %.4f) -> wide tan\n", unsigned(uintptr_t(call)), angle);
+    Log("16:9 width: view %d at %08x (angle %.4f) -> wide tan\n", patched, unsigned(uintptr_t(call)), angle);
     ++patched;
   }
   Log("16:9 width: %d views, %d object globals\n", patched, g_screen_global_count);
