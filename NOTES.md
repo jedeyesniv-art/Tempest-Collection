@@ -1722,6 +1722,17 @@ classifier (downloaded code) - ask the owner before trying again.
   (SDL seconds, the frame log's clock) samples the main thread's stack each ms and reports the longest gap between
   pictures in the window (needs build\t2k_native.pdb: built with -g -gcodeview); T2KN_NO_VSYNC_TEST=1.
   --quit-after counts GAME time, which jumps when a state loads (the owner's states: ~230 s).
+- "EXCELLENT" ON COLLECTING A POWERUP (owner's save, logs\owner_tri3; both Enhanced and Remaster): 3 pictures of
+  30-37 ms at 1080p, every time. Cause: his scanout puts a see-through hi-res object (the 16-bit Excellent sprite) on
+  the GPU as a "layered" cell {under, over} - but only one deep: where it lands on a cell already layered ("2 MORE
+  FOR WARP") NativeBuffers::composite fell back to resolve_all = read every page back (21 ms, 2/3 of it CPU: merge
+  + the surface clear) and blend on the CPU. Fixed: composite accepts a layered cell underneath (at most 4 deep),
+  scan_gpu writes the chain (under may point at another {under, over}), t2kn_scan.frag.hlsl walks it. Pictures
+  identical to the readback path (difference 0, three moments); no read at that moment now. Only for a renderer
+  that says TriangleRasterizer::nested_layers() (ours): his D3D11 scan shader reads one level, so with
+  t2k_enhanced_d3d11=1 the old readback stays (unchanged behaviour).
+  WRONG FIRST GUESS: an "offset" (CRY add) blend - the stack sampler named composite; a counter per branch showed
+  the real branch. Lesson: tag the callers (return address in resolve) before building a fix.
 
 ## Recipes and lessons
 

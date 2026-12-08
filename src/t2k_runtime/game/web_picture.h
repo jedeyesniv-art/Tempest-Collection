@@ -89,6 +89,7 @@ public:
                               unsigned,unsigned,bool){return false;}
     virtual bool store_page(RasterPage&,const RasterPicture&,unsigned,unsigned,unsigned source_x=0){return false;}
     virtual bool draw_page(RasterPage&,const PhotonField&,unsigned,float){return false;}
+    virtual bool nested_layers() const {return false;}   // (collection) scan_pages walks layered cells under layered
     virtual std::shared_ptr<RasterPicture> scan_pages(const std::array<RasterPage*,3>&,const std::array<RasterPage*,6>&,
         std::span<const uint32_t>,unsigned,unsigned,unsigned){return {};}
     virtual ~TriangleRasterizer()=default;

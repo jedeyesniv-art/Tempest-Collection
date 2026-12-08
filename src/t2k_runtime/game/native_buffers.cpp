@@ -696,7 +696,11 @@ uint32_t NativeBuffers::sample(GameAddress token,uint32_t colour,unsigned x,unsi
 }
 GameAddress NativeBuffers::composite(GameAddress behind,uint16_t backdrop,GameAddress source,uint16_t colour,
         bool transparent,bool offset,bool reflected,std::vector<uint32_t>& mixed,const GameMemory* memory){
-    if(memory && gpu_pages && transparent && !offset && source && (behind || backdrop) && !(behind&layered_cell)){
+    // (collection) A see-through object may also land on one already layered ("Excellent" over "2 MORE FOR
+    // WARP"): the GPU scan walks the chain, so no page is read back (20 ms at 1080p). At most 4 deep.
+    const auto depth=[&](GameAddress t){unsigned d=0;while((t&layered_cell) && d<4){t=mixed[t&~layered_cell];++d;}return d;};
+    if(memory && gpu_pages && transparent && !offset && source && (behind || backdrop) &&
+       (!(behind&layered_cell) || (triangle_renderer && triangle_renderer->nested_layers() && depth(behind)<4))){
         const auto first=GameAddress(mixed.size());
         mixed.insert(mixed.end(),{behind,palette()[backdrop],source|(reflected?mirror_cell:0),palette()[colour]});
         return layered_cell|first;
@@ -772,13 +776,20 @@ bool NativeBuffers::scan_gpu(std::span<const uint16_t> raw,std::span<const GameA
         }
         return result;
     };
+    // a layered cell: two records {under, over}; under may itself be layered (collection: nested, see composite)
+    const auto layered=[&](auto& self,GameAddress token)->std::array<uint32_t,2>{
+        const auto* pair=mixed.data()+(token&~layered_cell);
+        const auto under=(pair[0]&layered_cell)?self(self,pair[0]):descriptor(pair[0],pair[1]);
+        const auto over=descriptor(pair[2],pair[3]);
+        const auto at=uint32_t(map.size()/2);
+        map.insert(map.end(),{under[0],under[1],over[0],over[1]});
+        return {0u,layered_cell|at};
+    };
     for(size_t i=0;i<raw.size();++i){
         const auto token=sources[i];
         if(token&layered_cell){
-            const auto* pair=mixed.data()+(token&~layered_cell);
-            const auto under=descriptor(pair[0],pair[1]),over=descriptor(pair[2],pair[3]);
-            map[2*i+1]=layered_cell|uint32_t(map.size()/2);
-            map.insert(map.end(),{under[0],under[1],over[0],over[1]});
+            const auto cell=layered(layered,token);
+            map[2*i+1]=cell[1];
         }else{
             const auto cell=descriptor(token,palette()[raw[i]]);
             map[2*i]=cell[0];map[2*i+1]=cell[1];

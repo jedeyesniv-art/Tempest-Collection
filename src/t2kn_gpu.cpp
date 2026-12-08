@@ -446,6 +446,8 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
     return true;
   }
 
+  bool nested_layers() const override { return true; }   // t2kn_scan.frag.hlsl walks layered chains
+
   std::shared_ptr<RasterPicture> scan_pages(const std::array<RasterPage*, 3>& layers,
                                             const std::array<RasterPage*, 6>& sides, std::span<const uint32_t> records,
                                             unsigned w, unsigned h, unsigned scale) override {

@@ -100,7 +100,8 @@ PSOutput main(PSInput input) {
   uint2 sub = pos % scale;
   uint2 cell = pos / scale;
   uint2 m = RecordAt(cell.y * info.y + cell.x);
-  if (m.y & 0x20000000u) {
+  // a layered cell: {under, over}; under may be layered again (see-through objects over each other, at most 4)
+  [loop] for (uint d = 0; d < 4 && (m.y & 0x20000000u); ++d) {
     uint index = m.y & 0x1fffffff;
     float4 top = Layer(RecordAt(index + 1), sub, scale);
     if (any(top.rgb > 0)) { output.o_color = top; return output; }
