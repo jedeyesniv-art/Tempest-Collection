@@ -86,12 +86,13 @@ int main(int argc,char** argv){
         t2k_menu::Install(launcher);
         const auto region=VideoRegion::Ntsc;
         Collection host;
-        // Remaster graphics: SDL's GPU renderer (our shaders: the remaster's mode7, the CRT looks), else his D3D11
+        // SDL's GPU renderer (Direct3D 12 / Vulkan) for all three Graphics choices (2026-12-08: his Enhanced on our
+        // back end too); his Direct3D 11 only with the hidden t2k_enhanced_d3d11 = 1 and Enhanced at start
         crt::SetModeDefault(2,2);crt::LoadSettings();
-        if(settings::Num("t2k_enhanced",1)==2)host.make_renderer=crt::CreateRenderer;
+        if(!(settings::Num("t2k_enhanced",1)==1 && settings::Num("t2k_enhanced_d3d11",0)!=0))host.make_renderer=crt::CreateRenderer;
         host.open(region);
         host.gpu_renderer=host.made_renderer;
-        if(host.made_renderer)host.sdl_raster=t2kn_gpu::Create(host.renderer);   // Remaster's new engine
+        if(host.made_renderer)host.sdl_raster=t2kn_gpu::Create(host.renderer);   // our back end (Enhanced + Remaster)
         if(const char* s=std::getenv("T2KN_WINDOW")){   // tests: WxH, the window's size
             int w=0,h=0;if(std::sscanf(s,"%dx%d",&w,&h)==2)SDL_SetWindowSize(host.window,w,h);
         }

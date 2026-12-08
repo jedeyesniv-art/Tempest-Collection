@@ -11,6 +11,12 @@
 
 #include "gpu_shaders.h"
 #include "object_scanout.h"
+#include "shaders/t2kn_blade.dxil.h"
+#include "shaders/t2kn_blade.spirv.h"
+#include "shaders/t2kn_ground.dxil.h"
+#include "shaders/t2kn_ground.spirv.h"
+#include "shaders/t2kn_menu.dxil.h"
+#include "shaders/t2kn_menu.spirv.h"
 #include "shaders/t2kn_feedback.dxil.h"
 #include "shaders/t2kn_feedback.spirv.h"
 #include "shaders/t2kn_glow.dxil.h"
@@ -42,7 +48,7 @@ struct TargetScope {
 class Gpu;
 
 // Counts of the costly calls (T2KN_GPU_STATS=1: logged when the rasterizer goes).
-struct Stats { uint64_t warps = 0, stores = 0, logos = 0, pages = 0, clones = 0, draws = 0, begins = 0, texts = 0, erases = 0, reads = 0, downloads = 0, scans = 0; };
+struct Stats { uint64_t warps = 0, stores = 0, logos = 0, pages = 0, clones = 0, draws = 0, begins = 0, texts = 0, erases = 0, reads = 0, downloads = 0, scans = 0, blades = 0, shots = 0, grounds = 0, menus = 0; };
 Stats g_stats;
 
 struct Picture final : RasterPicture {
@@ -127,6 +133,20 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
   FrameImage fb_source, fb_prior;
   SDL_Texture* fb_upload[2] = {};   // CPU pictures brought up (source, prior)
   SDL_Texture* logo = nullptr;      // the title logo (premultiplied)
+  // his special effects (draw_blade, draw_shot, ground_plane, menu_warp)
+  SDL_GPUShader* blade_shader = nullptr;
+  SDL_GPUShader* ground_shader = nullptr;
+  SDL_GPUShader* menu_shader = nullptr;
+  SDL_GPURenderState* blade_state = nullptr;
+  SDL_GPURenderState* ground_state = nullptr;
+  SDL_GPURenderState* menu_state = nullptr;   // bound to menu_lines
+  std::map<unsigned, SDL_Texture*> shots;     // his shot sprites by variant (premultiplied, with their halo)
+  SDL_Texture* ground_art = nullptr;
+  const uint8_t* ground_from = nullptr;
+  SDL_Texture* menu_art = nullptr;            // the menu picture, 320 x 240
+  SDL_Texture* menu_lines = nullptr;          // 3 x rows: the lines' floats
+  int menu_lines_h = 0;
+  SDL_Texture* smooth = nullptr;              // his triangles drawn at twice the page's size (4 samples a pixel)
   const uint32_t* logo_from = nullptr;
   std::vector<SDL_Vertex> verts;
   SDL_BlendMode additive = SDL_BLENDMODE_INVALID;
@@ -134,8 +154,10 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
   Gpu(SDL_Renderer* r, SDL_GPUDevice* d) : ren(r), device(d) {}
   ~Gpu() override {
     if (SDL_getenv("T2KN_GPU_STATS"))
-      SDL_Log("t2kn_gpu: warps %llu stores %llu logos %llu", (unsigned long long)g_stats.warps,
-              (unsigned long long)g_stats.stores, (unsigned long long)g_stats.logos),
+      SDL_Log("t2kn_gpu: warps %llu stores %llu logos %llu blades %llu shots %llu grounds %llu menus %llu",
+              (unsigned long long)g_stats.warps, (unsigned long long)g_stats.stores, (unsigned long long)g_stats.logos,
+              (unsigned long long)g_stats.blades, (unsigned long long)g_stats.shots, (unsigned long long)g_stats.grounds,
+              (unsigned long long)g_stats.menus),
       SDL_Log("t2kn_gpu: pages %llu clones %llu draws %llu begins %llu texts %llu erases %llu reads %llu downloads %llu scans %llu",
               (unsigned long long)g_stats.pages, (unsigned long long)g_stats.clones, (unsigned long long)g_stats.draws, (unsigned long long)g_stats.begins,
               (unsigned long long)g_stats.texts, (unsigned long long)g_stats.erases, (unsigned long long)g_stats.reads,
@@ -143,8 +165,13 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
     for (auto& [key, state] : scan_states) SDL_DestroyGPURenderState(state);
     for (auto& [key, state] : feedback_states) SDL_DestroyGPURenderState(state);
     if (feedback_shader) SDL_ReleaseGPUShader(device, feedback_shader);
-    for (SDL_Texture* t : {fb_upload[0], fb_upload[1], logo})
+    for (SDL_Texture* t : {fb_upload[0], fb_upload[1], logo, ground_art, menu_art, menu_lines, smooth})
       if (t) SDL_DestroyTexture(t);
+    for (auto& [v, t] : shots) SDL_DestroyTexture(t);
+    for (SDL_GPURenderState* s : {blade_state, ground_state, menu_state})
+      if (s) SDL_DestroyGPURenderState(s);
+    for (SDL_GPUShader* s : {blade_shader, ground_shader, menu_shader})
+      if (s) SDL_ReleaseGPUShader(device, s);
     if (glow) SDL_DestroyGPURenderState(glow);
     if (scan_shader) SDL_ReleaseGPUShader(device, scan_shader);
     if (glow_shader) SDL_ReleaseGPUShader(device, glow_shader);
@@ -178,6 +205,21 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
     fb.num_uniform_buffers = 1;
     feedback_shader = SDL_CreateGPUShader(device, &fb);
     if (!feedback_shader) return false;
+    auto make = [&](const gpushader::Code& code, int samplers, SDL_GPUShader*& shader) {
+      SDL_GPUShaderCreateInfo i{};
+      if (!gpushader::Fill(device, code, i)) return false;
+      i.num_samplers = Uint32(samplers);
+      i.num_uniform_buffers = 1;
+      return (shader = SDL_CreateGPUShader(device, &i)) != nullptr;
+    };
+    if (!make(GPU_SHADER(t2kn_blade), 1, blade_shader) || !make(GPU_SHADER(t2kn_ground), 1, ground_shader) ||
+        !make(GPU_SHADER(t2kn_menu), 2, menu_shader))
+      return false;
+    for (auto [shader, state] : {std::pair{blade_shader, &blade_state}, std::pair{ground_shader, &ground_state}}) {
+      SDL_GPURenderStateCreateInfo info{};
+      info.fragment_shader = shader;
+      if (!(*state = SDL_CreateGPURenderState(ren, &info))) return false;
+    }
     SDL_GPUSamplerCreateInfo s{};
     s.min_filter = s.mag_filter = SDL_GPU_FILTER_NEAREST;
     s.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
@@ -480,6 +522,182 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
     return true;
   }
 
+  // A quad over `area` (page pixels) whose uv are the page pixel coordinates (his shaders' SV_Position).
+  void PixelQuad(SDL_Texture* tex, const SDL_FRect& area) {
+    const SDL_FColor c{1, 1, 1, 1};
+    const float x0 = area.x, y0 = area.y, x1 = area.x + area.w, y1 = area.y + area.h;
+    const SDL_Vertex quad[4] = {{{x0, y0}, c, {x0, y0}}, {{x1, y0}, c, {x1, y0}}, {{x0, y1}, c, {x0, y1}}, {{x1, y1}, c, {x1, y1}}};
+    const int index[6] = {0, 1, 2, 2, 1, 3};
+    SDL_RenderGeometry(ren, tex, quad, 4, index, 6);
+  }
+  // A whole-picture quad with uv 0..1.
+  void FullQuad(SDL_Texture* tex, float w, float h) {
+    const SDL_FColor c{1, 1, 1, 1};
+    const SDL_Vertex quad[4] = {{{0, 0}, c, {0, 0}}, {{w, 0}, c, {1, 0}}, {{0, h}, c, {0, 1}}, {{w, h}, c, {1, 1}}};
+    const int index[6] = {0, 1, 2, 2, 1, 3};
+    SDL_RenderGeometry(ren, tex, quad, 4, index, 6);
+  }
+
+  // The heated claw blade (his draw_blade): over the blade's box, premultiplied.
+  bool draw_blade(RasterPage& raw, const HeatedBlade& blade) override {
+    auto& page = static_cast<Page&>(raw);
+    struct Params { float points[6][4], hues[2][4], heat[4]; } p{};
+    float left = 384, top = 280, right = 0, bottom = 0;
+    for (unsigned f = 0; f < 2; ++f) {
+      const auto& face = blade.faces[f];
+      const auto hue = decode_jaguar_colour(uint16_t(face.chroma * 256 + 255));
+      p.hues[f][0] = hue.red / 255.f, p.hues[f][1] = hue.green / 255.f, p.hues[f][2] = hue.blue / 255.f;
+      for (unsigned i = 0; i < 3; ++i) {
+        const auto& v = face.points[i];
+        float* point = p.points[f * 3 + i];
+        point[0] = v.x, point[1] = v.y, point[2] = v.shade / 255.f;
+        left = std::min(left, v.x), right = std::max(right, v.x), top = std::min(top, v.y), bottom = std::max(bottom, v.y);
+      }
+    }
+    p.heat[0] = blade.lag_x, p.heat[1] = blade.lag_y, p.heat[2] = blade.radius, p.heat[3] = float(page.scale);
+    const float margin = 1 + 3 * (blade.radius + std::hypot(blade.lag_x, blade.lag_y));
+    left = std::clamp(std::floor(left - margin), 0.f, 384.f), right = std::clamp(std::ceil(right + margin), 0.f, 384.f);
+    top = std::clamp(std::floor(top - margin), 0.f, 280.f), bottom = std::clamp(std::ceil(bottom + margin), 0.f, 280.f);
+    if (right <= left || bottom <= top) return true;
+    ++g_stats.blades;
+    const float s = float(page.scale);
+    SDL_SetGPURenderStateFragmentUniforms(blade_state, 0, &p, sizeof p);
+    TargetScope target(ren, page.tex);
+    SDL_SetTextureBlendMode(white, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+    SDL_SetGPURenderState(ren, blade_state);
+    PixelQuad(white, {left * s, top * s, (right - left) * s, (bottom - top) * s});
+    SDL_SetGPURenderState(ren, nullptr);
+    page.bottom = std::max(page.bottom, unsigned(bottom) * page.scale);
+    return true;
+  }
+
+  // An enemy shot (his draw_shot): its 16 x 16 art with a soft halo of its own colours, drawn smooth, premultiplied.
+  bool draw_shot(RasterPage& raw, std::span<const uint8_t> art, unsigned variant, float cx, float cy, float spacing) override {
+    constexpr int side = 26, pad = 5;
+    if (variant >= 2 || art.size() < size_t(2 * (320 * 15 + 16))) return false;
+    SDL_Texture*& texture = shots[variant];
+    if (!texture) {
+      std::array<uint32_t, side * side> pixels{};
+      std::array<std::array<float, 3>, side * side> halo{};
+      for (int y = 0; y < 16; ++y)
+        for (int x = 0; x < 16; ++x) {
+          const auto pos = 2 * (320 * y + x);
+          const uint16_t cry = uint16_t(art[pos] * 256 + art[pos + 1]);
+          if (!cry) continue;
+          const auto c = decode_jaguar_colour(cry);
+          pixels[(pad + y) * side + pad + x] = 0xff000000u | (c.blue << 16) | (c.green << 8) | c.red;
+          for (int j = -pad; j <= pad; ++j)
+            for (int i = -pad; i <= pad; ++i) {
+              const float light = .025f * std::exp(-(i * i + j * j) / 8.f);
+              auto& glow = halo[(pad + y + j) * side + pad + x + i];
+              glow[0] += light * c.red, glow[1] += light * c.green, glow[2] += light * c.blue;
+            }
+        }
+      for (size_t i = 0; i < pixels.size(); ++i)
+        if (!pixels[i]) {
+          const auto& c = halo[i];
+          const auto r = unsigned(std::lround(c[0])), g = unsigned(std::lround(c[1])), b = unsigned(std::lround(c[2]));
+          pixels[i] = r | (g << 8) | (b << 16) | (std::max({r, g, b}) << 24);
+        }
+      texture = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, side, side);
+      if (!texture) return false;
+      SDL_UpdateTexture(texture, nullptr, pixels.data(), side * 4);
+      SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_LINEAR);
+      SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+    }
+    ++g_stats.shots;
+    auto& page = static_cast<Page&>(raw);
+    const float s = float(page.scale), size = side * spacing, left = cx + .5f - size / 2, top = cy + .5f - size / 2;
+    TargetScope target(ren, page.tex);
+    const SDL_FRect dst{left * s, top * s, size * s, size * s};
+    SDL_RenderTexture(ren, texture, nullptr, &dst);
+    page.bottom = std::max(page.bottom, unsigned(std::clamp(std::ceil(top + size), 0.f, 280.f)) * page.scale);
+    return true;
+  }
+
+  // The bonus rounds' ground plane (his ground_plane): 128 rows of the art through the game's row mapping.
+  bool ground_plane(RasterPage& raw, std::span<const uint8_t> art, std::span<const GroundRow> rows, unsigned scale,
+                    unsigned height, bool from_top) override {
+    if (art.size() < 640 * 129) return false;
+    if (art.data() != ground_from || !ground_art) {
+      if (!ground_art) {
+        ground_art = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, 320, 129);
+        if (!ground_art) return false;
+        SDL_SetTextureScaleMode(ground_art, SDL_SCALEMODE_NEAREST);
+        SDL_SetTextureBlendMode(ground_art, SDL_BLENDMODE_NONE);
+      }
+      std::vector<uint32_t> texels(320 * 129);   // red = the first byte, green = the second
+      for (size_t i = 0; i < texels.size(); ++i) texels[i] = 0xff000000u | uint32_t(art[2 * i]) << 16 | uint32_t(art[2 * i + 1]) << 8;
+      SDL_UpdateTexture(ground_art, nullptr, texels.data(), 320 * 4);
+      ground_from = art.data();
+    }
+    struct Params { std::array<GroundRow, 128> rows; uint32_t scale, height, top, pad; std::array<uint32_t, 256> hues; };
+    static const auto hues = [] {
+      std::array<uint32_t, 256> result{};
+      for (unsigned i = 0; i < 256; ++i) {
+        const auto c = decode_jaguar_colour(uint16_t(i * 256 + 255));
+        result[i] = (c.red << 16) | (c.green << 8) | c.blue;
+      }
+      return result;
+    }();
+    static_assert(sizeof(GroundRow) == 16);
+    ++g_stats.grounds;
+    Params p{{}, scale, height, uint32_t(from_top), 0, hues};
+    std::copy_n(rows.begin(), std::min<size_t>(rows.size(), 128), p.rows.begin());
+    auto& page = static_cast<Page&>(raw);
+    SDL_SetGPURenderStateFragmentUniforms(ground_state, 0, &p, sizeof p);
+    TargetScope target(ren, page.tex);
+    SDL_SetGPURenderState(ren, ground_state);
+    PixelQuad(ground_art, {0, float((from_top ? 0 : height - 128) * scale), float(384 * scale), float(128 * scale)});
+    SDL_SetGPURenderState(ren, nullptr);
+    page.bottom = std::max(page.bottom, (from_top ? 128 : height) * scale);
+    return true;
+  }
+
+  // The menu's wave (his menu_warp): each output line along its own line through the 320 x 240 menu picture.
+  bool menu_warp(const FrameImage& texture, const FrameImage& lines, unsigned scale, FrameImage& image, int origin) override {
+    if (texture.width != 320 || texture.height != 240 || texture.rgb.size() < 320 * 240 || lines.width != 3 ||
+        lines.rgb.size() < size_t(3) * lines.height)
+      return false;
+    if (!menu_art) {
+      menu_art = SDL_CreateTexture(ren, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, 320, 240);
+      if (!menu_art) return false;
+      SDL_SetTextureScaleMode(menu_art, SDL_SCALEMODE_NEAREST);
+      SDL_SetTextureBlendMode(menu_art, SDL_BLENDMODE_NONE);
+    }
+    SDL_UpdateTexture(menu_art, nullptr, texture.rgb.data(), 320 * 4);
+    if (!menu_lines || menu_lines_h != int(lines.height)) {
+      if (menu_state) SDL_DestroyGPURenderState(menu_state), menu_state = nullptr;
+      if (menu_lines) SDL_DestroyTexture(menu_lines);
+      menu_lines = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, 3, int(lines.height));
+      if (!menu_lines) return false;
+      menu_lines_h = int(lines.height);
+      const SDL_GPUTextureSamplerBinding bind{GpuTexture(menu_lines), point};
+      SDL_GPURenderStateCreateInfo info{};
+      info.fragment_shader = menu_shader;
+      info.num_sampler_bindings = 1;
+      info.sampler_bindings = &bind;
+      if (!(menu_state = SDL_CreateGPURenderState(ren, &info))) return false;
+    }
+    SDL_UpdateTexture(menu_lines, nullptr, lines.rgb.data(), 3 * 4);
+    ++g_stats.menus;   // (the floats' bits, as they are)
+    const unsigned w = 384 * scale, h = lines.height;
+    auto pic = TakePicture(w, h);
+    if (!pic) return false;
+    const uint32_t params[8] = {w, h, scale, 240, uint32_t(origin), 0, 0, 0};
+    SDL_SetGPURenderStateFragmentUniforms(menu_state, 0, params, sizeof params);
+    {
+      TargetScope target(ren, pic->tex);
+      SDL_SetGPURenderState(ren, menu_state);
+      FullQuad(menu_art, float(w), float(h));
+      SDL_SetGPURenderState(ren, nullptr);
+    }
+    image.width = w, image.height = h;
+    image.rgb.clear();
+    image.gpu = pic;
+    return true;
+  }
+
   // CPU tiles: not offered (his CPU path draws them).
   bool rasterize(std::span<const WebTriangle>, unsigned, TriangleTile&) override { return false; }
 
@@ -740,7 +958,20 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
       }
     });
     if (!f.web.triangles.empty()) {
+      // his pages are multisampled (4 samples): here the triangles go to a target twice the page's size, then
+      // down into the page (linear at half size = the four samples' mean), premultiplied over what's there
+      SDL_Texture* page_target = SDL_GetRenderTarget(ren);
+      float pw = 0, ph = 0;
+      SDL_GetTextureSize(page_target, &pw, &ph);
+      float sw = 0, sh = 0;
+      if (smooth) SDL_GetTextureSize(smooth, &sw, &sh);
+      if (!smooth || sw != 2 * pw || sh != 2 * ph) {
+        if (smooth) Destroy(smooth);
+        smooth = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, int(2 * pw), int(2 * ph));
+        if (smooth) SDL_SetTextureScaleMode(smooth, SDL_SCALEMODE_LINEAR);
+      }
       verts.clear();
+      float top = 1e9f, low = 0;
       for (const auto& tri : f.web.triangles)
         for (unsigned i = 0; i < 3; ++i) {
           const auto& p = tri.points[i];
@@ -753,9 +984,29 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
           vx.tex_coord = {0, 0};
           verts.push_back(vx);
           lowest = std::max(lowest, vx.position.y);
+          top = std::min(top, vx.position.y), low = std::max(low, vx.position.y);
         }
       SDL_SetTextureBlendMode(white, SDL_BLENDMODE_NONE);
-      SDL_RenderGeometry(ren, white, verts.data(), int(verts.size()), nullptr, 0);
+      if (smooth) {
+        // the rows they touch only (a page is mostly empty)
+        const float y0 = std::clamp(std::floor(top) - 2, 0.f, ph), y1 = std::clamp(std::ceil(low) + 2, 0.f, ph);
+        if (y1 > y0) {
+          SDL_SetRenderTarget(ren, smooth);
+          const SDL_Rect band{0, int(2 * y0), int(2 * pw), int(2 * (y1 - y0))};
+          SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+          SDL_SetRenderDrawColor(ren, 0, 0, 0, 0);
+          const SDL_FRect fband{float(band.x), float(band.y), float(band.w), float(band.h)};
+          SDL_RenderFillRect(ren, &fband);
+          for (auto& v : verts) v.position.x *= 2, v.position.y *= 2;
+          SDL_RenderGeometry(ren, white, verts.data(), int(verts.size()), nullptr, 0);
+          SDL_SetRenderTarget(ren, page_target);
+          SDL_SetTextureBlendMode(smooth, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+          const SDL_FRect src{0, 2 * y0, 2 * pw, 2 * (y1 - y0)}, dst{0, y0, pw, y1 - y0};
+          SDL_RenderTexture(ren, smooth, &src, &dst);
+        }
+      } else {
+        SDL_RenderGeometry(ren, white, verts.data(), int(verts.size()), nullptr, 0);
+      }
     }
     glow_quads([&](auto& append) {
       for (const auto& b : f.web.beams) append(b.first, b.last, b.chroma, b.weight, false);

@@ -67,8 +67,12 @@ struct Collection : Window {
     // pipeline with our pages on SDL's GPU renderer (t2kn_gpu.h) in place of the bridge.
     std::unique_ptr<TriangleRasterizer> sdl_raster;
     // (t2k_remaster_engine = 0: the bridge - hidden, for our comparisons; the new engine is the default)
-    bool new_engine()const{return sdl_raster && remaster_graphics() && settings::Num("t2k_remaster_engine",1)!=0;}
-    bool light_trails()const{return crt::Mode()==2 && settings::Num("t2k_trail_layers",1)!=0;}
+    bool remaster_engine()const{return sdl_raster && remaster_graphics() && settings::Num("t2k_remaster_engine",1)!=0;}
+    // His Enhanced on the same back end in his style (2026-12-08: Direct3D 12 / Vulkan, so Linux too); his Direct3D
+    // 11 renderer stays as a hidden choice (t2k_enhanced_d3d11 = 1: chosen at start, as before)
+    bool enhanced_engine()const{return sdl_raster && settings::Num("t2k_enhanced",1)==1;}
+    bool new_engine()const{return remaster_engine() || enhanced_engine();}
+    bool light_trails()const{return remaster_engine() && crt::Mode()==2 && settings::Num("t2k_trail_layers",1)!=0;}
     bool enhanced_graphics()const override{return (settings::Num("t2k_enhanced",1)==1 && !gpu_renderer) || new_engine();}
     bool gpu_frames()const override{return new_engine() || Window::gpu_frames();}
     TriangleRasterizer* triangle_renderer()override{
@@ -86,7 +90,8 @@ struct Collection : Window {
         look.light_layer=light_trails();
         // (T2KN_ENGINE_STYLE=frogacuda: his look on this back end, to compare with his Direct3D 11)
         const char* s=SDL_getenv("T2KN_ENGINE_STYLE");
-        t2kn_gpu::SetStyle(*sdl_raster,s && !SDL_strcmp(s,"frogacuda")?t2kn_gpu::Style::frogacuda:t2kn_gpu::Style::remaster,look);
+        const bool his=enhanced_engine() || (s && !SDL_strcmp(s,"frogacuda"));
+        t2kn_gpu::SetStyle(*sdl_raster,his?t2kn_gpu::Style::frogacuda:t2kn_gpu::Style::remaster,look);
         return sdl_raster.get();
     }
     FrameImage last_frame;   // new engine: the picture shown last (repaints)
@@ -105,7 +110,8 @@ struct Collection : Window {
         SDL_SetTextureScaleMode(tex,SDL_SCALEMODE_LINEAR);SDL_SetTextureBlendMode(tex,SDL_BLENDMODE_NONE);
         crt::LoadSettings();
         SDL_Texture* feed=light_trails()?t2kn_gpu::LightTexture(*last_frame.gpu):nullptr;
-        if(crt::Mode()>0)crt::DrawPicture(renderer,tex,dst,float(cells),float(rows),feed);
+        // the CRT is Remaster's (owner: his Enhanced is shown plain)
+        if(remaster_engine() && crt::Mode()>0)crt::DrawPicture(renderer,tex,dst,float(cells),float(rows),feed);
         else SDL_RenderTexture(renderer,tex,nullptr,&dst);
         if(menu::Shown())menu::Draw(renderer,ww,wh);
         menu::DrawToast(renderer,ww,wh,SDL_GetTicksNS());
@@ -125,8 +131,8 @@ struct Collection : Window {
     void before_scan(GameMemory& m) override{
         const int graphics=int(settings::Num("t2k_enhanced",1));
         if(graphics_seen>=0 && graphics!=graphics_seen){
-            // the renderer was chosen at start (Enhanced: Direct3D 11; Remaster + CRT: the GPU renderer)
-            if(graphics==1 && gpu_renderer)menu::Toast("Enhanced graphics: restart Tempest 2000 to use them",SDL_GetTicksNS());
+            // the renderer is chosen at start: SDL's GPU renderer (all three), or his Direct3D 11 (hidden setting)
+            if(graphics==1 && gpu_renderer && !sdl_raster)menu::Toast("Enhanced graphics: restart Tempest 2000 to use them",SDL_GetTicksNS());
             if(graphics==2 && !gpu_renderer)menu::Toast("Remaster: restart Tempest 2000 for the CRT looks",SDL_GetTicksNS());
         }
         graphics_seen=graphics;
@@ -187,14 +193,18 @@ struct Collection : Window {
         if(remaster_cry.empty() || !present_remaster(remaster_cry))present();
     }
     unsigned viewport_width(unsigned base)const override{return enhanced_graphics()?Window::viewport_width(base):base;}
-    FeedbackShader* menu_shader() override{return enhanced_graphics() && !new_engine()?Window::menu_shader():nullptr;}
+    FeedbackShader* menu_shader() override{
+        if(new_engine())return t2kn_gpu::Feedback(*sdl_raster);
+        return enhanced_graphics()?Window::menu_shader():nullptr;
+    }
     FeedbackShader* feedback_shader() override{
-        if(new_engine())return t2kn_gpu::Feedback(*sdl_raster);   // the melts on the GPU, at the pages' resolution
+        if(enhanced_engine())return settings::Num("t2k_bicubic_feedback",1)!=0?t2kn_gpu::Feedback(*sdl_raster):nullptr;
+        if(new_engine())return t2kn_gpu::Feedback(*sdl_raster);   // the title's history on the GPU, at the pages' resolution
         return enhanced_graphics() && settings::Num("t2k_bicubic_feedback",1)!=0?Window::feedback_shader():nullptr;
     }
-    bool enhanced_models() const override{return new_engine() || (enhanced_graphics() && settings::Num("t2k_solid_models",1)!=0);}
-    bool enhanced_web() const override{return new_engine() || (enhanced_graphics() && settings::Num("t2k_vector_web",1)!=0);}
-    bool enhanced_stars() const override{return new_engine() || (enhanced_graphics() && settings::Num("t2k_photon_stars",1)!=0);}
+    bool enhanced_models() const override{return remaster_engine() || (enhanced_graphics() && settings::Num("t2k_solid_models",1)!=0);}
+    bool enhanced_web() const override{return remaster_engine() || (enhanced_graphics() && settings::Num("t2k_vector_web",1)!=0);}
+    bool enhanced_stars() const override{return remaster_engine() || (enhanced_graphics() && settings::Num("t2k_photon_stars",1)!=0);}
     unsigned display_rate() const override{const auto cap=settings::Num("t2k_frame_cap",0);
         return cap==30 || cap==60 || cap==120 ? std::min(monitor_millihz,unsigned(cap*1000)) : monitor_millihz;}
     Clock::time_point wall_deadline(uint64_t cycle,unsigned hz) const{

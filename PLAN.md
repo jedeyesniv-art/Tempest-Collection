@@ -93,6 +93,23 @@ PLAN (each step leaves every Graphics choice working):
 5. Remove the bridge: gpu_capture, CallerScope, draw_vex / draw_solid / draw_caller, scan_skip, the source_location
    parameter, before_scan / after_scan, t2kn_remaster.cpp, t2kn_view.cpp.
 Gains: true per-picture motion at 120 Hz (no blend lag), no ROM addresses, nothing decoded back from GPU numbers.
+6. His Enhanced on our back end - DONE 2026-12-08 (owner: "could we update his to D3D12 and Vulkan like ours?
+   ... his won't work for the linux system"). All three Graphics choices now start on SDL's GPU renderer
+   (Direct3D 12 / Vulkan), so switching between them is instant (no restart). Enhanced = the new engine in his
+   style; his Direct3D 11 renderer is untouched and stays as a hidden choice (t2k_enhanced_d3d11 = 1, picked at
+   start with Enhanced). His four specials ported as fragment shaders, line for line: t2kn_blade (draw_blade: the
+   claw is a heated blade), t2kn_ground (ground_plane: bonus rounds), t2kn_menu (menu_warp: the game-type menu's
+   wave, his compute shader) + draw_shot (his shot sprite + halo as a texture). His 4x multisampled triangles =
+   drawn at twice the page's size, then halved (the rows they touch only). Checked against his D3D11 at 1280x720
+   (his window comes out 1278 wide: compare with a 1-px shift): the owner's power-up state 0.07/255 mean, 0.03% of
+   lit pixels off by > 32 (was 0.3/255 before the supersampling); scripted play 0.05; the menu warp 0.10 / 0%;
+   Vulkan 0.08. CPU 50 s attract 1080p: 19.1 s (his D3D11 17.8 s). NOT SEEN on screen yet: draw_shot (only some
+   enemies' shots: source 0x83f400) and ground_plane (bonus rounds) - the scripted runs reach neither; the call
+   counters (T2KN_GPU_STATS=1: blades / shots / grounds / menus) say when they run. Test states: tests	2kn_state.cpp
+   with T2KN_STATE_WRITE=<dir> keeps its states (at3 = the game-type menu, at25 / 40 / 60 = play).
+   CRT: Remaster's alone (owner 2026-12-08: "Frog's Enhanced version should run with it off by default. Only our
+   Remastered version gets the CRT++"): Enhanced and Original are shown plain, the CRT section shows only with
+   Remaster.
 
 ## Tempest Collection (owner's plan 2026-11-13)
 The project is now a Tempest collection: one launcher, each game the best version of itself.
