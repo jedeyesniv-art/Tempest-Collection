@@ -2,6 +2,7 @@
 #define NOMINMAX
 #endif
 #include "collection_crt.h"
+#include "crt_menu.h"
 #include "settings.h"
 #ifdef _WIN32
 #include "crt_programs.h"
@@ -116,7 +117,7 @@ struct CollectionCrt::State{
         if(lights)check(device->CreateShaderResourceView(lights,nullptr,&light));
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);ctx->VSSetShader(vertex.Get(),nullptr,0);
         ctx->PSSetConstantBuffers(0,1,constants.GetAddressOf());ID3D11SamplerState* samplers[6];std::fill_n(samplers,6,sampler.Get());ctx->PSSetSamplers(0,6,samplers);
-        auto num=[](const char* k,double d){return float(settings::Num(k,d));};
+        auto num=[](const char* k,double d){return float(settings::Num(k,crt_menu::Default(k,d)));};   // (collection) T2K defaults
         auto* picture=source.Get();D3D11_TEXTURE2D_DESC td;texture->GetDesc(&td);
         Ptr<ID3D11ShaderResourceView> raster,web,stars;
         if(layered){

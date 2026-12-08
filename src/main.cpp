@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "controls.h"
+#include "crt_menu.h"
 #include "pads.h"
 #include "gpulog.h"
 #include "jagsurvey.h"
@@ -422,6 +423,7 @@ int main(int argc, char** argv) {
   if (from_launcher) runlog::Start(fs::absolute(userdata), app);   // no console: userdata\logs\<app>.log
   fs::create_directories(userdata);
   settings::Load((fs::path(userdata) / "settings.txt").string());
+  crt_menu::UseT2kDefaults();   // the owner's Remaster CRT++ tune
   volume::Init(fs::absolute(userdata), app);
   for (auto& [k, v] : sets) settings::Set(k, v);
   t2k_menu::Install(from_launcher);

@@ -1,5 +1,6 @@
 #include "collection_window.h"
 #include "runlog.h"
+#include "crt_menu.h"
 namespace {
 std::vector<uint8_t> cartridge(const fs::path& file){
     std::ifstream in(file,std::ios::binary|std::ios::ate);
@@ -86,6 +87,7 @@ int main(int argc,char** argv){
         fs::create_directories(userdata);
         if(launcher)runlog::Start(fs::absolute(userdata),"t2k_native"); // (collection) userdata\logs\t2k_native.log
         settings::Load((userdata/"settings.txt").string());
+        crt_menu::UseT2kDefaults();   // (collection) the owner's Remaster CRT++ tune
         volume::Init(userdata,"t2k");
         const auto region=VideoRegion::Ntsc;
         Collection host;host.open(region);
