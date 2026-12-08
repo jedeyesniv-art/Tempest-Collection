@@ -120,6 +120,39 @@ Gains: true per-picture motion at 120 Hz (no blend lag), no ROM addresses, nothi
    Enhanced, Enhanced -> Remaster and Remaster -> Original -> Remaster all equal a run started in the target mode
    (0.00 - 0.01/255). The bridge's capture no longer runs alongside the new engine (it did in Remaster).
 
+## Native T2K: parked and next (2026-12-08)
+Parked by the owner: Frogacuda is working on a NEW VERSION of his native T2K (big performance improvements, he
+says). Integrate that first, then carry on with the items below.
+
+MERGING HIS NEW VERSION (as for T3K: frog-stable / frog-r3):
+- Local branch frog-t2k-v1 = commit 2dfa1d7, his game files exactly as received (checked byte for byte against
+  Downloads\Tempest-2000-Native-Source.zip). Our changes to his game code since: 20 files, +291 / -19 lines
+  (save states, draw roles, rebuild_graphics, nested layered cells, hooks); app: 4 files, +403.
+- Recipe: branch from frog-t2k-v1, copy his new src\ over src\t2k_runtime\game (and app\ where it applies),
+  commit "as received", merge into main; resolve only where both changed the same lines.
+- Then: ctest (t2kn_state), python -I tools\t2kn_pictures_check.py (needs his NEW original src as the reference),
+  frame times on the owner's states (T2KN_FRAMETIMES; logs\owner_tri3, logs\owner_bonus, logs\owner_pup2)
+  against the current build, to measure his speed claim. Likely real work: his page / rasterizer interface if it
+  changed (t2kn_gpu.cpp implements TriangleRasterizer + FeedbackShader), his four D3D11 specials (blade, shot,
+  ground, menu warp: ported line for line), the state archive if his game data changed (old states then refused).
+
+OPEN ITEMS (owner's reports, not fixed):
+- BLACK BAND AT THE TOP (owner: "cuts off a row of pixels at the top", all screens, seen in the bonus round,
+  state logs\owner_bonus\bonus.state): measured at 1440x1080: the top 40 px are black in Remaster, Enhanced AND
+  Original (9 Jaguar lines of 240, 4.5 px each; Original 41, hi-res 40). So it is the cartridge framing in his
+  engine (first_line = word 0x18d32 + 2; cartridge_boot.cpp: y 266, height 241), not the hi-res modes. The
+  emulated t2k.exe title is lit from line 6 to 237 of 240; native's from about 9 to 239 (the swirl reaches the
+  bottom edge): native may sit about 3 lines lower - NOT confirmed (my one alignment attempt compared different
+  moments). Next: same screen, same moment in both (a static screen), compare line by line; then decide: shift
+  to match the Jaguar, or crop the overscan lines (a TV hides them).
+- BONUS ROUND CLOUD CUT AT THE SIDES at the top of the screen in 4:3 (later in the bonus round): not looked at.
+- A 15-20 ms picture about every 0.25 s in play (both modes; frame log, before the nested-layer fix too).
+
+NEXT (offered, owner to confirm the order): delete the bridge (remaster.cpp + glue; m7 / scar shaders go with it);
+shaders stored as binary (#embed) + DXIL stripped (-Qstrip_debug -Qstrip_reflect: 138 -> 95 KB measured) - all
+programs, smoke test; then a slimmer zip for Frogacuda (shader headers 1.75 MB of hex text = 285 KB of bytes;
+that is what read as "800% more code").
+
 ## Tempest Collection (owner's plan 2026-11-13)
 The project is now a Tempest collection: one launcher, each game the best version of itself.
 1. **Tempest 2000** (Jaguar, 1994): done in this repo (remaster renderer, smooth motion, stick controls).
