@@ -63,9 +63,12 @@ struct CollectionCrt::State{
         auto pixel=[&](const char* s,auto& out){auto b=compile(s,"ps_5_0");check(device->CreatePixelShader(b->GetBufferPointer(),b->GetBufferSize(),nullptr,&out));};
         pixel(crt_program,crt);pixel(glow_program,linear);pixel(psy_trail_program,trail);pixel(psy_mix_program,mix);
         pixel(R"(Texture2D src;SamplerState s;float4 main(float4 pos:SV_Position,float4 colour:TEXCOORD0,float2 uv:TEXCOORD1):SV_Target{return src.Sample(s,uv);})",blit);
+        // (collection) Each glow level as the collection's crt.cpp makes it - the look the owner tuned CRT+ / CRT++ to
+        // (measured 2026-12-08): of its four quarter-strength copies only the last lands on SDL's GPU renderer, so a
+        // level is a quarter of the one above, shifted half a pixel. The halation is about a tenth of a true pyramid's.
         pixel(R"(Texture2D src;SamplerState s;cbuffer Size{float2 halfpixel;};
-            float4 main(float4 pos:SV_Position,float4 colour:TEXCOORD0,float2 uv:TEXCOORD1):SV_Target{float2 h=halfpixel;
-            return .25*(src.Sample(s,uv+h)+src.Sample(s,uv-h)+src.Sample(s,uv+h*float2(1,-1))+src.Sample(s,uv+h*float2(-1,1)));})",downsample);
+            float4 main(float4 pos:SV_Position,float4 colour:TEXCOORD0,float2 uv:TEXCOORD1):SV_Target{
+            return .25*src.Sample(s,uv-halfpixel);})",downsample);
         pixel(R"(Texture2D full:register(t0),base:register(t1);SamplerState s;
             float4 main(float4 p:SV_Position,float4 c:TEXCOORD0,float2 uv:TEXCOORD1):SV_Target{
             return float4(max(0,full.Sample(s,uv).rgb-base.Sample(s,uv).rgb),1);})",extract);
