@@ -67,6 +67,10 @@ void Install(bool from_launcher,bool enhanced_available) {
   p.Choice("Render resolution", "t2k_render_res", {"0","1440","1080","720"}, {"Screen's own","1440p","1080p","720p"});
   auto enhanced = [enhanced_available] { return enhanced_available && settings::Num("t2k_enhanced",1)==1; };
   auto rem = [enhanced_available]{return enhanced_available && settings::Num("t2k_enhanced",1)==2;};
+  // (collection) the Enhanced / Remaster pages' antialiasing: Off = about a third less work for the graphics card
+  // (the Steam Deck). Takes effect at the next start (collection_window.h page_samples).
+  p.Choice("Antialiasing (next start)", "t2k_antialias", {"4","2","1"}, {"4x","2x","Off"})->when =
+      [enhanced_available] { return enhanced_available && settings::Num("t2k_enhanced",1)!=0; };
   p.Sub("Fine-tune remaster");
   p.Number("Beam width", "remaster_line_width", .5, 5, .1, "%.1f", 1.5)->when = rem;
   p.Number("Particle size (x original)", "remaster_particle_size", 0.5, 3.0, 0.1, "%.1f", 1.4)->when = rem;

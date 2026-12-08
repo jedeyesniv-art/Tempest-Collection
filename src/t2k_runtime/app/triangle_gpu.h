@@ -8,6 +8,7 @@
 #include <bit>
 #include "object_scanout.h"
 #include "d3d_picture.h"
+#include "gpu_timer.h"
 #include <d3d11_1.h>
 #include <d3dcompiler.h>
 #include <wrl/client.h>
@@ -50,7 +51,7 @@ private:
     unsigned glow_capacity_=0;
     std::vector<GlowVertex> glow_vertices_;
     struct Target {
-        unsigned width=0,height=0;
+        unsigned width=0,height=0,samples=0;
         Ptr<ID3D11Texture2D> msaa,resolved,read;
         Ptr<ID3D11RenderTargetView> view;
         Ptr<ID3D11ShaderResourceView> srv;
@@ -64,6 +65,10 @@ private:
     Ptr<ID3D11Buffer> buffer_;
     std::vector<Vertex> vertices_;
     unsigned capacity_=0,samples_=4;
+public:
+    // (collection) the pages' antialiasing samples, set before the renderer starts (the Antialiasing setting).
+    void request_samples(unsigned n){if(!attempted_)samples_=std::clamp(n,1u,4u);}
+private:
 
     Ptr<ID3D11DeviceContext1> context1_;
     Ptr<ID3DDeviceContextState> private_state_;
@@ -84,7 +89,7 @@ private:
         unsigned qualities=0;
         for(;samples_>=2;samples_/=2)
             if(SUCCEEDED(device_->CheckMultisampleQualityLevels(DXGI_FORMAT_B8G8R8A8_UNORM,samples_,&qualities)) && qualities)break;
-        if(samples_<2)return false;
+        if(samples_<1)return false;
         static constexpr char program[]=R"(
 struct V {float2 p:POSITION;float3 c:COLOR;};
 struct P {float4 p:SV_Position;centroid float3 c:COLOR;};
@@ -230,16 +235,17 @@ float4 solidPixel(P p):SV_Target{return materialPixel(p);}
         return true;
     }
     bool allocate(Target& t,unsigned w,unsigned h,unsigned samples){
-        if(w<=t.width && h<=t.height)return true;
-        Target next;
-        next.width=std::max(t.width,(w+31)&~31u);next.height=std::max(t.height,(h+31)&~31u);
+        if(w<=t.width && h<=t.height && t.samples==samples)return true;
+        Target next;next.samples=samples;
+        next.width=std::max(t.samples==samples?t.width:0u,(w+31)&~31u);next.height=std::max(t.samples==samples?t.height:0u,(h+31)&~31u);
         D3D11_TEXTURE2D_DESC d{};
         d.Width=next.width;d.Height=next.height;d.ArraySize=d.MipLevels=1;
-        d.Format=DXGI_FORMAT_B8G8R8A8_UNORM;d.SampleDesc.Count=samples;d.BindFlags=D3D11_BIND_RENDER_TARGET;
+        d.Format=DXGI_FORMAT_B8G8R8A8_UNORM;d.SampleDesc.Count=samples;d.BindFlags=D3D11_BIND_RENDER_TARGET|(samples>1?0:D3D11_BIND_SHADER_RESOURCE);
         if(FAILED(device_->CreateTexture2D(&d,nullptr,&next.msaa)) ||
            FAILED(device_->CreateRenderTargetView(next.msaa.Get(),nullptr,&next.view)))return false;
         d.SampleDesc.Count=1;d.BindFlags=D3D11_BIND_SHADER_RESOURCE;
         if(samples>1 && FAILED(device_->CreateTexture2D(&d,nullptr,&next.resolved)))return false;
+        if(samples<=1)next.resolved=next.msaa;   // (collection) no antialiasing: the page is its own picture
         if(FAILED(device_->CreateShaderResourceView(next.resolved.Get(),nullptr,&next.srv)))return false;
         t=std::move(next);return true;
     }
@@ -344,7 +350,7 @@ float4 main(float4 pos:SV_Position):SV_Target{
                 owner.draw_text(*this,*ink,ink_bounds);
                 if(owner.materials.enhanced_crt){
                     if(raster)owner.draw_text(*raster,*ink,ink_bounds);
-                    if(!lights)lights=owner.new_page(scale);
+                    if(!lights)lights=owner.new_light_page(scale);
                     owner.draw_text(*lights,*ink,ink_bounds);
                 }
                 ink.reset();
@@ -354,7 +360,7 @@ float4 main(float4 pos:SV_Position):SV_Target{
         bool dirty=true;
         Page(TriangleGpu& o,unsigned s,std::shared_ptr<Target> t):owner(o),storage(std::move(t)),target(*storage),scale(s){}
         std::shared_ptr<RasterPage> clone()override{
-            auto copy=owner.new_page(scale,target.msaa.Get());
+            auto copy=owner.new_page(scale,target.msaa.Get(),target.samples);
             if(web)copy->web=std::static_pointer_cast<Page>(web->clone());
             if(starfield)copy->starfield=std::static_pointer_cast<Page>(starfield->clone());
             if(raster)copy->raster=std::static_pointer_cast<Page>(raster->clone());
@@ -379,6 +385,7 @@ float4 main(float4 pos:SV_Position):SV_Target{
             if(starfield)starfield->erase(areas);
             if(lights)lights->erase(areas);
             if(raster)raster->erase(areas);
+            GPU_TIME(erase);
             if(areas.size()>8 && owner.erase_many(target,scale,areas))return;
             const float blank[4]{};
             std::vector<D3D11_RECT> rects;
@@ -388,7 +395,7 @@ float4 main(float4 pos:SV_Position):SV_Target{
         }
         void resolve(){
             if(!dirty)return;
-            owner.context_->ResolveSubresource(target.resolved.Get(),0,target.msaa.Get(),0,DXGI_FORMAT_B8G8R8A8_UNORM);
+            if(target.resolved!=target.msaa)owner.context_->ResolveSubresource(target.resolved.Get(),0,target.msaa.Get(),0,DXGI_FORMAT_B8G8R8A8_UNORM);
             dirty=false;
         }
         void read(const std::function<void(const uint32_t*,size_t)>& consume)override{
@@ -409,6 +416,7 @@ float4 main(float4 pos:SV_Position):SV_Target{
 
     std::vector<std::shared_ptr<Target>> page_pool_;
     void draw_text(Page& page,const TextTexture& target,const tempest2000::PageRect& r){
+        GPU_TIME(text);
         ContextScope scope(*this);
         const D3D11_VIEWPORT viewport{float(r.left*page.scale),float(r.top*page.scale),
             float((r.right-r.left)*page.scale),float((r.bottom-r.top)*page.scale),0,1};
@@ -420,14 +428,18 @@ float4 main(float4 pos:SV_Position):SV_Target{
         ID3D11ShaderResourceView* none=nullptr;context_->PSSetShaderResources(0,1,&none);context_->OMSetRenderTargets(0,nullptr,nullptr);
         page.dirty=true;page.bottom=std::max(page.bottom,r.bottom*page.scale);
     }
-    std::shared_ptr<Page> new_page(unsigned scale,ID3D11Texture2D* source=nullptr){
+    // (collection) light pages are drawn without antialiasing: they only feed the CRT++ trails, blurred (GPU time:
+    // their copies and resolves were a third of a picture's with CRT++).
+    std::shared_ptr<Page> new_light_page(unsigned scale){return new_page(scale,nullptr,1);}
+    std::shared_ptr<Page> new_page(unsigned scale,ID3D11Texture2D* source=nullptr,unsigned samples=0){
+        if(!samples)samples=samples_;
         auto free=std::find_if(page_pool_.begin(),page_pool_.end(),[](const auto& t){return t.use_count()==1;});
         if(free==page_pool_.end()){page_pool_.push_back(std::make_shared<Target>());free=std::prev(page_pool_.end());}
-        if((*free)->width!=((384*scale+31)&~31u) || (*free)->height!=((280*scale+31)&~31u))**free=Target{};
+        if((*free)->width!=((384*scale+31)&~31u) || (*free)->height!=((280*scale+31)&~31u) || (*free)->samples!=samples)**free=Target{};
         auto p=std::make_shared<Page>(*this,scale,*free);
-        if(!allocate(p->target,384*scale,280*scale,samples_))throw std::runtime_error("GPU framebuffer allocation failed");
-        if(source)context_->CopyResource(p->target.msaa.Get(),source);
-        else {
+        if(!allocate(p->target,384*scale,280*scale,samples))throw std::runtime_error("GPU framebuffer allocation failed");
+        if(source){GPU_TIME(clone);context_->CopyResource(p->target.msaa.Get(),source);}
+        else {GPU_TIME(clear);
             const float blank[4]{};
             context_->ClearRenderTargetView(p->target.view.Get(),blank);
         }
@@ -484,12 +496,13 @@ public:
             if(!page.raster && (!f.stars.empty() || !f.web.beams.empty()))page.raster=new_page(scale,page.target.msaa.Get());
         }else page.raster.reset();
         if(materials.light_trails && !page.lights && (!f.stars.empty() || !f.web.beams.empty()))
-            page.lights=new_page(scale);
+            page.lights=new_light_page(scale);
         if(materials.light_trails && page.lights)page.lights->dirty=true;
         return draw(page,f.web.triangles,f.stars,f.web.beams,scale,horizontal);
     }
     std::shared_ptr<tempest2000::RasterPicture> scan_pages(const std::array<tempest2000::RasterPage*,3>& layers,const std::array<tempest2000::RasterPage*,6>& sides,
             std::span<const uint32_t> map,unsigned w,unsigned h,unsigned scale)override{
+        GPU_TIME(scan);
         ContextScope restore(*this);
         if(!scan_ps_){
             static constexpr char program[]=R"(
@@ -657,7 +670,7 @@ float4 pixel(float4 p:SV_Position):SV_Target{
         return SUCCEEDED(device_->CreateBlendState(&blend,&emissive_blend_));
     }
     bool draw_blade(tempest2000::RasterPage& raw,const tempest2000::HeatedBlade& blade)override{
-        struct Params{float points[6][4],hues[2][4],heat[4];} p{};
+        GPU_TIME(special);struct Params{float points[6][4],hues[2][4],heat[4];} p{};
         if(!blade_params_){
             constexpr char program[]=R"(
 cbuffer Material:register(b0){float4 points[6];float4 hues[2];float4 heat;};
@@ -734,7 +747,7 @@ float4 pixel(float4 pos:SV_Position):SV_Target{
         context_->OMSetRenderTargets(1,page.target.view.GetAddressOf(),nullptr);context_->OMSetBlendState(emissive_blend_.Get(),nullptr,~0u);
         context_->Draw(3,0);
         if(materials.light_trails && materials.shot_glow>0){
-            if(!page.lights)page.lights=new_page(page.scale);
+            if(!page.lights)page.lights=new_light_page(page.scale);
             page.lights->dirty=true;
             p.hues[1][3]=1;
             context_->UpdateSubresource(blade_params_.Get(),0,nullptr,&p,0,0);
@@ -745,7 +758,7 @@ float4 pixel(float4 pos:SV_Position):SV_Target{
     }
     bool draw_shot(tempest2000::RasterPage& raw,std::span<const uint8_t> art,unsigned variant,
                    float cx,float cy,float spacing)override{
-        constexpr int side=26,pad=5;
+        GPU_TIME(special);constexpr int side=26,pad=5;
         if(variant>=2)return false;
         if(!init_emissive_blend())return false;
         if(!shot_rect_){
@@ -815,6 +828,7 @@ float4 pixel(P p):SV_Target{return art.Sample(smoothArt,p.uv);}
     }
     bool ground_plane(tempest2000::RasterPage& raw,std::span<const uint8_t> art,std::span<const tempest2000::GroundRow> rows,
                       unsigned scale,unsigned height,bool from_top)override{
+        GPU_TIME(special);
         if(!ground_ps_){
             constexpr char program[]=R"(
 Texture2D<uint2> art:register(t0);
@@ -889,7 +903,7 @@ float4 pixel(float4 p:SV_Position):SV_Target{
         page.dirty=true;page.bottom=std::max(page.bottom,(from_top?128:height)*scale);return true;
     }
     bool store_page(tempest2000::RasterPage& raw,const tempest2000::RasterPicture& source,unsigned w,unsigned h,unsigned source_x=0)override{
-        const auto* image=dynamic_cast<const Picture*>(&source);
+        GPU_TIME(special);const auto* image=dynamic_cast<const Picture*>(&source);
         if(!image || image->format!=DXGI_FORMAT_R32_UINT)return false;
         ContextScope scope(*this);
         if(!store_ps_){
@@ -975,7 +989,7 @@ private:
     }
     bool draw(Page& page,std::span<const tempest2000::WebTriangle> triangles,std::span<const tempest2000::Photon> stars,
               std::span<const tempest2000::WebBeam> beams,unsigned scale,float horizontal){
-        ContextScope context_scope(*this);
+        GPU_TIME(draw);ContextScope context_scope(*this);
         constexpr float width=384,height=280;
         float bottom=0,left=width,right=0,top=height;
         vertices_.clear();

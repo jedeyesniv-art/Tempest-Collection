@@ -47,6 +47,12 @@ struct Collection : Window {
     Clock::time_point last_picture{};
     bool repaint_requested=true;
     bool remaster()const{return settings::Num("t2k_enhanced",1)==2;}
+    // (collection) Antialiasing (Enhanced / Remaster pages): 4x (his), 2x, Off - a third less GPU time off (the
+    // Steam Deck). Read at start; T2KN_MSAA=4/2/1 overrides (tests).
+    unsigned page_samples()const override{
+        if(const char* e=SDL_getenv("T2KN_MSAA"))return unsigned(std::clamp(SDL_atoi(e),1,4));
+        const int n=int(settings::Num("t2k_antialias",4));return n>=4?4u:n>=2?2u:1u;
+    }
     bool wide_title()const override{return remaster();}   // (collection) owner: Remaster's title wide, as ours was
     void update_materials(){
 #ifdef _WIN32

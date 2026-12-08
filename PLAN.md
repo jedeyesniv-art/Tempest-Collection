@@ -127,6 +127,17 @@ Gains: true per-picture motion at 120 Hz (no blend lag), no ROM addresses, nothi
   CRT++ in Remaster): 47% -> 31% without it. Each page gets a second full-size 4x MSAA page (384x280 x scale 9) that is
   cloned with the page every frame, though it only feeds the 1280x800 trails. Next: draw it at a lower scale / no MSAA
   (viewport scale; erase rects, text and clones follow), or ask Frogacuda. Render resolution setting added meanwhile.
+- STEAM DECK (owner, 2026-12-08 night): Remaster ~50 fps in play with CRT off (GPU ~90%, CPU ~20%), 30-40 with
+  CRT++ = GPU-bound. Measured with the new T2KN_GPU_TIMES=sync (app/gpu_timer.h: timestamps per stage, each stage
+  started on an idle GPU; plain =1 mixes in idle / vsync waits - totals = the frame period, useless; PresentMon needs
+  admin). This PC at the Deck's 1280x800 (page scale 4), owner's state (logs\gpuload, logs\gt\run.ps1), GPU ms a picture:
+  Remaster off 0.56 = page clones 0.17 (4.4 full 4x-MSAA page copies a picture) + scan 0.18 (incl. resolves) + SDL
+  present 0.12 + drawing only ~0.08; CRT++ 1.10 (light pages double the clones). The Deck ~35x this. Done:
+  (1) light pages without MSAA (they only feed the blurred trails; 23 pixels differ by > 16): CRT++ 1.10 -> 0.94;
+  (2) "Antialiasing (next start)" 4x / 2x / Off (t2k_antialias; T2KN_MSAA overrides): Off = Remaster 0.36, CRT++ 0.74,
+  0.3% of lit pixels differ (pyramid edges) - the pages are drawn above screen size, so MSAA adds little.
+  720p render resolution (scale 3) alone: 0.46. Next: the owner's Deck numbers (T2KN_GPU_TIMES=sync in launch options,
+  userdata\logs\t2k_native.log); then fewer / partial page clones (rows drawn only), the CRT pass at window size.
 His new version (Tempest-2000-Enhanced-CRT-Star-Trails-Source.zip) built on our zip (d4f2048): branch frog-t2k-v2
 (fd5085a as received), merged as f3da367. Owner: take it whole - Remaster / CRT+ / CRT++ on his Direct3D 11
 renderer, our SDL GPU back end retired. ctest t2kn_state passes; picture check (Original) identical to his.

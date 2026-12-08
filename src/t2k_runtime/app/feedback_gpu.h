@@ -4,6 +4,7 @@
 #define NOMINMAX
 #endif
 #include "feedback_pass.h"
+#include "gpu_timer.h"
 #include "d3d_picture.h"
 #include <optional>
 #include <d3d11.h>
@@ -163,7 +164,7 @@ public:
         history_bound_=true;return true;
     }
     bool evaluate(tempest2000::FeedbackMap m,unsigned scale,tempest2000::FrameImage& image)override{
-        struct Params {float a,b,x,y;unsigned w,h;float fade;unsigned cellScale;int origin[2],column[2],row[2];float phase,pad;};
+        GPU_TIME(feedback);struct Params {float a,b,x,y;unsigned w,h;float fade;unsigned cellScale;int origin[2],column[2],row[2];float phase,pad;};
         // Title history uses one attenuation per published pass. Previewing a
         // fractional orbit must keep the strength of that history fixed.
         const double fade=m.cartridge_cells?m.fade*m.phase:m.fade;
