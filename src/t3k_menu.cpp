@@ -71,6 +71,8 @@ void Install(bool from_launcher,bool profile_mode) {
   p.Choice("Nudge assist (a tap = one lane)", "t3k_nudge", {"1", "0"}, {"On", "Off"})->when = pad;
   p.Number("  Hold to sweep after", "t3k_nudge_hold", 0, 0.5, 0.01, "%.2f s", 0.08)->when = [pad] { return pad() && settings::Num("t3k_nudge",1)!=0; };
   p.Number("Mouse / trackpad with the pad (0 = off)", "t3k_pad_mouse", 0, 5, 0.05, "%.2fx", 1)->when = pad;
+  p.Choice("Spinner / mouse direction", "t3k_mouse_reverse", {"0", "1"}, {"Normal", "Reversed"})->when =
+      [] { return settings::Str("controller","auto")=="mouse" || settings::Num("t3k_pad_mouse",1) > 0; };
   p.Binds();
   if(profile_mode){
     p.Header("TIMING");

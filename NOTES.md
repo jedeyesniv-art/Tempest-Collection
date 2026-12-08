@@ -292,6 +292,9 @@ Runs ~4-5x real time headless. Core says 60.054 fps, 48044 Hz; picture 326x240.
 - 2026-12-03 (owner): in "Mouse / trackball" mode the pad's buttons could be bound in the menu but did nothing (only
   Back, read by the collection menu). The mouse record now also takes t3k_menu::NuonButtons(the pad's held, as bound)
   and the pad's d-pad (same bits as pad mode); the claw stays on the mouse, the stick is not used in mouse mode.
+- 2026-12-08 a player: the spinner turned the claw the wrong way. CONTROLS "Spinner / mouse direction"
+  (t3k_mouse_reverse, Normal / Reversed; shown in mouse mode or with the pad's mouse on) flips the real mouse X
+  in both paths (sample_sdl_mouse sign, padMouse_); scripted motion in check runs is not flipped. As T2K / T81.
 - 2026-12-03 a player: "a noticeable lag in the death or level-end animation, only while a pad button is held".
   NOT reproduced. Test switch T3K_HOLD_BUTTONS=<hex>[:picture] (check runs; hold from a picture in play - menus
   wait for every button's release, TempestAnimatedMenu.h:50, so holding from boot stalls the run). --check-combat +

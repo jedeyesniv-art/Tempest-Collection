@@ -434,7 +434,9 @@ private:
         if(mouse!=mouseMode_){mouseMode_=mouse;suppress_=true;mouse_.clear_motion();reseed_=true;}
         double padMouse=mouseMode_?0:(std::clamp)(settings::Num("t3k_pad_mouse",1),0.0,5.0);
         SDL_SetWindowRelativeMouseMode(window_,(mouseMode_||padMouse>0)&&!check_);
-        if(mouseMode_){uint8_t previous=uint8_t(record_.words[2]>>8)&0xFE;if(!sample_sdl_mouse(mouse_,!check_,record_,settings::Num("t3k_input_gain",0.9)))return false;
+        // "Spinner direction" (2026-12-08, a player: the spinner turned the claw the wrong way): real mouse only.
+        const double mouseSign=settings::Num("t3k_mouse_reverse",0)!=0?-1:1;
+        if(mouseMode_){uint8_t previous=uint8_t(record_.words[2]>>8)&0xFE;if(!sample_sdl_mouse(mouse_,!check_,record_,settings::Num("t3k_input_gain",0.9),mouseSign))return false;
             // Relative host motion already has an unambiguous direction. Seed
             // the hardware decoder's direction latch to avoid its zero-history
             // wrap quirk; gameplay still uses its original sensitivity/clamp.
@@ -467,7 +469,7 @@ private:
             input.connected=true;record_=native_pad_record(input);
             record_.words[1]|=keyboard.words[1]|uint32_t(t3k_menu::NuonButtons(controls::Held(pad_)))<<16;
             float mx=0,my=0;SDL_MouseButtonFlags mb=SDL_GetRelativeMouseState(&mx,&my); // drained every frame
-            if(padMouse>0&&!check_){padMouse_+=double(mx)*padMouse;
+            if(padMouse>0&&!check_){padMouse_+=double(mx)*padMouse*mouseSign;
                 record_.words[1]|=uint32_t((mb&SDL_BUTTON_LMASK?0x4000:0)|(mb&SDL_BUTTON_RMASK?0x1000:0)|(mb&SDL_BUTTON_MMASK?8:0))<<16;}
             if(check_)padMouse_+=scripted_mouse()*padMouse;
         }
