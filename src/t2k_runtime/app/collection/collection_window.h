@@ -159,6 +159,7 @@ struct Collection : Window {
         }
 #endif
         crt.zoom=float(picture_zoom());crt.spill=float(picture_spill);   // (collection) the picture is drawn larger than the presentation (present)
+        {int ow=0,oh=0;SDL_GetRenderOutputSize(renderer,&ow,&oh);crt.fraction=float(render_fraction(oh));}   // (collection) Render resolution
         return crt.filter(renderer,picture,lights,mode,picture_columns,pal?280:240,light_layer || layered,layered,raster,web,stars);
     }
     void overlay() override {
@@ -211,6 +212,7 @@ struct Collection : Window {
         settings::Save("fullscreen",on?"1":"0");
     }
     void pump(){
+        render_cap=std::clamp(int(settings::Num("t2k_render_res",0)),0,4320);   // (collection) Render resolution
         SDL_Event e;
         while(SDL_PollEvent(&e)){
             pads::HandleEvent(e);

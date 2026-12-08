@@ -52,7 +52,7 @@ struct CollectionCrt::State{
     SDL_Texture* view=nullptr;
     Uint64 last=0;
     int last_mode=0;
-    float zoom=1,spill=1;   // (collection) CollectionCrt::zoom / spill, set before each draw
+    float zoom=1,spill=1,fraction=1;   // (collection) CollectionCrt::zoom / spill / fraction, set before each draw
     explicit State(ID3D11Device* display):device(display){
         Ptr<ID3D11Device1> d;check(device.As(&d));
         d->GetImmediateContext1(&ctx);
@@ -173,7 +173,7 @@ struct CollectionCrt::State{
         }
         last_mode=mode;
         SDL_FRect rect{};SDL_GetRenderLogicalPresentationRect(renderer,&rect);
-        unsigned w=std::max(1,int(std::lround(rect.w*spill))),h=std::max(1,int(std::lround(rect.h*zoom)));   // (collection) drawn larger
+        unsigned w=std::max(1,int(std::lround(rect.w*spill*fraction))),h=std::max(1,int(std::lround(rect.h*zoom*fraction)));   // (collection) drawn larger; Render resolution
         if(w!=output.width || h!=output.height){
             SDL_DestroyTexture(view);view=nullptr;size(output,w,h,DXGI_FORMAT_B8G8R8A8_UNORM);
             auto props=SDL_CreateProperties();SDL_SetPointerProperty(props,SDL_PROP_TEXTURE_CREATE_D3D11_TEXTURE_POINTER,output.texture.Get());
@@ -215,7 +215,7 @@ SDL_Texture* CollectionCrt::filter(SDL_Renderer* renderer,SDL_Texture* image,ID3
     if(texture){
         if(!SDL_FlushRenderer(renderer))throw std::runtime_error(SDL_GetError());
         if(!state){Ptr<ID3D11Device> device;texture->GetDevice(&device);state=std::make_unique<State>(device.Get());}
-        state->zoom=zoom;state->spill=spill;
+        state->zoom=zoom;state->spill=spill;state->fraction=fraction;
         return state->draw(renderer,texture,lights,mode,columns,rows,light_layer,layered,raster_texture,web_texture,star_texture);
     }
 #endif

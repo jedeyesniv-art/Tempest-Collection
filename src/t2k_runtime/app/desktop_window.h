@@ -90,10 +90,15 @@ struct Window : CartridgeOutput {
         const int margin=std::clamp(int(std::lround((ratio-1)*original*.5)),0,int((JaguarLine{}.size()-original)/2));
         return original+2*margin;
     }
+    // (collection) Render resolution: the pictures (and the CRT) are made for at most this many output lines, then
+    // scaled up to the window (0 = the window's own). Set by the collection from its setting.
+    int render_cap=0;
+    double render_fraction(int h) const{return render_cap>0 && h>render_cap?double(render_cap)/h:1.;}
     unsigned framebuffer_scale() const override{
         int w=0,h=0;
         if(!renderer || !SDL_GetRenderOutputSize(renderer,&w,&h))return 1;
-        return std::max(1,int(std::ceil(std::min(w/320.,h/240.))));
+        const double f=render_fraction(h);
+        return std::max(1,int(std::ceil(std::min(w*f/320.,h*f/240.))));
     }
     void begin_frame_upload(){
 #ifdef _WIN32

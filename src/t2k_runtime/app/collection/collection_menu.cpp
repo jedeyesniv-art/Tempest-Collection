@@ -63,6 +63,8 @@ void Install(bool from_launcher,bool enhanced_available) {
   p.Header(enhanced_available?"PICTURE":"PICTURE - ORIGINAL GRAPHICS");
   if(enhanced_available)p.Choice("Graphics", "t2k_enhanced", {"1","0","2"}, {"Enhanced","Original","Remaster"});
   p.Choice("Frame cap", "t2k_frame_cap", {"0","30","60","120"}, {"Native refresh","30","60","120"});
+  // (collection) lower = less work for the graphics card (the picture and the CRT made smaller, then scaled up)
+  p.Choice("Render resolution", "t2k_render_res", {"0","1440","1080","720"}, {"Screen's own","1440p","1080p","720p"});
   auto enhanced = [enhanced_available] { return enhanced_available && settings::Num("t2k_enhanced",1)==1; };
   auto rem = [enhanced_available]{return enhanced_available && settings::Num("t2k_enhanced",1)==2;};
   p.Sub("Fine-tune remaster");
