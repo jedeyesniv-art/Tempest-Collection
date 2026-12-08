@@ -305,13 +305,14 @@ float4 main(float4 p:SV_Position):SV_Target{
     };
     std::vector<std::shared_ptr<TextTexture>> text_pool_;
     Ptr<ID3D11PixelShader> text_ps_;
+    Ptr<ID3D11Buffer> text_where_;
     std::shared_ptr<MappedText> map_text(unsigned w,unsigned h){
         if(!text_ps_){
+            // (collection) where.x = the target's window start, where.y its scale (a side page / smaller light page)
             constexpr char shader[]=R"(Texture2D<float4> ink:register(t0);
+cbuffer Where:register(b0){int4 where;};
 float4 main(float4 pos:SV_Position):SV_Target{
-    uint w,h;ink.GetDimensions(w,h);
-    uint scale=(uint)round(ink.Load(int3(0,h-1,0)).a*255);
-    float4 c=ink.Load(int3(uint2(pos.xy)/scale,0));if(c.a==0)discard;return c;
+    float4 c=ink.Load(int3(uint2(int(pos.x)+where.x,uint(pos.y))/uint(where.y),0));if(c.a==0)discard;return c;
 })";
             Ptr<ID3DBlob> ps;
             if(!fullscreen_vertex() || FAILED(D3DCompile(shader,sizeof(shader)-1,nullptr,nullptr,nullptr,"main","ps_5_0",0,0,&ps,nullptr)) ||
@@ -345,12 +346,25 @@ float4 main(float4 pos:SV_Position):SV_Target{
         std::shared_ptr<TextTexture> ink;
         tempest2000::PageRect ink_bounds{};
         unsigned scale,bottom=0;
+        // (collection) geometry: unit = the scale the game's coordinates come in (the page's own scale but for a
+        // light page drawn smaller); the texture holds columns [first_col, first_col + cols) of the 384 (a side
+        // page's window). Plain = the whole page at its own scale, as his.
+        unsigned unit=0,first_col=0,cols=384;
+        int x0()const{return int(first_col*scale);}
+        bool plain()const{return unit==scale && first_col==0 && cols==384;}
+        // the game's rectangle (unit pixels) in this texture's pixels, clipped; false = nothing left
+        bool own(const tempest2000::PageRect& r,D3D11_RECT& out)const{
+            const long w=long(cols*scale),h=long(280*scale),s=long(scale),u=long(unit);
+            out={LONG(std::clamp(long(r.left)*s/u-x0(),0L,w)),LONG(std::clamp(long(r.top)*s/u,0L,h)),
+                 LONG(std::clamp((long(r.right)*s+u-1)/u-x0(),0L,w)),LONG(std::clamp((long(r.bottom)*s+u-1)/u,0L,h))};
+            return out.right>out.left && out.bottom>out.top;
+        }
         void flatten_text(){
             if(ink){
                 owner.draw_text(*this,*ink,ink_bounds);
                 if(owner.materials.enhanced_crt){
                     if(raster)owner.draw_text(*raster,*ink,ink_bounds);
-                    if(!lights)lights=owner.new_light_page(scale);
+                    if(!lights)lights=owner.new_light_page(*this);
                     owner.draw_text(*lights,*ink,ink_bounds);
                 }
                 ink.reset();
@@ -372,7 +386,7 @@ float4 main(float4 pos:SV_Position):SV_Target{
             return full_clone();
         }
         std::shared_ptr<Page> full_clone(){
-            auto copy=owner.new_page(scale,target.msaa.Get(),target.samples);
+            auto copy=owner.new_page(scale,target.msaa.Get(),target.samples,unit,first_col,cols);
             if(web)copy->web=std::static_pointer_cast<Page>(web->clone());
             if(starfield)copy->starfield=std::static_pointer_cast<Page>(starfield->clone());
             if(raster)copy->raster=std::static_pointer_cast<Page>(raster->clone());
@@ -383,15 +397,16 @@ float4 main(float4 pos:SV_Position):SV_Target{
         // multisampled page (no partial copies of those in Direct3D 11): the whole copy, then the band cleared.
         std::shared_ptr<RasterPage> clone_without(unsigned top,unsigned below)override{return clone_band(top,below,bottom);}
         // extent = the rows drawn: the top page's own (its layer pages never count theirs - they are drawn with it)
+        // top / below / extent: the game's rows (unit pixels); only own rows wholly inside the band start blank
         std::shared_ptr<Page> clone_band(unsigned top,unsigned below,unsigned extent){
-            const unsigned rows=std::min(extent,target.height),w=384*scale;
-            top=std::min(top,rows);below=std::min(below,rows);
-            if(ink || target.samples>1 || top>=below){
+            const unsigned w=cols*scale,rows=std::min(280*scale,(extent*scale+unit-1)/unit);
+            const unsigned t=std::min(rows,(top*scale+unit-1)/unit),b=std::min(rows,below*scale/unit);
+            if(ink || target.samples>1 || t>=b){
                 auto copy=full_clone();
-                if(top<below){const tempest2000::PageRect band{0,top,w,below};copy->erase(std::span(&band,1));}
+                if(top<below){const tempest2000::PageRect band{0,top,384*unit,below};copy->erase(std::span(&band,1));}
                 return copy;
             }
-            auto copy=owner.new_page(scale,nullptr,target.samples);
+            auto copy=owner.new_page(scale,nullptr,target.samples,unit,first_col,cols);
             {
                 GPU_TIME(clone);
                 const auto part=[&](unsigned a,unsigned b){
@@ -399,9 +414,11 @@ float4 main(float4 pos:SV_Position):SV_Target{
                     const D3D11_BOX box{0,a,0,w,b,1};
                     owner.context_->CopySubresourceRegion(copy->target.msaa.Get(),0,0,a,0,target.msaa.Get(),0,&box);
                 };
-                part(0,top);part(below,rows);
+                part(0,t);part(b,rows);
             }
-            const auto sub=[&](const std::shared_ptr<Page>& p){return p?p->clone_band(top,below,rows):nullptr;};
+            // a smaller light page: the rows the band only partly covers are cleared too (trail light, blurred)
+            if((top*scale)%unit || (below*scale)%unit){const tempest2000::PageRect band{0,top,384*unit,below};copy->erase(std::span(&band,1));}
+            const auto sub=[&](const std::shared_ptr<Page>& p){return p?p->clone_band(top,below,extent):nullptr;};
             copy->web=sub(web);copy->starfield=sub(starfield);copy->raster=sub(raster);copy->lights=sub(lights);
             copy->bottom=bottom;copy->dirty=true;copy->blank_top=top;copy->blank_below=below;return copy;
         }
@@ -424,12 +441,12 @@ float4 main(float4 pos:SV_Position):SV_Target{
             if(lights)lights->erase(areas);
             if(raster)raster->erase(areas);
             GPU_TIME(erase);
-            if(areas.size()>8 && owner.erase_many(target,scale,areas))return;
+            if(plain() && areas.size()>8 && owner.erase_many(target,scale,areas))return;
             const float blank[4]{};
             std::vector<D3D11_RECT> rects;
             rects.reserve(areas.size());
-            for(auto r:areas)rects.push_back({LONG(r.left),LONG(r.top),LONG(r.right),LONG(r.bottom)});
-            owner.context1_->ClearView(target.view.Get(),blank,rects.data(),UINT(rects.size()));
+            for(auto r:areas){D3D11_RECT o;if(own(r,o))rects.push_back(o);}
+            if(!rects.empty())owner.context1_->ClearView(target.view.Get(),blank,rects.data(),UINT(rects.size()));
         }
         void resolve(){
             if(!dirty)return;
@@ -456,11 +473,17 @@ float4 main(float4 pos:SV_Position):SV_Target{
     void draw_text(Page& page,const TextTexture& target,const tempest2000::PageRect& r){
         GPU_TIME(text);
         ContextScope scope(*this);
-        const D3D11_VIEWPORT viewport{float(r.left*page.scale),float(r.top*page.scale),
+        const D3D11_VIEWPORT viewport{float(int(r.left*page.scale)-page.x0()),float(r.top*page.scale),
             float((r.right-r.left)*page.scale),float((r.bottom-r.top)*page.scale),0,1};
         context_->RSSetViewports(1,&viewport);context_->RSSetState(raster_.Get());
         context_->OMSetRenderTargets(1,page.target.view.GetAddressOf(),nullptr);context_->OMSetBlendState(nullptr,nullptr,~0u);
         context_->IASetInputLayout(nullptr);context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        if(!text_where_){
+            D3D11_BUFFER_DESC desc{};desc.ByteWidth=16;desc.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
+            if(FAILED(device_->CreateBuffer(&desc,nullptr,&text_where_)))return;
+        }
+        const int where[4]={page.x0(),int(page.scale)};
+        context_->UpdateSubresource(text_where_.Get(),0,nullptr,where,0,0);context_->PSSetConstantBuffers(0,1,text_where_.GetAddressOf());
         context_->VSSetShader(scan_vs_.Get(),nullptr,0);context_->PSSetShader(text_ps_.Get(),nullptr,0);
         context_->PSSetShaderResources(0,1,target.view.GetAddressOf());context_->Draw(3,0);
         ID3D11ShaderResourceView* none=nullptr;context_->PSSetShaderResources(0,1,&none);context_->OMSetRenderTargets(0,nullptr,nullptr);
@@ -468,14 +491,31 @@ float4 main(float4 pos:SV_Position):SV_Target{
     }
     // (collection) light pages are drawn without antialiasing: they only feed the CRT++ trails, blurred (GPU time:
     // their copies and resolves were a third of a picture's with CRT++).
-    std::shared_ptr<Page> new_light_page(unsigned scale){return new_page(scale,nullptr,1);}
-    std::shared_ptr<Page> new_page(unsigned scale,ID3D11Texture2D* source=nullptr,unsigned samples=0){
+    // (collection) and, CRT++ in Remaster, at about half the page's scale: the trails they feed are 1280 x 800 and
+    // blurred (T2KN_LIGHT_FULL=1: full scale, as before). Same column window as their page.
+    unsigned light_scale(unsigned scale)const{
+        static const bool full=std::getenv("T2KN_LIGHT_FULL")!=nullptr;
+        return full || materials.enhanced_crt?scale:std::max(1u,(scale+1)/2);
+    }
+    std::shared_ptr<Page> new_light_page(const Page& page){
+        return new_page(light_scale(page.unit),nullptr,1,page.unit,page.first_col,page.cols);
+    }
+    std::shared_ptr<Page> new_page(unsigned scale,ID3D11Texture2D* source=nullptr,unsigned samples=0,
+                                   unsigned unit=0,unsigned first_col=0,unsigned cols=384){
         if(!samples)samples=samples_;
-        auto free=std::find_if(page_pool_.begin(),page_pool_.end(),[](const auto& t){return t.use_count()==1;});
+        if(!unit)unit=scale;
+        // (collection) a spare texture of the same size first: side / light pages are smaller than pages, and taking
+        // any spare one reallocated a texture on nearly every copy (1920 x 1080: 120 -> 15 pictures a second)
+        const unsigned want_w=(cols*scale+31)&~31u,want_h=(280*scale+31)&~31u;
+        auto free=std::find_if(page_pool_.begin(),page_pool_.end(),[&](const auto& t){
+            return t.use_count()==1 && t->width==want_w && t->height==want_h && t->samples==samples;});
+        if(free==page_pool_.end() && page_pool_.size()>=64)
+            free=std::find_if(page_pool_.begin(),page_pool_.end(),[](const auto& t){return t.use_count()==1;});
         if(free==page_pool_.end()){page_pool_.push_back(std::make_shared<Target>());free=std::prev(page_pool_.end());}
-        if((*free)->width!=((384*scale+31)&~31u) || (*free)->height!=((280*scale+31)&~31u) || (*free)->samples!=samples)**free=Target{};
+        if((*free)->width!=((cols*scale+31)&~31u) || (*free)->height!=((280*scale+31)&~31u) || (*free)->samples!=samples)**free=Target{};
         auto p=std::make_shared<Page>(*this,scale,*free);
-        if(!allocate(p->target,384*scale,280*scale,samples))throw std::runtime_error("GPU framebuffer allocation failed");
+        p->unit=unit;p->first_col=first_col;p->cols=cols;
+        if(!allocate(p->target,cols*scale,280*scale,samples))throw std::runtime_error("GPU framebuffer allocation failed");
         if(source){GPU_TIME(clone);context_->CopyResource(p->target.msaa.Get(),source);}
         else {GPU_TIME(clear);
             const float blank[4]{};
@@ -525,6 +565,12 @@ public:
         if(!ready_ || !context1_)return {};
         return new_page(scale);
     }
+    std::shared_ptr<tempest2000::RasterPage> create_page_columns(unsigned scale,unsigned first,unsigned count)override{
+        if(!attempted_){attempted_=true;ready_=initialize();}
+        if(!ready_ || !context1_)return {};
+        if(materials.enhanced_crt || first+count>384)return new_page(scale);   // his layered CRT: whole pages
+        return new_page(scale,nullptr,0,scale,first,count);
+    }
     bool groups_adjacent_faces()const override{return true;}
     bool layered_crt()const override{return materials.enhanced_crt;}
     bool nested_layers()const override{return true;}   // (collection) scan_pages' loop over layered cells
@@ -534,7 +580,7 @@ public:
             if(!page.raster && (!f.stars.empty() || !f.web.beams.empty()))page.raster=new_page(scale,page.target.msaa.Get());
         }else page.raster.reset();
         if(materials.light_trails && !page.lights && (!f.stars.empty() || !f.web.beams.empty()))
-            page.lights=new_light_page(scale);
+            page.lights=new_light_page(page);
         if(materials.light_trails && page.lights)page.lights->dirty=true;
         return draw(page,f.web.triangles,f.stars,f.web.beams,scale,horizontal);
     }
@@ -570,6 +616,7 @@ float4 layer(uint2 m,uint2 sub,uint scale,uint inkPages,uint w){
     if(token&0x04000000u){
         int3 pos=int3(uint2(index%384,index/384)*scale+sub,0);
         uint side=(token>>20)&7;
+        {uint mw,mh;mapping.GetDimensions(mw,mh);pos.x-=int(mapping.Load(int3(1+side,mh-1,0)).x);}   // (collection) its window
         float4 v=0;
         [unroll]for(uint i=0;i<6;i++)if(i==side)v=sides[i].Load(pos);
         return float4(v.rgb+base*(1-v.a),1);
@@ -623,8 +670,18 @@ float4 pixel(float4 p:SV_Position):SV_Target{
         }
         unsigned ink_pages=0;
         for(unsigned i=0;i<3;++i)if(layers[i] && static_cast<Page*>(layers[i])->ink)ink_pages|=2u<<i;
-        const unsigned info[2]={scale,ink_pages};D3D11_BOX meta{0,map_h_-1,0,1,map_h_,1};
-        context_->UpdateSubresource(map_texture_.Get(),0,&meta,info,8,0);
+        // (collection) the meta row: {scale, ink pages}, then each side page's window start (its own pixels)
+        const auto write_meta=[&](unsigned s,unsigned flags,bool light){
+            unsigned row[14]{s,flags};
+            for(unsigned i=0;i<6;++i)if(auto* p=static_cast<Page*>(sides[i])){
+                const Page* q=light?p->lights.get():p;
+                if(q)row[2+2*i]=unsigned(q->x0());
+            }
+            const D3D11_BOX box{0,map_h_-1,0,7,map_h_,1};
+            context_->UpdateSubresource(map_texture_.Get(),0,&box,row,7*8,0);
+        };
+        write_meta(scale,ink_pages,false);
+        D3D11_BOX meta{0,map_h_-1,0,1,map_h_,1};
         auto free=std::find_if(picture_pool_.begin(),picture_pool_.end(),[](const auto& t){return t.use_count()==1;});
         if(free==picture_pool_.end()){picture_pool_.push_back(std::make_shared<Picture>());free=std::prev(picture_pool_.end());}
         auto picture=*free;picture->device=device_;picture->context=context_;
@@ -666,7 +723,12 @@ float4 pixel(float4 p:SV_Position):SV_Target{
         }
         picture->has_light_feed=materials.light_trails || materials.enhanced_crt;
         if(picture->has_light_feed){
-            if(!picture->light_texture && (FAILED(device_->CreateTexture2D(&d,nullptr,&picture->light_texture)) ||
+            // (collection) the light picture at the light pages' scale
+            const unsigned ls=light_scale(scale);
+            auto ld=d;ld.Width=w*ls;ld.Height=h*ls;
+            if(picture->light_texture){D3D11_TEXTURE2D_DESC have;picture->light_texture->GetDesc(&have);
+                if(have.Width!=ld.Width || have.Height!=ld.Height){picture->light_texture.Reset();picture->light_target.Reset();}}
+            if(!picture->light_texture && (FAILED(device_->CreateTexture2D(&ld,nullptr,&picture->light_texture)) ||
                FAILED(device_->CreateRenderTargetView(picture->light_texture.Get(),nullptr,&picture->light_target))))return {};
             for(unsigned i=0;i<9;++i){
                 auto* page=static_cast<Page*>(i<3?layers[i]:sides[i-3]);
@@ -674,10 +736,12 @@ float4 pixel(float4 p:SV_Position):SV_Target{
                 view=nullptr;
                 if(page && page->lights){page->lights->resolve();view=page->lights->target.srv.Get();}
             }
-            const unsigned light_info[]={scale,ink_pages|(materials.enhanced_crt?0xc0000000u:0x80000000u)};
-            context_->UpdateSubresource(map_texture_.Get(),0,&meta,light_info,8,0);
+            write_meta(ls,ink_pages|(materials.enhanced_crt?0xc0000000u:0x80000000u),true);
+            const D3D11_VIEWPORT lv{0,0,float(ld.Width),float(ld.Height),0,1};context_->RSSetViewports(1,&lv);
             context_->OMSetRenderTargets(1,picture->light_target.GetAddressOf(),nullptr);
             context_->PSSetShaderResources(0,13,srvs);context_->Draw(3,0);
+            context_->RSSetViewports(1,&viewport);
+            write_meta(scale,ink_pages,false);
         }
         if(materials.enhanced_crt){
             const auto scan_feed=[&](auto member,auto& texture,auto& target){
@@ -777,7 +841,7 @@ float4 pixel(float4 pos:SV_Position):SV_Target{
         top=std::clamp(std::floor(top-margin),0.f,280.f);bottom=std::clamp(std::ceil(bottom+margin),0.f,280.f);
         if(right<=left || bottom<=top)return true;
         page.flatten_text();ContextScope restore(*this);
-        D3D11_VIEWPORT vp{left*page.scale,top*page.scale,(right-left)*page.scale,(bottom-top)*page.scale,0,1};
+        D3D11_VIEWPORT vp{left*page.scale-page.x0(),top*page.scale,(right-left)*page.scale,(bottom-top)*page.scale,0,1};
         context_->RSSetViewports(1,&vp);context_->RSSetState(raster_.Get());
         context_->IASetInputLayout(nullptr);context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         context_->VSSetShader(scan_vs_.Get(),nullptr,0);context_->PSSetShader(blade_ps_.Get(),nullptr,0);
@@ -785,9 +849,12 @@ float4 pixel(float4 pos:SV_Position):SV_Target{
         context_->OMSetRenderTargets(1,page.target.view.GetAddressOf(),nullptr);context_->OMSetBlendState(emissive_blend_.Get(),nullptr,~0u);
         context_->Draw(3,0);
         if(materials.light_trails && materials.shot_glow>0){
-            if(!page.lights)page.lights=new_light_page(page.scale);
+            if(!page.lights)page.lights=new_light_page(page);
             page.lights->dirty=true;
             p.hues[1][3]=1;
+            const float ls=float(page.lights->scale);p.heat[3]=ls;   // (collection) the light page's own scale
+            const D3D11_VIEWPORT lvp{left*ls-page.lights->x0(),top*ls,(right-left)*ls,(bottom-top)*ls,0,1};
+            context_->RSSetViewports(1,&lvp);
             context_->UpdateSubresource(blade_params_.Get(),0,nullptr,&p,0,0);
             context_->OMSetRenderTargets(1,page.lights->target.view.GetAddressOf(),nullptr);
             context_->Draw(3,0);
@@ -853,7 +920,7 @@ float4 pixel(P p):SV_Target{return art.Sample(smoothArt,p.uv);}
         ContextScope restore(*this);
         const float size=side*spacing,left=cx+.5f-size/2,top=cy+.5f-size/2;
         const float bounds[]={left/192-1,1-top/140,size/192,-size/140};
-        D3D11_VIEWPORT viewport{0,0,float(page.scale*384),float(page.scale*280),0,1};
+        D3D11_VIEWPORT viewport{float(-page.x0()),0,float(page.scale*384),float(page.scale*280),0,1};
         context_->UpdateSubresource(shot_rect_.Get(),0,nullptr,bounds,0,0);
         context_->RSSetState(raster_.Get());context_->RSSetViewports(1,&viewport);
         context_->IASetInputLayout(nullptr);context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
@@ -870,7 +937,7 @@ float4 pixel(P p):SV_Target{return art.Sample(smoothArt,p.uv);}
         if(!ground_ps_){
             constexpr char program[]=R"(
 Texture2D<uint2> art:register(t0);
-cbuffer Rows:register(b0){int4 lines[128];uint scale;uint height;uint top;uint smoothGround;uint4 hues[64];};
+cbuffer Rows:register(b0){int4 lines[128];uint scale;uint height;uint top;uint smoothGround;uint4 hues[64];int4 shift;};
 float4 vertex(uint id:SV_VertexID):SV_Position{return float4(id&1?1:-1,id&2?-1:1,0,1);}
 float3 groundColour(int2 cell,int light){
     uint2 texel=art.Load(int3(clamp(cell,int2(0,0),int2(319,128)),0));
@@ -879,7 +946,7 @@ float3 groundColour(int2 cell,int light){
     return (uint3(hue>>16,(hue>>8)&255,hue&255)*v/255)/255.;
 }
 float4 pixel(float4 p:SV_Position):SV_Target{
-    float x=p.x/scale-.5,y=top?p.y/scale-.5:height-.5-p.y/scale;
+    float x=(p.x+shift.x)/scale-.5,y=top?p.y/scale-.5:height-.5-p.y/scale;
     uint rowIndex=clamp(int(floor(y+.5)),0,127);int4 r=lines[rowIndex];if(r.w==256)discard;
     int phase=r.z&0xffffff;
     float2 uv;
@@ -902,7 +969,7 @@ float4 pixel(float4 p:SV_Position):SV_Target{
                        lerp(groundColour(i+int2(0,1),r.w),groundColour(i+1,r.w),f.x),f.y),1);
 })";
             Ptr<ID3DBlob> vs,ps;
-            D3D11_BUFFER_DESC d{};d.ByteWidth=128*16+16+256*4;d.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
+            D3D11_BUFFER_DESC d{};d.ByteWidth=128*16+16+256*4+16;d.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
             if(FAILED(D3DCompile(program,sizeof(program)-1,nullptr,nullptr,nullptr,"vertex","vs_5_0",0,0,&vs,nullptr)) ||
                FAILED(D3DCompile(program,sizeof(program)-1,nullptr,nullptr,nullptr,"pixel","ps_5_0",0,0,&ps,nullptr)) ||
                FAILED(device_->CreateBuffer(&d,nullptr,&ground_params_)) ||
@@ -917,7 +984,7 @@ float4 pixel(float4 p:SV_Position):SV_Target{
                FAILED(device_->CreateShaderResourceView(texture.Get(),nullptr,ground_srv_.ReleaseAndGetAddressOf())))return false;
             ground_source_=art.data();
         }
-        struct Params {std::array<tempest2000::GroundRow,128> rows;unsigned scale,height,top,pad;std::array<unsigned,256> hues;};
+        struct Params {std::array<tempest2000::GroundRow,128> rows;unsigned scale,height,top,pad;std::array<unsigned,256> hues;int shift[4];};
         static const auto hues=[]{
             std::array<unsigned,256> result{};
             for(unsigned i=0;i<256;++i){
@@ -926,11 +993,12 @@ float4 pixel(float4 p:SV_Position):SV_Target{
             }
             return result;
         }();
-        Params p{{},scale,height,unsigned(from_top),unsigned(!materials.remaster && scale>1),hues};std::copy(rows.begin(),rows.end(),p.rows.begin());
+        Params p{{},scale,height,unsigned(from_top),unsigned(!materials.remaster && scale>1),hues,{}};std::copy(rows.begin(),rows.end(),p.rows.begin());
         auto& page=static_cast<Page&>(raw);page.flatten_text();page.touch();
         if(materials.enhanced_crt && page.raster && !ground_plane(*page.raster,art,rows,scale,height,from_top))return false;
         ContextScope scope(*this);
-        D3D11_VIEWPORT viewport{0,float((from_top?0:height-128)*scale),float(384*scale),float(128*scale),0,1};
+        p.shift[0]=page.x0();   // (collection) a side page's window
+        D3D11_VIEWPORT viewport{float(-page.x0()),float((from_top?0:height-128)*scale),float(384*scale),float(128*scale),0,1};
         context_->RSSetState(raster_.Get());context_->RSSetViewports(1,&viewport);
         context_->IASetInputLayout(nullptr);context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
         context_->OMSetRenderTargets(1,page.target.view.GetAddressOf(),nullptr);context_->OMSetBlendState(nullptr,nullptr,~0u);
@@ -982,10 +1050,8 @@ float4 main(float4 pos:SV_Position):SV_Target{uint c=tex.Load(int3(int2(pos.xy)+
         }
         if(page.lights){
             // Copied framebuffer history replaces these pixels without emitting new light.
-            const D3D11_RECT replaced{0,0,LONG(w),LONG(h)};
-            const float black[4]{};
-            context1_->ClearView(page.lights->target.view.Get(),black,&replaced,1);
-            page.lights->dirty=true;
+            const tempest2000::PageRect replaced{0,0,w,h};
+            page.lights->erase(std::span(&replaced,1));
         }
         page.dirty=true;page.bottom=std::max(page.bottom,h);return true;
     }
@@ -1126,7 +1192,12 @@ private:
         if((!stars.empty() || !beams.empty()) && !init_glow())return false;
         if(!upload(photons_,photon_buffer_,photon_capacity_) || !upload(vertices_,buffer_,capacity_) || !upload(glow_vertices_,glow_buffer_,glow_capacity_))return false;
         const unsigned stride=sizeof(Vertex),glow_stride=sizeof(GlowVertex),offset=0;
-        const D3D11_VIEWPORT viewport{0,0,width*scale,height*scale,0,1};
+        const D3D11_VIEWPORT viewport{float(-page.x0()),0,width*scale,height*scale,0,1};
+        // (collection) a light page: its own scale and window
+        const auto light_view=[&]{
+            const float ls=float(page.lights->scale);
+            const D3D11_VIEWPORT v{float(-page.lights->x0()),0,width*ls,height*ls,0,1};context_->RSSetViewports(1,&v);
+        };
         context_->RSSetState(raster_.Get());context_->RSSetViewports(1,&viewport);
         context_->OMSetRenderTargets(1,page.target.view.GetAddressOf(),nullptr);
         context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -1155,9 +1226,11 @@ private:
                 context_->OMSetRenderTargets(1,page.target.view.GetAddressOf(),nullptr);
             }
             if(materials.light_trails && page.lights){
+                light_view();
                 context_->OMSetRenderTargets(1,page.lights->target.view.GetAddressOf(),nullptr);
                 context_->DrawInstanced(4,unsigned(photons_.size()),0,0);
                 context_->OMSetRenderTargets(1,page.target.view.GetAddressOf(),nullptr);
+                context_->RSSetViewports(1,&viewport);
             }
             context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             if(tempest2000::profile::active){
@@ -1215,8 +1288,10 @@ private:
                 for(auto [first,end]:web_ranges)context_->Draw(end-first,first);
             }
             if(materials.light_trails && page.lights){
+                light_view();
                 context_->OMSetRenderTargets(1,page.lights->target.view.GetAddressOf(),nullptr);
                 context_->Draw(unsigned(glow_vertices_.size()),0);
+                context_->RSSetViewports(1,&viewport);
             }
         }
         context_->OMSetRenderTargets(0,nullptr,nullptr);

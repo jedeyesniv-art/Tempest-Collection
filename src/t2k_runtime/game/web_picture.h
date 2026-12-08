@@ -87,6 +87,8 @@ struct RasterPicture {
 class TriangleRasterizer {
 public:
     virtual std::shared_ptr<RasterPage> create_page(unsigned){return {};}
+    // (collection) a side page holding only columns [first, first + count) of its 384: the rest is never shown
+    virtual std::shared_ptr<RasterPage> create_page_columns(unsigned scale,unsigned,unsigned){return create_page(scale);}
     virtual bool draw_blade(RasterPage&,const HeatedBlade&){return false;}
     virtual bool draw_shot(RasterPage&,std::span<const uint8_t>,unsigned,float,float,float){return false;}
     virtual bool ground_plane(RasterPage&,std::span<const uint8_t>,std::span<const GroundRow>,

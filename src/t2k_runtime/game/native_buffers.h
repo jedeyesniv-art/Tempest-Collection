@@ -4,6 +4,8 @@
 #include "gpu_framebuffer.h"
 #include <array>
 #include <memory>
+#include <cstdlib>
+#include <utility>
 
 namespace tempest2000 {
 // Each original pixel owns a square of display samples. RAM is the backing
@@ -26,6 +28,9 @@ class NativeBuffers {
     static void discard_cells(Page&,unsigned first,unsigned last);
     void invalidate(Page&,unsigned first,unsigned last);
     void render_sides(Page&,const PhotonField&,float horizontal);
+    std::pair<unsigned,unsigned> side_columns(unsigned side)const;   // (collection) first column, count
+    std::shared_ptr<RasterPage> new_side_page(unsigned side);
+    bool side_check=std::getenv("T2KN_SIDE_CHECK")!=nullptr;
     void render_cpu_field(const GameMemory&,GameAddress,PhotonField&,float horizontal);
     void render(const GameMemory&,GameAddress,PhotonField&);
     Page* page(GameAddress address);

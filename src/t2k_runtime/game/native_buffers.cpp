@@ -2,6 +2,8 @@
 #include "render_profile.h"
 #include <thread>
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include "native_buffers.h"
 #include "object_scanout.h"
 #include <cmath>
@@ -367,7 +369,7 @@ bool NativeBuffers::draw_shot(GameMemory& m,GameAddress dest,unsigned variant,fl
             const float radius=13*spacing;
             if(side ? cx+radius<320 : cx-radius>64)continue;
             auto& target=p->sides[side];
-            if(!target)target=triangle_renderer->create_page(scale_);
+            if(!target)target=new_side_page(side);
             else if(target.use_count()>1)target=target->clone();
             if(target)triangle_renderer->draw_shot(*target,art,variant,cx+(side?-192:192),cy,spacing);
         }
@@ -391,7 +393,7 @@ bool NativeBuffers::ground_plane(GameMemory& m,GameAddress dest,GameAddress sour
         std::vector<GroundRow> shifted(rows.begin(),rows.end());
         for(auto& r:shifted)if(r.light!=256)r.x=int32_t(uint32_t(r.x)+(side?192u:0u-192u)*r.step);
         auto& target=p->sides[side];
-        if(!target)target=triangle_renderer->create_page(scale_);
+        if(!target)target=new_side_page(side);
         else if(target.use_count()>1)target=target->clone();
         if(target)triangle_renderer->ground_plane(*target,art,shifted,scale_,viewport_height,from_top);
     }
@@ -438,12 +440,27 @@ void NativeBuffers::render_sides(Page& page,const PhotonField& field,float horiz
         }
         if(batch.stars.empty() && batch.web.beams.empty() && batch.web.triangles.empty())continue;
         auto& target=page.sides[side];
-        if(!target)target=triangle_renderer->create_page(scale_);
+        if(!target)target=new_side_page(side);
         else if(target.use_count()>1)target=target->clone();
         if(target)triangle_renderer->draw_page(*target,batch,scale_,horizontal);
     }
 }
 constexpr uint32_t side_cell=0x04000000u;
+// (collection) the columns of a side page the picture shows (extend_line: x = screen column - origin -+ 192, the
+// main page starting 8 columns in from the margin: left 200 - margin .. 200, right 172 .. 172 + margin; measured
+// 1280x800 / 1920x1080 / 3840x1600), with 32 columns either side for glows and other origins. The side pages were
+// full 384-column pages for those few dozen columns (the Steam Deck: 28 a side) - drawn, copied and erased each frame.
+std::pair<unsigned,unsigned> NativeBuffers::side_columns(unsigned side)const{
+    static const bool full=std::getenv("T2KN_SIDE_FULL")!=nullptr;   // (tests: the old full side pages)
+    if(full)return {0,width};
+    const int m=int(side_margin),pad=32;
+    const int first=std::clamp(side?172-pad:200-m-pad,0,int(width)),last=std::clamp(side?172+m+pad:200+pad,0,int(width));
+    return {unsigned(first),unsigned(std::max(1,last-first))};
+}
+std::shared_ptr<RasterPage> NativeBuffers::new_side_page(unsigned side){
+    const auto [first,count]=side_columns(side);
+    return triangle_renderer->create_page_columns(scale_,first,count);
+}
 void NativeBuffers::extend_line(GameAddress data,int first_x,unsigned start_pixel,unsigned bitmap_width,unsigned margin,std::span<GameAddress> line)const{
     const int n=index(data);
     if(n<0 || !side_margin)return;
@@ -455,8 +472,14 @@ void NativeBuffers::extend_line(GameAddress data,int first_x,unsigned start_pixe
             const auto dest=side ? line.size()-margin+i : i;
             if(int(dest)>=first_x && int(dest)<first_x+int(bitmap_width))continue;
             const int x=int(dest)-origin+(side?-192:192);
-            if(x>=0 && x<int(width))
+            if(x>=0 && x<int(width)){
+                if(side_check){   // (collection) T2KN_SIDE_CHECK=1 (tests): a column outside the side page's window
+                    const auto [first,count]=side_columns(side);
+                    if(unsigned(x)<first || unsigned(x)>=first+count)
+                        std::fprintf(stderr,"side page %u: column %d outside %u..%u (margin %u)\n",side,x,first,first+count-1,side_margin);
+                }
                 line[dest]=side_cell|((2*n+side)<<20)|(cell/width*width+unsigned(x));
+            }
         }
     }
 }

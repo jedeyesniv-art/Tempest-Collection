@@ -101,7 +101,9 @@ struct Window : CartridgeOutput {
         int w=0,h=0;
         if(!renderer || !SDL_GetRenderOutputSize(renderer,&w,&h))return 1;
         const double f=render_fraction(h);
-        return std::max(1,int(std::ceil(std::min(w*f/320.,h*f/240.))));
+        // (collection) the nearest scale, not the next one up: the Steam Deck's 1280x800 needs 3.33 - 4 drew pages
+        // 1.8x the pixels the screen shows, then shrank them (its GPU time, 2026-12-08)
+        return std::max(1,int(std::lround(std::min(w*f/320.,h*f/240.))));
     }
     void begin_frame_upload(){
 #ifdef _WIN32

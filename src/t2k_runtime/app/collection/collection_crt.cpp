@@ -49,7 +49,7 @@ struct CollectionCrt::State{
     Ptr<ID3D11SamplerState> sampler,nearest;
     Surface previous,current,mixed,output,mid,screen;
     std::array<Surface,6> levels;
-    Surface emission,raster_output,web_history,web_next,star_history,star_next,raster_mix;
+    Surface emission,raster_output,web_history,web_next,star_history,star_next,raster_mix,screen_raster;
     Ptr<ID3D11PixelShader> extract,compose,trail_feed;
     // (collection) the supersampled picture's CRT pass split: rows + halo pre-passes, then the main pass (crt.hlsl
     // CRT_PREPASS: ~3x fewer texture reads a screen pixel; the Steam Deck spent ~3 ms a picture in this pass)
@@ -133,9 +133,18 @@ struct CollectionCrt::State{
             if(star_texture)check(device->CreateShaderResourceView(star_texture,nullptr,&stars));
             if(web_texture)check(device->CreateShaderResourceView(web_texture,nullptr,&web));
             if(raster_texture)check(device->CreateShaderResourceView(raster_texture,nullptr,&raster));
+            ID3D11ShaderResourceView* base=raster?raster.Get():picture;
+            // (collection) the supersampled pictures shrunk to the trails' 1280 x 800 first: the layered passes below ran
+            // at the pages' size (Frogacuda, 2026-12-08: CRT++ choked the Steam Deck on those writes)
+            if(mode==2 && td.Width>1280){
+                size(screen,1280,800);pass(screen,blit.Get(),{picture});picture=screen.read.Get();
+                if(raster){size(screen_raster,1280,800);pass(screen_raster,blit.Get(),{base});base=screen_raster.read.Get();}
+                else base=picture;
+                td.Width=1280;td.Height=800;
+            }
             size(emission,td.Width,td.Height);
-            pass(emission,extract.Get(),{picture,raster?raster.Get():picture});
-            picture=raster?raster.Get():picture;
+            pass(emission,extract.Get(),{picture,base});
+            picture=base;
         }
         if(mode==2){
             GPU_TIME(crt_trails);
