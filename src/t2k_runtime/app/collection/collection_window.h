@@ -325,6 +325,11 @@ struct Collection : Window {
         if(gameplay){
             memory.write_word(0xe350,uint16_t(std::clamp(int(settings::Num("camera_view",0)),0,2)));
         }
+        // (collection) Bonus round height, as the emulated T2K (t2k.cpp BeforeFrame): pushing stops at +-40 in the
+        // original (iycon limits +-$1400000) though rings go up to +-112; Full range = +-120. Static data the game
+        // never writes, so written every frame (turning it off restores the original at once).
+        const int32_t height=settings::Num("t2k_bonus_height",0)!=0?0x3C00000:0x1400000;
+        memory.write_long(0x7d0c,uint32_t(height));memory.write_long(0x7d10,uint32_t(-height));
     }
 };
 

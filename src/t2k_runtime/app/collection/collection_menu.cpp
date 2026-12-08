@@ -31,6 +31,8 @@ void Install(bool from_launcher,bool enhanced_available) {
            {"Off", "25%", "50%", "75%", "100%", "125%", "150%"})->def_value = "1";
   p.Button("Return to title", menu::kReturnToTitle, true);
   p.Choice("Camera view", "camera_view", {"0", "1", "2"}, {"Standard", "Whole web", "Close-up"});
+  // (collection) as t2k_menu.cpp: the original stops pushing at +-40 though rings go up to +-112
+  p.Choice("Bonus round height", "t2k_bonus_height", {"0", "1"}, {"Original", "Full range"});
   p.Header("CONTROLS");
   p.Choice("Controller", "controller", {"auto"}, {"Any (last used)"})->refresh = pads::FillChoice;
   p.Choice("Stick mode", "stick_mode", {"lr", "direct", "aim"}, {"Left / right", "Direct analog", "Aim (point at lane)"});
