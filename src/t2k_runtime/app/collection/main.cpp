@@ -91,6 +91,7 @@ int main(int argc,char** argv){
         if(settings::Num("t2k_enhanced",1)==2)host.make_renderer=crt::CreateRenderer;
         host.open(region);
         host.gpu_renderer=host.made_renderer;
+        if(host.made_renderer)host.sdl_raster=t2kn_gpu::Create(host.renderer);   // Remaster's new engine
         if(const char* s=std::getenv("T2KN_WINDOW")){   // tests: WxH, the window's size
             int w=0,h=0;if(std::sscanf(s,"%dx%d",&w,&h)==2)SDL_SetWindowSize(host.window,w,h);
         }

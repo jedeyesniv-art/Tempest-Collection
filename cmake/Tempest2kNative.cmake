@@ -9,7 +9,7 @@ target_compile_definitions(t2kn_game PRIVATE _CRT_SECURE_NO_WARNINGS _USE_MATH_D
 
 add_executable(t2k_native WIN32 src/t2k_runtime/app/collection/main.cpp src/t2k_runtime/app/collection/collection_menu.cpp
   src/settings.cpp src/volume.cpp src/runlog.cpp src/menu.cpp src/pixfont.cpp src/controls.cpp src/pads.cpp
-  src/remaster.cpp src/perf.cpp src/crt.cpp src/crt_menu.cpp src/t2kn_remaster.cpp src/t2kn_view.cpp
+  src/remaster.cpp src/perf.cpp src/crt.cpp src/crt_menu.cpp src/t2kn_remaster.cpp src/t2kn_view.cpp src/t2kn_gpu.cpp
   res/t2k.rc)
 # Graphics: Remaster = our renderer (remaster.cpp, built without the emulator: REMASTER_NATIVE; t2kn_remaster.h).
 # app/collection first: its t2k_menu.h-free headers; src/ supplies menu.h, settings.h, t2k_menu.h (identical to his).

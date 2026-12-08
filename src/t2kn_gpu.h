@@ -1,0 +1,27 @@
+// t2kn_gpu.h - native Tempest 2000's hi-res pages on SDL's GPU renderer (Direct3D 12 / Vulkan), 2026-12-08: a second
+// implementation of Frogacuda's TriangleRasterizer (his is app/triangle_gpu.h on Direct3D 11, untouched). His game
+// code hands it the same resolution-free primitives (PhotonField: stars, beams, triangles, each with a DrawRole) and
+// it draws them into a page per Jaguar framebuffer; scan_pages builds the picture cell by cell as his does.
+// HOW they are drawn is a Style: Style::frogacuda = his look (the baseline, checked against his CPU pictures);
+// Style::remaster = ours (filled web, soft particles, glows ... by role; PLAN.md "Native T2K: our look").
+// Everything goes through the SDL_Renderer (render targets, geometry, GPU render states with our fragment shaders),
+// so it stays in order with the window's own drawing. Not drawn here yet (his code falls back to the CPU): the
+// heated claw blade, the enemy shot sprite, the bonus ground plane; feedback (melts) has no GPU shader yet.
+#pragma once
+#include <SDL3/SDL.h>
+
+#include <memory>
+
+#include "native_buffers.h"
+
+namespace t2kn_gpu {
+
+enum class Style { frogacuda, remaster };
+
+// Null if the renderer can't run our shaders (not SDL's GPU renderer).
+std::unique_ptr<tempest2000::TriangleRasterizer> Create(SDL_Renderer* renderer);
+void SetStyle(tempest2000::TriangleRasterizer&, Style);
+// A picture this rasterizer's scan_pages made: its texture (valid while the picture lives), else null.
+SDL_Texture* PictureTexture(const tempest2000::RasterPicture&);
+
+}  // namespace t2kn_gpu

@@ -11,6 +11,7 @@
 #include "remaster.h"
 #include "t2kn_remaster.h"
 #include "t2kn_view.h"
+#include "t2kn_gpu.h"
 
 namespace fs=std::filesystem;
 using namespace t2k_desktop;
@@ -62,7 +63,39 @@ struct Collection : Window {
     // Enhanced chosen on the GPU renderer shows Original until the next start.
     bool gpu_renderer=false;
     bool remaster_graphics()const{return settings::Num("t2k_enhanced",1)==2;}
-    bool enhanced_graphics()const override{return settings::Num("t2k_enhanced",1)==1 && !gpu_renderer;}
+    // Remaster's new engine (2026-12-08, opt-in while it grows: setting t2k_remaster_engine = 1): his Enhanced
+    // pipeline with our pages on SDL's GPU renderer (t2kn_gpu.h) in place of the bridge.
+    std::unique_ptr<TriangleRasterizer> sdl_raster;
+    bool new_engine()const{return sdl_raster && remaster_graphics() && settings::Num("t2k_remaster_engine",0)!=0;}
+    bool enhanced_graphics()const override{return (settings::Num("t2k_enhanced",1)==1 && !gpu_renderer) || new_engine();}
+    bool gpu_frames()const override{return new_engine() || Window::gpu_frames();}
+    TriangleRasterizer* triangle_renderer()override{return new_engine()?sdl_raster.get():Window::triangle_renderer();}
+    FrameImage last_frame;   // new engine: the picture shown last (repaints)
+    void present_frame(){
+        SDL_Texture* tex=last_frame.gpu?t2kn_gpu::PictureTexture(*last_frame.gpu):nullptr;
+        if(!tex)return;
+        require(SDL_SetRenderLogicalPresentation(renderer,0,0,SDL_LOGICAL_PRESENTATION_DISABLED));
+        int ww=0,wh=0;SDL_GetRenderOutputSize(renderer,&ww,&wh);
+        SDL_SetRenderDrawColor(renderer,0,0,0,255);SDL_RenderClear(renderer);
+        const unsigned rows=pal?280:240,scale=std::max(1u,last_frame.height/rows),cells=last_frame.width/scale;
+        // the retail pixel: 356 cells x 240 rows fill 4:3
+        const float aspect=float(cells)/rows*(240.f/356.f)*(4.f/3.f);
+        float h=float(wh),w=h*aspect;
+        if(w>ww){w=float(ww);h=w/aspect;}
+        const SDL_FRect dst{(ww-w)/2,(wh-h)/2,w,h};
+        SDL_SetTextureScaleMode(tex,SDL_SCALEMODE_LINEAR);SDL_SetTextureBlendMode(tex,SDL_BLENDMODE_NONE);
+        crt::LoadSettings();
+        if(crt::Mode()>0)crt::DrawPicture(renderer,tex,dst,float(cells),float(rows));
+        else SDL_RenderTexture(renderer,tex,nullptr,&dst);
+        if(menu::Shown())menu::Draw(renderer,ww,wh);
+        menu::DrawToast(renderer,ww,wh,SDL_GetTicksNS());
+        take_winshot();
+        require(SDL_RenderPresent(renderer));
+    }
+    void display_frame(const FrameImage& frame) override{
+        if(new_engine() && frame.gpu && t2kn_gpu::PictureTexture(*frame.gpu)){last_frame=frame;present_frame();return;}
+        Window::display_frame(frame);
+    }
     bool hud_layer=false;              // this frame's HUD rows left out of the picture (drawn at the corners)
     int hud_rows=48;
     uint64_t scanned_at=0,scan_gap=0;  // when the last vertical blank's scan was (ns), and the gap before it
@@ -130,16 +163,17 @@ struct Collection : Window {
         winshots.erase(winshots.begin());
     }
     void repaint(){
+        if(new_engine() && last_frame.gpu){present_frame();return;}
         if(remaster_cry.empty() || !present_remaster(remaster_cry))present();
     }
     unsigned viewport_width(unsigned base)const override{return enhanced_graphics()?Window::viewport_width(base):base;}
-    FeedbackShader* menu_shader() override{return enhanced_graphics()?Window::menu_shader():nullptr;}
+    FeedbackShader* menu_shader() override{return enhanced_graphics() && !new_engine()?Window::menu_shader():nullptr;}
     FeedbackShader* feedback_shader() override{
-        return enhanced_graphics() && settings::Num("t2k_bicubic_feedback",1)!=0?Window::feedback_shader():nullptr;
+        return enhanced_graphics() && !new_engine() && settings::Num("t2k_bicubic_feedback",1)!=0?Window::feedback_shader():nullptr;
     }
-    bool enhanced_models() const override{return enhanced_graphics() && settings::Num("t2k_solid_models",1)!=0;}
-    bool enhanced_web() const override{return enhanced_graphics() && settings::Num("t2k_vector_web",1)!=0;}
-    bool enhanced_stars() const override{return enhanced_graphics() && settings::Num("t2k_photon_stars",1)!=0;}
+    bool enhanced_models() const override{return new_engine() || (enhanced_graphics() && settings::Num("t2k_solid_models",1)!=0);}
+    bool enhanced_web() const override{return new_engine() || (enhanced_graphics() && settings::Num("t2k_vector_web",1)!=0);}
+    bool enhanced_stars() const override{return new_engine() || (enhanced_graphics() && settings::Num("t2k_photon_stars",1)!=0);}
     unsigned display_rate() const override{const auto cap=settings::Num("t2k_frame_cap",0);
         return cap==30 || cap==60 || cap==120 ? std::min(monitor_millihz,unsigned(cap*1000)) : monitor_millihz;}
     Clock::time_point wall_deadline(uint64_t cycle,unsigned hz) const{
