@@ -136,8 +136,20 @@ Gains: true per-picture motion at 120 Hz (no blend lag), no ROM addresses, nothi
   (1) light pages without MSAA (they only feed the blurred trails; 23 pixels differ by > 16): CRT++ 1.10 -> 0.94;
   (2) "Antialiasing (next start)" 4x / 2x / Off (t2k_antialias; T2KN_MSAA overrides): Off = Remaster 0.36, CRT++ 0.74,
   0.3% of lit pixels differ (pyramid edges) - the pages are drawn above screen size, so MSAA adds little.
-  720p render resolution (scale 3) alone: 0.46. Next: the owner's Deck numbers (T2KN_GPU_TIMES=sync in launch options,
-  userdata\logs\t2k_native.log); then fewer / partial page clones (rows drawn only), the CRT pass at window size.
+  720p render resolution (scale 3) alone: 0.46.
+  DECK LOG 1 (owner, Remaster + CRT++, antialiasing Off; sync timer, ms a picture): CRT 3.0, scan 2.2, draw 2.0, page
+  copies 1.5 (x12), erases 1.2 (x10, ~100x the PC's each), present 0.7 = ~10.5. DXVK on this PC (logs\dxvk_run: the
+  release's d3d11 / dxgi beside a copy; owner allowed) times copies as 0: DXVK runs a copy when the page is next touched,
+  so on the Deck the erases carried the copies. Counted: per second ~360 prepare_page copies (nearly all then erased
+  over a band of rows), ~360 side copies in clear(), ~360 in render_sides (cleared side pages shared again by a
+  picture before drawing). Done: (3) copies skip the widest fully erased band (RasterPage::clone_without; erases in it
+  dropped), clear() copies sides without the cleared rows, a page remembers its blank band until drawn (touch() at
+  every drawing entry point; layer pages use the top page's extent - their own bottom is never counted: first try
+  kept stale light). Erases ~8 -> ~1.5 a picture; pictures = the previous build (exact; CRT++ within its noise).
+  (4) CRT pass for the supersampled picture: rows pre-pass (each line's two vertical taps averaged once) + halo
+  pre-pass (the five levels summed at 640 x 400), crt.hlsl CRT_PREPASS / CRT_ROWS_PASS / CRT_HALO_PASS; CRT+ picture
+  max 2/255 off (T2KN_CRT_SLOW=1 = the old pass); CRT stage 0.19 -> 0.14 here. Next: Deck log 2; then the CRT++ trail
+  passes (1280x800 16F, several), the light scan at lower resolution, scan / draw.
 His new version (Tempest-2000-Enhanced-CRT-Star-Trails-Source.zip) built on our zip (d4f2048): branch frog-t2k-v2
 (fd5085a as received), merged as f3da367. Owner: take it whole - Remaster / CRT+ / CRT++ on his Direct3D 11
 renderer, our SDL GPU back end retired. ctest t2kn_state passes; picture check (Original) identical to his.

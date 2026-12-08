@@ -19,9 +19,10 @@
 namespace {
 template<class T>using Ptr=Microsoft::WRL::ComPtr<T>;
 void check(HRESULT result,std::source_location at=std::source_location::current()){if(FAILED(result))throw std::runtime_error("CRT graphics operation failed at line "+std::to_string(at.line())+" ("+std::to_string(result)+")");}
-Ptr<ID3DBlob> compile(const char* source,const char* profile){
+Ptr<ID3DBlob> compile(const char* source,const char* profile,const char* entry="main",const char* define=nullptr){
     Ptr<ID3DBlob> shader,error;
-    auto hr=D3DCompile(source,strlen(source),nullptr,nullptr,nullptr,"main",profile,0,0,&shader,&error);
+    const D3D_SHADER_MACRO macros[]={{define,"1"},{nullptr,nullptr}};
+    auto hr=D3DCompile(source,strlen(source),nullptr,define?macros:nullptr,nullptr,entry,profile,0,0,&shader,&error);
     if(FAILED(hr) && error)throw std::runtime_error(static_cast<const char*>(error->GetBufferPointer()));
     check(hr);return shader;
 }
@@ -49,6 +50,10 @@ struct CollectionCrt::State{
     std::array<Surface,6> levels;
     Surface emission,raster_output,web_history,web_next,star_history,star_next,raster_mix;
     Ptr<ID3D11PixelShader> extract,compose,trail_feed;
+    // (collection) the supersampled picture's CRT pass split: rows + halo pre-passes, then the main pass (crt.hlsl
+    // CRT_PREPASS: ~3x fewer texture reads a screen pixel; the Steam Deck spent ~3 ms a picture in this pass)
+    Ptr<ID3D11PixelShader> crt_fast,rows_pass,halo_pass;
+    Surface rows,halo;
     SDL_Texture* view=nullptr;
     Uint64 last=0;
     int last_mode=0;
@@ -62,7 +67,10 @@ struct CollectionCrt::State{
             P main(uint i:SV_VertexID){P v;v.uv=float2((i<<1)&2,i&2);v.p=float4(v.uv*float2(2,-2)+float2(-1,1),0,1);v.c=1;return v;})","vs_5_0");
         check(device->CreateVertexShader(vs->GetBufferPointer(),vs->GetBufferSize(),nullptr,&vertex));
         auto pixel=[&](const char* s,auto& out){auto b=compile(s,"ps_5_0");check(device->CreatePixelShader(b->GetBufferPointer(),b->GetBufferSize(),nullptr,&out));};
-        pixel(crt_program,crt);pixel(glow_program,linear);pixel(psy_trail_program,trail);pixel(psy_mix_program,mix);
+        pixel(crt_program,crt);pixel(glow_program,linear);
+        auto variant=[&](const char* entry,const char* define,auto& out){
+            auto b=compile(crt_program,"ps_5_0",entry,define);check(device->CreatePixelShader(b->GetBufferPointer(),b->GetBufferSize(),nullptr,&out));};
+        variant("main","CRT_PREPASS",crt_fast);variant("rows_main","CRT_ROWS_PASS",rows_pass);variant("halo_main","CRT_HALO_PASS",halo_pass);pixel(psy_trail_program,trail);pixel(psy_mix_program,mix);
         pixel(R"(Texture2D src;SamplerState s;float4 main(float4 pos:SV_Position,float4 colour:TEXCOORD0,float2 uv:TEXCOORD1):SV_Target{return src.Sample(s,uv);})",blit);
         // (collection) Each glow level as the collection's crt.cpp makes it - the look the owner tuned CRT+ / CRT++ to
         // (measured 2026-12-08): of its four quarter-strength copies only the last lands on SDL's GPU renderer, so a
@@ -109,7 +117,7 @@ struct CollectionCrt::State{
         ctx->UpdateSubresource(constants.Get(),0,nullptr,p.data(),0,0);
         ctx->OMSetRenderTargets(1,dst.write.GetAddressOf(),nullptr);ctx->PSSetShader(shader,nullptr,0);
         ctx->PSSetShaderResources(0,UINT(inputs.size()),inputs.begin());ctx->Draw(3,0);
-        ID3D11ShaderResourceView* none[6]{};ctx->PSSetShaderResources(0,6,none);ctx->OMSetRenderTargets(0,nullptr,nullptr);
+        ID3D11ShaderResourceView* none[8]{};ctx->PSSetShaderResources(0,8,none);ctx->OMSetRenderTargets(0,nullptr,nullptr);
     }
     SDL_Texture* draw(SDL_Renderer* renderer,ID3D11Texture2D* texture,ID3D11Texture2D* lights,int mode,int cols,int rows,bool light_layer,bool layered,ID3D11Texture2D* raster_texture,ID3D11Texture2D* web_texture,ID3D11Texture2D* star_texture){
         Restore restore{ctx.Get()};ctx->SwapDeviceContextState(pipeline.Get(),&restore.previous);
@@ -196,6 +204,20 @@ struct CollectionCrt::State{
             num("crt_saturation",.95)*(mode==2?num("crt_psy_saturation",1.3):1),num("crt_contrast",.35),num("crt_temperature",.3),
             float(mode==2 || td.Width!=unsigned(cols) || td.Height!=unsigned(rows))};
         if(layered)size(raster_output,w,h);
+        if(p[23]>0 && !SDL_getenv("T2KN_CRT_SLOW")){   // (collection) supersampled: the pre-passes (T2KN_CRT_SLOW: tests)
+            Ptr<ID3D11Resource> res;picture->GetResource(&res);Ptr<ID3D11Texture2D> tex;check(res.As(&tex));
+            D3D11_TEXTURE2D_DESC pd;tex->GetDesc(&pd);
+            size(this->rows,pd.Width,unsigned(rows));
+            pass(this->rows,rows_pass.Get(),{picture},p);
+            ID3D11ShaderResourceView* halo_view=nullptr;
+            if(halation>0){
+                size(halo,640,400);
+                pass(halo,halo_pass.Get(),{picture,levels[1].read.Get(),levels[2].read.Get(),levels[3].read.Get(),levels[4].read.Get(),levels[5].read.Get()},p);
+                halo_view=halo.read.Get();
+            }
+            pass(layered?raster_output:output,crt_fast.Get(),{picture,levels[1].read.Get(),levels[2].read.Get(),levels[3].read.Get(),levels[4].read.Get(),levels[5].read.Get(),
+                 this->rows.read.Get(),halo_view},p);
+        }else
         pass(layered?raster_output:output,crt.Get(),{picture,levels[1].read.Get(),levels[2].read.Get(),levels[3].read.Get(),levels[4].read.Get(),levels[5].read.Get()},p);
         if(layered)pass(output,compose.Get(),{raster_output.read.Get(),emission.read.Get(),previous.read.Get(),light.Get(),web_history.read.Get(),star_history.read.Get()},
                         {.4f*num("crt_psy_trails",.9),num("crt_curvature",.02)});
