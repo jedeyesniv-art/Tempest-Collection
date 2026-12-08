@@ -81,7 +81,7 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   copies / resolves, not drawing (PLAN.md "STEAM DECK"). Light pages without MSAA + "Antialiasing (next start)"
   setting (Off = a third less GPU, looks the same); T2KN_GPU_TIMES=sync timer. Deck log 1 -> copies skip erased
   rows + CRT pre-passes (PLAN.md "DECK LOG 1"). Play folder t2k_native refreshed
-  (.2026-12-08o.bak, then .2026-12-08p.bak with those); waiting for the owner's Deck log 2.
+  (.2026-12-08p.bak = the one before; older .bak files cleaned out, owner); waiting for the owner's Deck log 2.
 - 2026-12-08 (late): NEXT BIG IDEA **T2point5K** ("Tempest 2.5K"): native T2K with Lightsynth's native VLM in
   place of the starfield, to T2K's own music (PLAN.md "T2point5K plan"). Zip of native T2K v2 + source for
   Frogacuda made: dist\T2K-Native-for-Frogacuda-v2-2026-12-08.zip (not sent by us). Render resolution setting added.
