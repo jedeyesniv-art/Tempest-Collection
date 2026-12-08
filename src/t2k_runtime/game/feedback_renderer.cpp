@@ -42,16 +42,18 @@ void render_ox_ground_plane(GameMemory& m,GameAddress framebuffer) {
         const auto scale=multiply(0x4000-8*m.read_byte(0x30000+((phase+(z>>11))&255)),z);
         const auto shade=multiply(0x7fffff,z);
         const auto attenuation=horizon?uint32_t((uint64_t(shade)<<16)/horizon):0xffffffffu;
-        const auto row=(offset+multiply(0xff000,z))&0xffffff;
+        const auto row=offset+multiply(0xff000,z);
         rows[line]={int32_t(x_center-multiply(0x300000,z)),scale,row,int8_t(uint8_t((0u-attenuation)>>16))};
     }
     const bool resident=m.native_buffers && m.native_buffers->ground_plane(m,framebuffer,texture,rows,height,from_top);
+    if(resident && !m.tracks_gpu_time())return;
     for(unsigned line=0;line<rows.size();++line){
         const auto& r=rows[line];
         if(r.light==256)continue;
         m.issue_blit(BlitTransfer::CopyPixels,384,1);
         if(resident)continue;
-        const auto src_y=(r.row>=0x7fffff?r.row-0x7fffff:0x7fffff-r.row)>>16;
+        const auto phase=r.row&0xffffff;
+        const auto src_y=(phase>=0x7fffff?phase-0x7fffff:0x7fffff-phase)>>16;
         auto src_x=uint32_t(r.x);
         const auto dest=framebuffer+(from_top?line:height-1-line)*768;
         for(unsigned x=0;x<384;++x,src_x+=r.step) {
