@@ -15,8 +15,9 @@
 #include <vector>
 
 namespace gpu_timer {
-enum Kind{clone,clear,erase,draw,text,scan,special,feedback,crt,present,count};
-inline const char* const names[count]={"clone","clear","erase","draw","text","scan","special","feedback","crt","present"};
+// crt_trails / crt_glow / crt_main: inside crt (CRT++ trail passes, the halation levels, the CRT pass + pre-passes)
+enum Kind{clone,clear,erase,draw,text,scan,special,feedback,crt,crt_trails,crt_glow,crt_main,present,count};
+inline const char* const names[count]={"clone","clear","erase","draw","text","scan","special","feedback","crt","crt_trails","crt_glow","crt_main","present"};
 using Query=Microsoft::WRL::ComPtr<ID3D11Query>;
 struct Span{int kind;Query a,b;};
 struct Frame{Query disjoint;std::vector<Span> spans;};

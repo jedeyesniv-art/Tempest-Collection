@@ -6,6 +6,7 @@
 #include "settings.h"
 #ifdef _WIN32
 #include "crt_programs.h"
+#include "gpu_timer.h"
 #include <d3d11_1.h>
 #include <d3dcompiler.h>
 #include <wrl/client.h>
@@ -137,6 +138,7 @@ struct CollectionCrt::State{
             picture=raster?raster.Get():picture;
         }
         if(mode==2){
+            GPU_TIME(crt_trails);
             if(!layered){
             size(screen,1280,800);
             if(td.Width<1280)ctx->PSSetSamplers(0,1,nearest.GetAddressOf());
@@ -193,6 +195,7 @@ struct CollectionCrt::State{
         constexpr unsigned widths[]={320,160,80,40,20,10},heights[]={200,100,50,25,13,7};
         float halation=num("crt_halation",.04)*(layered?.75f:1.f)*(mode==2?num("crt_psy_glow",4):1);
         if(halation>0){
+            GPU_TIME(crt_glow);
             auto* input=picture;
             if(mode==2 || td.Width>=1280){size(mid,640,400);pass(mid,blit.Get(),{input});input=mid.read.Get();}
             for(unsigned i=0;i<6;++i){size(levels[i],widths[i],heights[i]);pass(levels[i],i?downsample.Get():linear.Get(),{input},{.5f/widths[i],.5f/heights[i]});input=levels[i].read.Get();}
@@ -204,6 +207,7 @@ struct CollectionCrt::State{
             num("crt_saturation",.95)*(mode==2?num("crt_psy_saturation",1.3):1),num("crt_contrast",.35),num("crt_temperature",.3),
             float(mode==2 || td.Width!=unsigned(cols) || td.Height!=unsigned(rows))};
         if(layered)size(raster_output,w,h);
+        GPU_TIME(crt_main);
         if(p[23]>0 && !SDL_getenv("T2KN_CRT_SLOW")){   // (collection) supersampled: the pre-passes (T2KN_CRT_SLOW: tests)
             Ptr<ID3D11Resource> res;picture->GetResource(&res);Ptr<ID3D11Texture2D> tex;check(res.As(&tex));
             D3D11_TEXTURE2D_DESC pd;tex->GetDesc(&pd);
