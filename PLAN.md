@@ -1159,6 +1159,37 @@ Steps
 Fallback if the core won't build or is unstable on Windows: ship standalone Vita3K (official prebuilt) in portable
 mode with a launcher (game copied into ux0/app/PCSB00494, run by title id, fullscreen).
 
+## T2point5K plan (owner 2026-12-08: "Tempest 2.5K" - native T2K with the VLM as its background)
+Idea: native T2K (t2k_native.exe) with the VLM-1 light synth playing to T2K's own music IN PLACE OF THE STARFIELD.
+A mode / app of its own ("Tempest 2.5K"). Supersedes the helper-process route of the VLM-1 Mode plan below: that
+needed a second Virtual Jaguar in another process; native T2K has no emulator, so the VLM links straight in.
+
+Why it is a moderate job (assessed 2026-12-08):
+- C:\Lightsynth's NATIVE VLM (its CLAUDE.md "The native loop (src/vlm_engine)"; commits a186eba..88d2f7c):
+  vlm_engine::Engine - Start(core, bank, effect), Push(16-bit stereo pairs at 44.1 kHz), Frame(), Picture()
+  (0x00RRGGBB, vlm_picture::kWidth x kHeight), Select(bank, effect), SetWide(side) (widescreen canvas), SetPad /
+  SetVlmMode (the interactor). Every part checked exact against the emulated VLM; 0.6 ms CPU a frame (60 Hz). Our own
+  code, MIT-0 (~5,200 lines of src/vlm_*; leave behind vlm_blitcheck / vlm_cart's emulator parts / vlm2_* (Nuon)).
+- The core comes from mwenge's VirtualLightMachine.jag (free download, MD5 0c29604b...; vlm_machine checks size +
+  FNV-1a): the player supplies it in game\ like the cartridge - never in git or a release.
+- Frogacuda's renderer already keeps the stars on their own page (triangle_gpu.h Page::starfield; star_texture in
+  collection_crt.cpp's layered CRT++), so there is a clean slot for the VLM picture.
+- Gameplay untouched: the game still draws its stars, they just aren't shown - timing, save states, scores as now.
+
+Steps:
+1. Bring the native VLM over (src/vlm/ or third_party-style, its notices; a static library beside t2kn_game), plus
+   the bit of vlm_cart that pulls the core out of VirtualLightMachine.jag. Small. Check: Lightsynth's vlm.exe and ours
+   give the same picture for the same .wav (headless, a hash per frame).
+2. Feed it T2K's own music: native T2K's mixer output (HostAudioMixer samples) resampled to 44.1 kHz -> Push. Small.
+3. Draw it where the starfield is: the Picture uploaded each 60 Hz VLM frame as a texture behind the web (held or
+   blended between frames at 120 Hz), brightness slider, widescreen via SetWide to the window's width; decide how it
+   feeds the CRT++ trails (own layer? none?). The real job, inside his Direct3D 11 renderer. Medium.
+4. The mode: launcher choice on Tempest 2000 (JAGUAR / NATIVE / 2.5K, or its own tile) or a Graphics choice; settings:
+   VLM brightness, effect per level / fixed / random, change at the warp; skip the near-black effects
+   (Lightsynth vlm_fx::Dark). Small.
+5. Owner tunes by eye: effects per level, how bright before the web is hard to read, title / bonus rounds / warp.
+First playable: about 1-2 sessions (mostly step 3). Start in a fresh session.
+
 ## VLM-1 Mode plan (owner 2026-12-01: instead of Neon - "period accurate, like T3K is")
 Idea: Jeff Minter's Virtual Light Machine (VLM-1, the Jaguar CD's built-in light synth, 1994) as a live background in
 Tempest 2000, reacting to T2K's own music. Same machine, same year: every pixel genuine Jaguar. T2K never had a CD

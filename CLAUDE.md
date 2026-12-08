@@ -77,6 +77,9 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
 ## Where we are (2026-12-08)
+- 2026-12-08 (late): NEXT BIG IDEA **T2point5K** ("Tempest 2.5K"): native T2K with Lightsynth's native VLM in
+  place of the starfield, to T2K's own music (PLAN.md "T2point5K plan"). Zip of native T2K v2 + source for
+  Frogacuda made: dist\T2K-Native-for-Frogacuda-v2-2026-12-08.zip (not sent by us). Render resolution setting added.
 - 2026-12-08 (evening): **Native T2K version 2** from Frogacuda merged (owner: take it whole). His Direct3D 11
   renderer now draws Original / Enhanced / Remaster + CRT (our SDL GPU back end for t2k_native retired; Linux via
   Proton's DXVK). Branch frog-t2k-v2 = as received (he built on our d4f2048). Fixed on merge: bonus ring + melt
