@@ -8,10 +8,42 @@
 #include <cstdint>
 
 namespace tempest2000 {
+// What a resolution-free primitive belongs to (collection, 2026-12-08): set by the drawing code that knows (the
+// world's layers, the draw_vex / solids tables), stamped on everything a GPU job adds to a PhotonField. Renderers
+// that don't care ignore it; the collection's Remaster renderer styles each role its own way.
+enum class DrawRole : uint8_t {
+    other, starfield, web, enemy, enemy_shot, player_shot, claw, droid, power_up, spawn, particle, bolt, sprite
+};
+// draw_vex (d_obj's object table, yak.s) and solids (the priority list's table) entry -> role.
+constexpr DrawRole role_for_draw_vex(unsigned entry){
+    switch(entry){
+    case 1:case 2:case 3:case 4:case 13:return DrawRole::enemy;  // draw, draw_z, draw_vxc, draw_spike, drawsphere
+    case 5:case 6:case 14:case 15:return DrawRole::particle;     // draw_pixex, draw_mpixex, draw_fw, dmpix
+    case 7:return DrawRole::sprite;                              // draw_oneup
+    case 8:return DrawRole::spawn;                               // draw_pel (and negative-type pixels)
+    case 10:case 11:return DrawRole::power_up;                   // draw_pring, draw_prex
+    case 12:return DrawRole::player_shot;                        // dxshot
+    case 16:case 17:return DrawRole::claw;                       // dsclaw, dsclaw2
+    default:return DrawRole::other;                              // rrts, changex
+    }
+}
+constexpr DrawRole role_for_solid(unsigned entry){
+    switch(entry){
+    case 3:case 7:case 20:return DrawRole::enemy_shot;           // s_shot, ringbull
+    case 9:return DrawRole::particle;                            // draw_pixex
+    case 10:case 17:return DrawRole::power_up;                   // draw_pup1, draw_pprex
+    case 12:return DrawRole::claw;                               // draw_h2hclaw
+    case 14:case 16:return DrawRole::player_shot;                // draw_h2hshot, dxshot
+    case 26:return DrawRole::droid;                              // draw_adroid
+    case 0:case 11:return DrawRole::other;                       // rrts, draw_gate
+    default:return DrawRole::enemy;                              // flippers, tankers, fuseballs, pulsars, beasts ...
+    }
+}
 struct WebCameraPoint {double x,y,z;};
 struct WebPoint {float x,y,shade;};
-struct WebBeam {WebPoint first,last;uint8_t chroma;float weight;};
-struct WebTriangle {std::array<WebPoint,3> points;uint8_t chroma; std::array<uint8_t,3> vertex_chroma{}; bool multicolour=false;};
+struct WebBeam {WebPoint first,last;uint8_t chroma;float weight;DrawRole role=DrawRole::other;};
+struct WebTriangle {std::array<WebPoint,3> points;uint8_t chroma; std::array<uint8_t,3> vertex_chroma{}; bool multicolour=false;
+                    DrawRole role=DrawRole::other;};
 struct HeatedBlade {
     std::array<WebTriangle,2> faces;
     float lag_x,lag_y,radius;

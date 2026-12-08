@@ -28,3 +28,21 @@ target_compile_definitions(t2kn_state_test PRIVATE _CRT_SECURE_NO_WARNINGS _USE_
 if(BUILD_TESTING)
   add_test(NAME t2kn_state COMMAND t2kn_state_test "${CMAKE_SOURCE_DIR}/Tempest 2000 (1994).jag")
 endif()
+
+# Frogacuda's pictures unchanged: every picture's hash with our game sources (t2kn_pictures_test) and, configured
+# with -DT2KN_REFERENCE=<his game sources as received>, with his (t2kn_pictures_ref). tools/t2kn_pictures_check.py.
+add_executable(t2kn_pictures_test tests/t2kn_pictures.cpp)
+target_link_libraries(t2kn_pictures_test PRIVATE t2kn_game)
+target_compile_definitions(t2kn_pictures_test PRIVATE _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES T2KN_ROLES)
+set(T2KN_REFERENCE "" CACHE PATH "Frogacuda's native T2K game sources as received (a checkout), for t2kn_pictures_ref")
+if(T2KN_REFERENCE)
+  file(GLOB T2KN_REF_SOURCES CONFIGURE_DEPENDS "${T2KN_REFERENCE}/*.cpp")
+endif()
+if(T2KN_REF_SOURCES)   # (the checkout may be gone: logs\ cleaned)
+  add_library(t2kn_game_ref STATIC ${T2KN_REF_SOURCES})
+  target_include_directories(t2kn_game_ref PUBLIC "${T2KN_REFERENCE}")
+  target_compile_definitions(t2kn_game_ref PRIVATE _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES)
+  add_executable(t2kn_pictures_ref tests/t2kn_pictures.cpp)
+  target_link_libraries(t2kn_pictures_ref PRIVATE t2kn_game_ref)
+  target_compile_definitions(t2kn_pictures_ref PRIVATE _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES)
+endif()

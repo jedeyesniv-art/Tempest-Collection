@@ -132,6 +132,7 @@ void draw_solid(GameMemory& m,GameAddress o,bool reverse) {
     // (collection: the remaster capture's draw context - this object and its solids entry)
     struct SolidScope{GameMemory& m;~SolidScope(){m.draw_object=no_object;m.draw_solid=-1;}} solid_scope{m};
     m.draw_object=o;m.draw_solid=int(type);
+    const GameMemory::RoleScope role(m,role_for_solid(type));
     const auto centered=[&](GameAddress shape) {
         const auto offset=m.read_word(o+36);
         const auto center=uint16_t(m.read_word(0xe9a2)?9+offset:9-offset);

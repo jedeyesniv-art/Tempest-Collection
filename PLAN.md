@@ -44,9 +44,18 @@ OUR LOOK, ITEM BY ITEM, AND WHERE IT FITS:
                                                         softer pixels on enemies, scanlines over the top)
 What PhotonField lacks for our look: WHAT a primitive is (power-up vs enemy, bolt vs web). The pushing C++ knows.
 
+OWNER (2026-12-08): go ahead without asking Frogacuda each step, but nothing may break his work; our back end on
+SDL GPU (D3D12 / Vulkan), never D3D11 (his Enhanced keeps its D3D11 as is).
+SAFETY CHECK after any change in src/t2k_runtime/game: python -I tools/t2kn_pictures_check.py (~5 min): his game
+as received (2dfa1d7) vs ours, every picture's hash, Original and his Enhanced (CPU) - must be identical.
+
 PLAN (each step leaves every Graphics choice working):
-1. Kinds: tag primitives (an enum on Photon / WebBeam / WebTriangle, or separate lists) at the ~10 push sites.
-   Natural code, no ROM addresses. Check with Frogacuda: it touches his files; he may prefer his own shape.
+1. DONE 2026-12-08: DrawRole (web_picture.h) on Photon / WebBeam / WebTriangle; GameMemory::RoleScope set by
+   the world's layers (starfield, web, bolts) and the draw_vex / solids tables (role_for_draw_vex / role_for_solid);
+   submit_gpu_draw stamps a job's new primitives (one place; his push sites unchanged). Measured (t2kn_pictures
+   roles): in play every primitive has a role - starfield / web beams + panels / enemy / enemy_shot / claw /
+   power_up / spawn / particle. Not yet tagged: bonus-round and title starfields (title_screen, bonus_course),
+   text, the expansion sprites. Pictures check: 18000 + 18000 identical.
 2. Our back end: "Remaster" as a second implementation of his TriangleRasterizer (draw_page / draw_shot / ...)
    that draws each kind our way (reusing remaster.cpp's drawing: DrawTris, DrawDots, DrawLineList, glows), and our
    melt as a FeedbackShader. Renderer question: his pages + scan_pages are Direct3D 11; ours + CRT are SDL GPU

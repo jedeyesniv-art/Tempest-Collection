@@ -33,7 +33,15 @@ void submit_gpu_draw(GameMemory& m,GameAddress program,bool particle_pixels,bool
     const auto dst=m.read_long(0xf03ff8);
     auto* previous=m.photons;
     if(m.native_buffers)m.photons=m.native_buffers->select(dst,(program==0x81eb52 && selector==0) || ((program==0x81ca4a || program==0x81d0da) && selector==2));
+    auto* field=m.photons;
+    const size_t stars=field?field->stars.size():0,beams=field?field->web.beams.size():0,
+                 triangles=field?field->web.triangles.size():0;
     execute_gpu_storage(m,{program,dst,selector,particle_pixels,feedback_history,claw});
+    if(field && m.draw_role!=DrawRole::other){   // (collection) what this job drew: web_picture.h DrawRole
+        for(size_t i=stars;i<field->stars.size();++i)field->stars[i].role=m.draw_role;
+        for(size_t i=beams;i<field->web.beams.size();++i)field->web.beams[i].role=m.draw_role;
+        for(size_t i=triangles;i<field->web.triangles.size();++i)field->web.triangles[i].role=m.draw_role;
+    }
     if(m.native_buffers)m.native_buffers->finish_job(m,dst);
     m.photons=previous;
     m.finish_gpu_work(program,selector);

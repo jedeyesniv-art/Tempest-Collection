@@ -78,6 +78,7 @@ ConditionCodes draw_object_list(GameMemory& memory, GameAddress object,
             // (collection: the remaster capture's draw context; draw_pel for pixels = index 8)
             memory.draw_object = object;
             memory.draw_vex = (raw_type & 0x8000) ? 8 : int(raw_type);
+            const GameMemory::RoleScope role(memory, role_for_draw_vex(unsigned(memory.draw_vex)));
             if (raw_type & 0x8000)
                 flags = callbacks.draw_pixel(memory, object, moved_long(next, flags.extend));
             else {

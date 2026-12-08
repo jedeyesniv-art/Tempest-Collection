@@ -30,6 +30,7 @@ std::array<uint32_t,3> relative_position(GameMemory& m,GameAddress o) {
 }
 
 void draw_superzapper_bolts(GameMemory& m,const BoltFractions& fractions) {
+    const GameMemory::RoleScope role(m,DrawRole::bolt);
     auto claw=m.read_long(0xcb08);
     if (m.read_word(0xea50)) claw=m.read_long(claw+56);
     if (claw==0xffffffffu) return;
@@ -214,6 +215,7 @@ private:
 };
 
 void submit_web_outline(GameMemory& m,const std::array<uint32_t,3>& camera){
+    const GameMemory::RoleScope role(m,DrawRole::web);
     auto* previous=m.photons;
     if(m.native_buffers)m.photons=m.native_buffers->select(m.read_long(0xf03ff8));
     if(m.photons && m.photons->enhanced_web){
@@ -306,6 +308,7 @@ static void draw_world_layers(GameMemory& m) {
         m.write_long(inputs+16,0x31000);
         m.write_long(inputs+20,m.read_long(0xdff4));
         m.write_long(inputs+24,m.read_long(0xdff8));
+        const GameMemory::RoleScope role(m,DrawRole::starfield);
         submit_gpu_draw(m,llama);
     }
     if (duel) {finish_duel_frame(m);return;}
@@ -327,6 +330,7 @@ static void draw_world_layers(GameMemory& m) {
                 m.write_long(inputs+28,m.read_word(0xe37e)&255);
                 m.write_long(inputs+32,0x812f2e);
                 m.write_long(selector,0);
+                const GameMemory::RoleScope role(m,DrawRole::web);
                 submit_gpu_draw(m,0x81f6a2);
                 draw_outline=true;
             }

@@ -13,7 +13,7 @@ inline float beam_intensity(float radius_squared){
     const double r2=int(radius_squared*64)/64.;
     return float(.87*std::exp2(-4*r2)+.13*std::exp(-.4*r2));
 }
-struct Photon { float x,y; uint16_t colour; float weight=1; };
+struct Photon { float x,y; uint16_t colour; float weight=1; DrawRole role=DrawRole::other; };
 struct FrameImage {
     unsigned width=0,height=0;
     std::vector<uint32_t> rgb;

@@ -1,5 +1,6 @@
 #pragma once
 #include "blitter_timing.h"
+#include "web_picture.h"
 
 #include <array>
 #include <cstdint>
@@ -128,6 +129,14 @@ public:
         for(auto [lo,hi]:scan_skip)if(a>=lo && a<hi)return true;
         return false;
     }
+    // The role of what is being drawn (web_picture.h DrawRole), stamped by submit_gpu_draw on the primitives a job
+    // adds. RoleScope sets it for a scope.
+    DrawRole draw_role=DrawRole::other;
+    struct RoleScope{
+        GameMemory& m;DrawRole was;
+        RoleScope(GameMemory& memory,DrawRole role):m(memory),was(memory.draw_role){m.draw_role=role;}
+        ~RoleScope(){m.draw_role=was;}
+    };
     // Sets draw_caller for its scope (the original jsr gpurun of the routine this C++ stands for).
     struct CallerScope{
         GameMemory& m;GameAddress was;
