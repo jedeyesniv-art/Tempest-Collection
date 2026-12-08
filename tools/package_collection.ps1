@@ -3,7 +3,7 @@
 #
 #   TempestCollection.exe          the launcher (build\tempest.exe)
 #   libsndfile_x64.dll + "libsndfile COPYING.txt"   the launcher's Vorbis encoder (T3K disc compression; LGPL)
-#   t2k.exe t3k.exe txk.exe t81.exe   the games' programs (the launcher starts them by these names)
+#   t2k.exe t2k_native.exe t3k.exe txk.exe t81.exe   the games' programs (the launcher starts them by these names)
 #   vita3k_libretro.dll tempest_libretro.dll   the emulator cores
 #   msvcp140*.dll vcruntime140*.dll    the C++ runtime the Vita3K core needs (app-local; the rest are static)
 #   system\vita3k\                 the PS Vita firmware, already installed (vs0 / sa0 / os0 ...; no .pup files)
@@ -88,7 +88,7 @@ if (Test-Path $steamart) {
 } else {
     Write-Warning "no art\steam (run tools\steam_art.py): no Steam library art in the package"
 }
-foreach ($f in @("t2k.exe", "t3k.exe", "txk.exe", "t81.exe", "vita3k_libretro.dll",
+foreach ($f in @("t2k.exe", "t2k_native.exe", "t3k.exe", "txk.exe", "t81.exe", "vita3k_libretro.dll",
                  "tempest_libretro.dll")) {
     Copy-Item (Join-Path $build $f) $dist
 }
