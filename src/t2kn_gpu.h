@@ -5,13 +5,16 @@
 // HOW they are drawn is a Style: Style::frogacuda = his look (the baseline, checked against his CPU pictures);
 // Style::remaster = ours (filled web, soft particles, glows ... by role; PLAN.md "Native T2K: our look").
 // Everything goes through the SDL_Renderer (render targets, geometry, GPU render states with our fragment shaders),
-// so it stays in order with the window's own drawing. Not drawn here yet (his code falls back to the CPU): the
-// heated claw blade, the enemy shot sprite, the bonus ground plane; feedback (melts) has no GPU shader yet.
+// so it stays in order with the window's own drawing. Its FeedbackShader (Feedback()) warps pictures for the melts
+// on the GPU too (shader t2kn_feedback: his compute shader as a fragment shader; his engine uses it for the
+// title - the failfade, Game Over and in-play scars are his CPU code at the Jaguar's resolution). Not drawn here yet (his code
+// falls back to the CPU): the heated claw blade, the enemy shot sprite, the bonus ground plane, the menu warp.
 #pragma once
 #include <SDL3/SDL.h>
 
 #include <memory>
 
+#include "feedback_pass.h"
 #include "native_buffers.h"
 
 namespace t2kn_gpu {
@@ -37,6 +40,8 @@ struct Look {
 // Null if the renderer can't run our shaders (not SDL's GPU renderer).
 std::unique_ptr<tempest2000::TriangleRasterizer> Create(SDL_Renderer* renderer);
 void SetStyle(tempest2000::TriangleRasterizer&, Style, const Look& = {});
+// Its feedback pass (Melt-O-Vision, the title's history: his FeedbackShader on the same renderer), or null.
+tempest2000::FeedbackShader* Feedback(tempest2000::TriangleRasterizer&);
 // A picture this rasterizer's scan_pages made: its texture (valid while the picture lives), else null.
 SDL_Texture* PictureTexture(const tempest2000::RasterPicture&);
 // Its light layer (Look::light_layer), else null.

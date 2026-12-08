@@ -68,10 +68,13 @@ void Install(bool from_launcher) {
   p.Choice("Frame cap", "t2k_frame_cap", {"0","30","60","120"}, {"Native refresh","30","60","120"});
   auto enhanced = [] { return settings::Num("t2k_enhanced",1)==1; };
   auto rem = [] { return settings::Num("t2k_enhanced",1)==2; };
-  p.Choice("  Smooth motion", "remaster_interpolate", {"1", "0"}, {"On", "Off"})->when = rem;
-  p.Choice("  Native screen effects (melts, title, menus)", "remaster_feedback", {"1", "0"}, {"On", "Off"})->when = rem;
+  // (the bridge's own: hidden setting t2k_remaster_engine = 0; the new engine draws 120 Hz pictures, his melts,
+  // and pixel art sharp at the pages' resolution)
+  auto bridge = [] { return settings::Num("t2k_enhanced",1)==2 && settings::Num("t2k_remaster_engine",1)==0; };
+  p.Choice("  Smooth motion", "remaster_interpolate", {"1", "0"}, {"On", "Off"})->when = bridge;
+  p.Choice("  Native screen effects (melts, title, menus)", "remaster_feedback", {"1", "0"}, {"On", "Off"})->when = bridge;
   p.Choice("  Pixel art (text, HUD, menus)", "picture_filter", {"sharp", "smooth"},
-           {"Sharp pixels", "Soft (bilinear)"})->when = rem;
+           {"Sharp pixels", "Soft (bilinear)"})->when = bridge;
   p.Sub("Fine-tune remaster");
   p.Number("Particle size (x original)", "remaster_particle_size", 0.5, 3.0, 0.1, "%.1f", 1.4)->when = rem;
   p.Number("Enemy spawn dots (x size)", "remaster_spawn_size", 0.5, 3.0, 0.1, "%.1f", 2.5)->when = rem;

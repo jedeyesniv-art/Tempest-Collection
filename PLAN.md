@@ -79,7 +79,17 @@ PLAN (each step leaves every Graphics choice working):
    pixels in his engine (his text layer is never used there: begin_text 0 - T2KN_GPU_STATS), so with Lights it
    no longer glows. Cost: +1.2 s CPU / 50 s. The bridge is now hidden: t2k_remaster_engine = 0 (default 1 = new).
    Next layer ideas (Frogacuda): softer / downsampled enemies, glow only on the light layer (crt glow pass).
-4. Our window extras (HUD corners, melt choices) on top; compare with t2k.exe's Remaster screen by screen.
+4. Window extras - 2026-12-08: HUD corners need nothing: his object scanout anchors the HUD bitmap's pieces to the
+   screen edges in the wide viewport (hud_anchors), so the new engine shows the score / lives at the corners with
+   the web and stars full width. Feedback: the new engine is his FeedbackShader too (t2kn_feedback = his compute
+   shader as a fragment shader; store_page + paint_logo on the GPU), so the title's history runs at page
+   resolution, 120 Hz, no read-backs (was his 60 Hz CPU fallback); matches his D3D11 Enhanced by eye. His engine
+   sends only the title routines (0x803f04, 0x806052, 0x806086) through it: the failfade melt, Game Over and the
+   in-play scars are his CPU code at the Jaguar's resolution = the original's blocky smear that t2k.exe's melt noise
+   imitated, so our melt was NOT added (tried; routing the failfade through his pass would change his Enhanced).
+   The bridge-only menu items (Smooth motion, Native screen effects, Pixel art) show only with
+   t2k_remaster_engine = 0. CPU 50 s attract 1080p: 18.8 s (his D3D11 17.9 s; the title's 120 Hz previews copy
+   the game state each - his design). Still to compare by hand: bonus rounds, power-ups, superzapper, two players.
 5. Remove the bridge: gpu_capture, CallerScope, draw_vex / draw_solid / draw_caller, scan_skip, the source_location
    parameter, before_scan / after_scan, t2kn_remaster.cpp, t2kn_view.cpp.
 Gains: true per-picture motion at 120 Hz (no blend lag), no ROM addresses, nothing decoded back from GPU numbers.

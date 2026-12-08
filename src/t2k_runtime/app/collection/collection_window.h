@@ -189,7 +189,8 @@ struct Collection : Window {
     unsigned viewport_width(unsigned base)const override{return enhanced_graphics()?Window::viewport_width(base):base;}
     FeedbackShader* menu_shader() override{return enhanced_graphics() && !new_engine()?Window::menu_shader():nullptr;}
     FeedbackShader* feedback_shader() override{
-        return enhanced_graphics() && !new_engine() && settings::Num("t2k_bicubic_feedback",1)!=0?Window::feedback_shader():nullptr;
+        if(new_engine())return t2kn_gpu::Feedback(*sdl_raster);   // the melts on the GPU, at the pages' resolution
+        return enhanced_graphics() && settings::Num("t2k_bicubic_feedback",1)!=0?Window::feedback_shader():nullptr;
     }
     bool enhanced_models() const override{return new_engine() || (enhanced_graphics() && settings::Num("t2k_solid_models",1)!=0);}
     bool enhanced_web() const override{return new_engine() || (enhanced_graphics() && settings::Num("t2k_vector_web",1)!=0);}

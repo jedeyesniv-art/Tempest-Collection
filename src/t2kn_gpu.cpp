@@ -11,6 +11,8 @@
 
 #include "gpu_shaders.h"
 #include "object_scanout.h"
+#include "shaders/t2kn_feedback.dxil.h"
+#include "shaders/t2kn_feedback.spirv.h"
 #include "shaders/t2kn_glow.dxil.h"
 #include "shaders/t2kn_glow.spirv.h"
 #include "shaders/t2kn_scan.dxil.h"
@@ -40,7 +42,7 @@ struct TargetScope {
 class Gpu;
 
 // Counts of the costly calls (T2KN_GPU_STATS=1: logged when the rasterizer goes).
-struct Stats { uint64_t pages = 0, clones = 0, draws = 0, begins = 0, texts = 0, erases = 0, reads = 0, downloads = 0, scans = 0; };
+struct Stats { uint64_t warps = 0, stores = 0, logos = 0, pages = 0, clones = 0, draws = 0, begins = 0, texts = 0, erases = 0, reads = 0, downloads = 0, scans = 0; };
 Stats g_stats;
 
 struct Picture final : RasterPicture {
@@ -99,7 +101,7 @@ struct Page final : RasterPage {
   void read(const std::function<void(const uint32_t*, size_t)>& consume) override;
 };
 
-class Gpu final : public TriangleRasterizer {
+class Gpu final : public TriangleRasterizer, public FeedbackShader {
  public:
   SDL_Renderer* ren;
   SDL_GPUDevice* device;
@@ -119,17 +121,30 @@ class Gpu final : public TriangleRasterizer {
   std::map<std::array<SDL_GPUTexture*, 9>, SDL_GPURenderState*> scan_states;
   std::vector<std::pair<unsigned, SDL_Texture*>> free_pages;   // (scale, texture)
   std::vector<std::shared_ptr<Picture>> pictures;
+  // feedback: his pass's shader, its render states by prior picture, the inputs held for evaluate
+  SDL_GPUShader* feedback_shader = nullptr;
+  std::map<SDL_GPUTexture*, SDL_GPURenderState*> feedback_states;
+  FrameImage fb_source, fb_prior;
+  SDL_Texture* fb_upload[2] = {};   // CPU pictures brought up (source, prior)
+  SDL_Texture* logo = nullptr;      // the title logo (premultiplied)
+  const uint32_t* logo_from = nullptr;
   std::vector<SDL_Vertex> verts;
   SDL_BlendMode additive = SDL_BLENDMODE_INVALID;
 
   Gpu(SDL_Renderer* r, SDL_GPUDevice* d) : ren(r), device(d) {}
   ~Gpu() override {
     if (SDL_getenv("T2KN_GPU_STATS"))
+      SDL_Log("t2kn_gpu: warps %llu stores %llu logos %llu", (unsigned long long)g_stats.warps,
+              (unsigned long long)g_stats.stores, (unsigned long long)g_stats.logos),
       SDL_Log("t2kn_gpu: pages %llu clones %llu draws %llu begins %llu texts %llu erases %llu reads %llu downloads %llu scans %llu",
               (unsigned long long)g_stats.pages, (unsigned long long)g_stats.clones, (unsigned long long)g_stats.draws, (unsigned long long)g_stats.begins,
               (unsigned long long)g_stats.texts, (unsigned long long)g_stats.erases, (unsigned long long)g_stats.reads,
               (unsigned long long)g_stats.downloads, (unsigned long long)g_stats.scans);
     for (auto& [key, state] : scan_states) SDL_DestroyGPURenderState(state);
+    for (auto& [key, state] : feedback_states) SDL_DestroyGPURenderState(state);
+    if (feedback_shader) SDL_ReleaseGPUShader(device, feedback_shader);
+    for (SDL_Texture* t : {fb_upload[0], fb_upload[1], logo})
+      if (t) SDL_DestroyTexture(t);
     if (glow) SDL_DestroyGPURenderState(glow);
     if (scan_shader) SDL_ReleaseGPUShader(device, scan_shader);
     if (glow_shader) SDL_ReleaseGPUShader(device, glow_shader);
@@ -157,6 +172,12 @@ class Gpu final : public TriangleRasterizer {
     scan.num_uniform_buffers = 1;
     scan_shader = SDL_CreateGPUShader(device, &scan);
     if (!scan_shader) return false;
+    SDL_GPUShaderCreateInfo fb{};
+    if (!gpushader::Fill(device, GPU_SHADER(t2kn_feedback), fb)) return false;
+    fb.num_samplers = 2;
+    fb.num_uniform_buffers = 1;
+    feedback_shader = SDL_CreateGPUShader(device, &fb);
+    if (!feedback_shader) return false;
     SDL_GPUSamplerCreateInfo s{};
     s.min_filter = s.mag_filter = SDL_GPU_FILTER_NEAREST;
     s.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
@@ -202,23 +223,28 @@ class Gpu final : public TriangleRasterizer {
       }
     SDL_Texture* t = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, int(kWidth * scale),
                                        int(kHeight * scale));
-    if (t) {
-      SDL_SetTextureScaleMode(t, SDL_SCALEMODE_NEAREST);
-      ForgetStates();   // a new GPU texture: cached bindings may name a destroyed one's address
-    }
+    if (t) SDL_SetTextureScaleMode(t, SDL_SCALEMODE_NEAREST);
     return t;
   }
   void GiveBack(SDL_Texture* t, unsigned scale) {
     if (!t) return;
-    // keep a few of each scale; a scale change drops the rest
+    // keep plenty of each scale (feedback passes and side pages come and go every picture)
     size_t same = 0;
     for (auto& [s, tex] : free_pages) same += s == scale;
-    if (same < 12) free_pages.push_back({scale, t});
-    else SDL_DestroyTexture(t), ForgetStates();
+    if (same < 48) free_pages.push_back({scale, t});
+    else Destroy(t);
   }
-  void ForgetStates() {
-    for (auto& [key, state] : scan_states) SDL_DestroyGPURenderState(state);
-    scan_states.clear();
+  // A texture going: the render states that bind it go too (a new texture may take its address).
+  void Destroy(SDL_Texture* t) {
+    if (!t) return;
+    SDL_GPUTexture* gone = GpuTexture(t);
+    for (auto it = scan_states.begin(); it != scan_states.end();)
+      if (std::find(it->first.begin(), it->first.end(), gone) != it->first.end())
+        SDL_DestroyGPURenderState(it->second), it = scan_states.erase(it);
+      else ++it;
+    if (auto it = feedback_states.find(gone); it != feedback_states.end())
+      SDL_DestroyGPURenderState(it->second), feedback_states.erase(it);
+    SDL_DestroyTexture(t);
   }
   // A page (and its light layer when layers are on), blank or a copy of another's.
   std::shared_ptr<Page> NewPage(unsigned scale, const Page* copy_of = nullptr) {
@@ -300,19 +326,8 @@ class Gpu final : public TriangleRasterizer {
     bool any_light = false;
     for (RasterPage* p : layers) any_light |= p && static_cast<Page*>(p)->light;
     for (RasterPage* p : sides) any_light |= p && static_cast<Page*>(p)->light;
-    // a picture from the pool (one nobody holds any more), sized for this scan
-    std::shared_ptr<Picture> pic;
-    for (auto& p : pictures)
-      if (p.use_count() == 1) { pic = p; break; }
-    if (!pic) pictures.push_back(pic = std::make_shared<Picture>());
-    pic->ren = ren;
-    if (!pic->tex || pic->width != w * scale || pic->height != h * scale) {
-      for (SDL_Texture** t : {&pic->tex, &pic->light})
-        if (*t) SDL_DestroyTexture(*t), *t = nullptr;
-      pic->tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, int(w * scale), int(h * scale));
-      if (!pic->tex) return {};
-      pic->width = w * scale, pic->height = h * scale;
-    }
+    std::shared_ptr<Picture> pic = TakePicture(w * scale, h * scale);
+    if (!pic) return {};
     if (any_light && !pic->light &&
         !(pic->light = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, int(w * scale), int(h * scale))))
       any_light = false;
@@ -333,6 +348,136 @@ class Gpu final : public TriangleRasterizer {
     if (any_light)
       if (SDL_GPURenderState* ls = state_for(true)) pass(ls, pic->light, 1), pic->has_light = true;
     return pic;
+  }
+
+  // A picture from the pool (one nobody holds any more), sized w x h pixels.
+  std::shared_ptr<Picture> TakePicture(unsigned w, unsigned h) {
+    std::shared_ptr<Picture> pic;
+    for (auto& p : pictures)
+      if (p.use_count() == 1) { pic = p; break; }
+    if (!pic) pictures.push_back(pic = std::make_shared<Picture>());
+    pic->ren = ren;
+    pic->has_light = false;
+    if (!pic->tex || pic->width != w || pic->height != h) {
+      for (SDL_Texture** t : {&pic->tex, &pic->light})
+        if (*t) Destroy(*t), *t = nullptr;
+      pic->tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, int(w), int(h));
+      if (!pic->tex) return {};
+      SDL_SetTextureScaleMode(pic->tex, SDL_SCALEMODE_NEAREST);
+      pic->width = w, pic->height = h;
+    }
+    return pic;
+  }
+
+  // A feedback result back into a page (the area from source_x, w x h pixels), on the GPU.
+  bool store_page(RasterPage& raw, const RasterPicture& from, unsigned w, unsigned h, unsigned source_x) override {
+    auto* pic = dynamic_cast<const Picture*>(&from);
+    if (!pic || !pic->tex) return false;
+    auto& page = static_cast<Page&>(raw);
+    ++g_stats.stores;
+    const SDL_FRect src{float(source_x), 0, float(w), float(h)}, dst{0, 0, float(w), float(h)};
+    {
+      TargetScope target(ren, page.tex);
+      SDL_SetTextureBlendMode(pic->tex, SDL_BLENDMODE_NONE);
+      SDL_RenderTexture(ren, pic->tex, &src, &dst);
+    }
+    if (page.light) {   // the warped picture is history, not light (the CRT++ trails do their own)
+      TargetScope target(ren, page.light);
+      SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+      SDL_SetRenderDrawColor(ren, 0, 0, 0, 0);
+      SDL_RenderFillRect(ren, &dst);
+    }
+    page.bottom = std::max(page.bottom, h);
+    return true;
+  }
+
+  // ---- FeedbackShader (his app/feedback_gpu.h on this renderer)
+  SDL_Texture* Bring(const FrameImage& f, SDL_Texture*& upload) {
+    if (f.gpu) {
+      auto* pic = dynamic_cast<const Picture*>(f.gpu.get());
+      return pic ? pic->tex : nullptr;
+    }
+    if (f.rgb.size() < size_t(f.width) * f.height || !f.width) return nullptr;
+    float w = 0, h = 0;
+    if (upload) SDL_GetTextureSize(upload, &w, &h);
+    if (!upload || w != f.width || h != f.height) {
+      if (upload) SDL_DestroyTexture(upload);
+      upload = SDL_CreateTexture(ren, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, int(f.width), int(f.height));
+      if (!upload) return nullptr;
+      SDL_SetTextureScaleMode(upload, SDL_SCALEMODE_NEAREST);
+    }
+    SDL_UpdateTexture(upload, nullptr, f.rgb.data(), int(f.width * 4));
+    return upload;
+  }
+  bool begin(const FrameImage& source, const FrameImage& prior) override {
+    if (source.width != prior.width || source.height != prior.height) return false;
+    fb_source = source, fb_prior = prior;   // (held: the pool must not hand them out as results meanwhile)
+    return Bring(fb_source, fb_upload[0]) && Bring(fb_prior, fb_upload[1]);
+  }
+  bool evaluate(FeedbackMap m, unsigned scale, FrameImage& image) override {
+    SDL_Texture* history = Bring(fb_source, fb_upload[0]);
+    SDL_Texture* prior = fb_prior.gpu ? Bring(fb_prior, fb_upload[1]) : fb_upload[1];
+    if (!history || !prior) return false;
+    SDL_GPUTexture* key = GpuTexture(prior);
+    SDL_GPURenderState*& state = feedback_states[key];
+    if (!state) {
+      const SDL_GPUTextureSamplerBinding bind{key, point};
+      SDL_GPURenderStateCreateInfo info{};
+      info.fragment_shader = feedback_shader;
+      info.num_sampler_bindings = 1;
+      info.sampler_bindings = &bind;
+      state = SDL_CreateGPURenderState(ren, &info);
+      if (!state) {
+        feedback_states.erase(key);
+        return false;
+      }
+    }
+    const unsigned w = fb_source.width, h = fb_source.height;
+    auto pic = TakePicture(w, h);
+    if (!pic) return false;
+    ++g_stats.warps;
+    // his Params: one attenuation a published title pass (a fractional preview keeps its strength)
+    struct Params { float a, b, x, y; uint32_t w, h; float fade; uint32_t cell_scale; int32_t origin[2], column[2], row[2]; float phase, pad; };
+    const double fade = m.cartridge_cells ? m.fade * m.phase : m.fade;
+    const Params p{float(m.real), float(m.imag), float(m.x * scale), float(m.y * scale), w, h, float(fade),
+                   m.cartridge_cells ? scale : 0u, {int32_t(m.x * 65536), int32_t(m.y * 65536)},
+                   {int32_t(m.real * 65536), int32_t(m.imag * 65536)}, {m.row_x, m.row_y}, float(m.phase), 0};
+    SDL_SetGPURenderStateFragmentUniforms(state, 0, &p, sizeof p);
+    {
+      TargetScope target(ren, pic->tex);
+      SDL_SetTextureBlendMode(history, SDL_BLENDMODE_NONE);
+      SDL_SetGPURenderState(ren, state);
+      const float W = float(w), H = float(h);
+      const SDL_FColor c{1, 1, 1, 1};
+      const SDL_Vertex quad[4] = {{{0, 0}, c, {0, 0}}, {{W, 0}, c, {1, 0}}, {{0, H}, c, {0, 1}}, {{W, H}, c, {1, 1}}};
+      const int index[6] = {0, 1, 2, 2, 1, 3};
+      SDL_RenderGeometry(ren, history, quad, 4, index, 6);
+      SDL_SetGPURenderState(ren, nullptr);
+    }
+    image.width = w, image.height = h;
+    image.rgb.clear();
+    image.gpu = pic;
+    return true;
+  }
+  // The title logo over a warped picture: bilinear, its empty texels see-through (premultiplied, as his CPU blend).
+  bool paint_logo(FrameImage& image, std::span<const uint32_t> art, unsigned w, unsigned h, double left, double top,
+                  double dx, double dy) override {
+    auto* pic = dynamic_cast<Picture*>(image.gpu.get());
+    if (!pic || !pic->tex || dx <= 0 || dy <= 0 || art.size() < size_t(w) * h) return false;
+    if (!logo || logo_from != art.data()) {
+      if (logo) SDL_DestroyTexture(logo);
+      logo = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, int(w), int(h));
+      if (!logo) return false;
+      SDL_UpdateTexture(logo, nullptr, art.data(), int(w * 4));   // (0 or opaque: already premultiplied)
+      SDL_SetTextureScaleMode(logo, SDL_SCALEMODE_LINEAR);
+      SDL_SetTextureBlendMode(logo, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+      logo_from = art.data();
+    }
+    ++g_stats.logos;
+    TargetScope target(ren, pic->tex);
+    const SDL_FRect dst{float(left), float(top), float(w * dx), float(h * dy)};
+    SDL_RenderTexture(ren, logo, nullptr, &dst);
+    return true;
   }
 
   // CPU tiles: not offered (his CPU path draws them).
@@ -707,6 +852,8 @@ std::unique_ptr<TriangleRasterizer> Create(SDL_Renderer* renderer) {
 void SetStyle(TriangleRasterizer& r, Style s, const Look& look) {
   if (auto* g = dynamic_cast<Gpu*>(&r)) g->style = s, g->look = look;
 }
+
+FeedbackShader* Feedback(TriangleRasterizer& r) { return dynamic_cast<Gpu*>(&r); }
 
 SDL_Texture* PictureTexture(const RasterPicture& p) {
   auto* pic = dynamic_cast<const Picture*>(&p);
