@@ -47,6 +47,15 @@ struct TargetScope {
 
 class Gpu;
 
+// Time spent per kind of call (T2KN_FRAMETIMES: reported with each slow picture, then reset).
+enum TimeKind { kDraw, kScan, kText, kRead, kErase, kNew, kStore, kFeedback, kSpecial, kKinds };
+uint64_t g_time[kKinds] = {};
+struct Timed {
+  TimeKind k;
+  uint64_t t0 = SDL_GetTicksNS();
+  explicit Timed(TimeKind kind) : k(kind) {}
+  ~Timed() { g_time[k] += SDL_GetTicksNS() - t0; }
+};
 // Counts of the costly calls (T2KN_GPU_STATS=1: logged when the rasterizer goes).
 struct Stats { uint64_t warps = 0, stores = 0, logos = 0, pages = 0, clones = 0, draws = 0, begins = 0, texts = 0, erases = 0, reads = 0, downloads = 0, scans = 0, blades = 0, shots = 0, grounds = 0, menus = 0; };
 Stats g_stats;
@@ -290,6 +299,7 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
   }
   // A page (and its light layer when layers are on), blank or a copy of another's.
   std::shared_ptr<Page> NewPage(unsigned scale, const Page* copy_of = nullptr) {
+    Timed timed(kNew);
     SDL_Texture* t = TakeTexture(scale);
     if (!t) return {};
     SDL_Texture* l = look.light_layer && style == Style::remaster ? TakeTexture(scale) : nullptr;
@@ -313,6 +323,7 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
   std::shared_ptr<RasterPage> create_page(unsigned scale) override { return NewPage(scale); }
 
   bool draw_page(RasterPage& raw, const PhotonField& f, unsigned scale, float horizontal) override {
+    Timed timed(kDraw);
     auto& page = static_cast<Page&>(raw);
     ++g_stats.draws;
     // the style can change mid-game (Enhanced <-> Remaster) while the game keeps its pages: a page gets its light
@@ -338,6 +349,7 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
   std::shared_ptr<RasterPicture> scan_pages(const std::array<RasterPage*, 3>& layers,
                                             const std::array<RasterPage*, 6>& sides, std::span<const uint32_t> records,
                                             unsigned w, unsigned h, unsigned scale) override {
+    Timed timed(kScan);
     ++g_stats.scans;
     // the map: `w` records a row, two texels a record
     const size_t count = records.size() / 2;
@@ -426,6 +438,7 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
 
   // A feedback result back into a page (the area from source_x, w x h pixels), on the GPU.
   bool store_page(RasterPage& raw, const RasterPicture& from, unsigned w, unsigned h, unsigned source_x) override {
+    Timed timed(kStore);
     auto* pic = dynamic_cast<const Picture*>(&from);
     if (!pic || !pic->tex) return false;
     auto& page = static_cast<Page&>(raw);
@@ -470,6 +483,7 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
     return Bring(fb_source, fb_upload[0]) && Bring(fb_prior, fb_upload[1]);
   }
   bool evaluate(FeedbackMap m, unsigned scale, FrameImage& image) override {
+    Timed timed(kFeedback);
     SDL_Texture* history = Bring(fb_source, fb_upload[0]);
     SDL_Texture* prior = fb_prior.gpu ? Bring(fb_prior, fb_upload[1]) : fb_upload[1];
     if (!history || !prior) return false;
@@ -553,6 +567,7 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
 
   // The heated claw blade (his draw_blade): over the blade's box, premultiplied.
   bool draw_blade(RasterPage& raw, const HeatedBlade& blade) override {
+    Timed timed(kSpecial);
     auto& page = static_cast<Page&>(raw);
     struct Params { float points[6][4], hues[2][4], heat[4]; } p{};
     float left = 384, top = 280, right = 0, bottom = 0;
@@ -586,6 +601,7 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
 
   // An enemy shot (his draw_shot): its 16 x 16 art with a soft halo of its own colours, drawn smooth, premultiplied.
   bool draw_shot(RasterPage& raw, std::span<const uint8_t> art, unsigned variant, float cx, float cy, float spacing) override {
+    Timed timed(kSpecial);
     constexpr int side = 26, pad = 5;
     if (variant >= 2 || art.size() < size_t(2 * (320 * 15 + 16))) return false;
     SDL_Texture*& texture = shots[variant];
@@ -631,6 +647,7 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
   // The bonus rounds' ground plane (his ground_plane): 128 rows of the art through the game's row mapping.
   bool ground_plane(RasterPage& raw, std::span<const uint8_t> art, std::span<const GroundRow> rows, unsigned scale,
                     unsigned height, bool from_top) override {
+    Timed timed(kSpecial);
     if (art.size() < 640 * 129) return false;
     if (art.data() != ground_from || !ground_art) {
       if (!ground_art) {
@@ -669,6 +686,7 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
 
   // The menu's wave (his menu_warp): each output line along its own line through the 320 x 240 menu picture.
   bool menu_warp(const FrameImage& texture, const FrameImage& lines, unsigned scale, FrameImage& image, int origin) override {
+    Timed timed(kSpecial);
     if (texture.width != 320 || texture.height != 240 || texture.rgb.size() < 320 * 240 || lines.width != 3 ||
         lines.rgb.size() < size_t(3) * lines.height)
       return false;
@@ -1040,6 +1058,7 @@ std::shared_ptr<RasterPage> Page::clone() {
 }
 
 void Page::finish_text(RasterText& raw) {
+  Timed timed(kText);
   auto& text = static_cast<Text&>(raw);
   const auto& b = text.bounds;
   if (b.right <= b.left || b.bottom <= b.top) return;
@@ -1068,6 +1087,7 @@ void Page::finish_text(RasterText& raw) {
 }
 
 void Page::erase(std::span<const PageRect> areas) {
+  Timed timed(kErase);
   SDL_Renderer* ren = owner.ren;
   ++g_stats.erases;
   TargetScope target(ren, tex);
@@ -1085,6 +1105,7 @@ void Page::erase(std::span<const PageRect> areas) {
 }
 
 void Page::read(const std::function<void(const uint32_t*, size_t)>& consume) {
+  Timed timed(kRead);
   SDL_Renderer* ren = owner.ren;
   TargetScope target(ren, tex);
   ++g_stats.reads;
@@ -1117,6 +1138,20 @@ std::unique_ptr<TriangleRasterizer> Create(SDL_Renderer* renderer) {
 
 void SetStyle(TriangleRasterizer& r, Style s, const Look& look) {
   if (auto* g = dynamic_cast<Gpu*>(&r)) g->style = s, g->look = look;
+}
+
+std::string TakeTimes() {
+  static const char* names[kKinds] = {"draw", "scan", "text", "read", "erase", "new", "store", "feedback", "special"};
+  std::string out;
+  char buf[48];
+  for (int k = 0; k < kKinds; ++k) {
+    if (g_time[k] >= 500000) {
+      std::snprintf(buf, sizeof buf, " %s %.1f", names[k], g_time[k] / 1e6);
+      out += buf;
+    }
+    g_time[k] = 0;
+  }
+  return out;
 }
 
 FeedbackShader* Feedback(TriangleRasterizer& r) { return dynamic_cast<Gpu*>(&r); }

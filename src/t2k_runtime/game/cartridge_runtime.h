@@ -54,10 +54,13 @@ public:
     // (the running game is unchanged then). The cartridge EEPROM (scores, progress) is not part of a state.
     void save_state(std::vector<uint8_t>& out);
     void load_state(std::span<const uint8_t> data);
-    // The enhanced pages rebuilt from the game's state (as after a load; also between step_foreground calls): the
-    // collection's Graphics switch between two looks on the same pages (Enhanced <-> Remaster).
-    void reset_graphics();
+    // The collection's Graphics switch between two looks on the same enhanced pages (Enhanced <-> Remaster; between
+    // step_foreground calls): the pages' detail brought down to RAM (as a save does; the HUD pieces drawn once live
+    // only there), then the pages rebuilt from RAM (as a load does).
+    void rebuild_graphics();
 private:
+    void reset_graphics();
+    void ram_up_to_date();
     template<class A> void state(A&);
     void host_audio(StereoSample sample) override{output_.audio(sample);}
     void clock_edge(const CartridgeClockStep&) override;

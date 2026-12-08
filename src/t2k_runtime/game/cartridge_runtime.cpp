@@ -606,13 +606,20 @@ template<class A> void CartridgeRuntime::state(A& a){
     a.pod(bonus_picture_);a.pod(last_ring_);a.pod(ring_origin_);a.pod(ring_period_);
     a.pod(feedback_list_);
 }
+// Enhanced graphics keep the framebuffers' detail in native buffers: the RAM copies brought up to date (as
+// switching to Original does).
+void CartridgeRuntime::ram_up_to_date(){
+    if(!buffers_)return;
+    buffers_->finish_queued(memory_);
+    for(auto page:{0x100000u,0x134800u,0x50000u})buffers_->readable(memory_,page,384*280*2);
+}
+void CartridgeRuntime::rebuild_graphics(){
+    ram_up_to_date();
+    reset_graphics();
+}
 void CartridgeRuntime::save_state(std::vector<uint8_t>& out){
-    // Enhanced graphics keep the framebuffers' detail in native buffers: bring the RAM copies up to date first
-    // (as switching to Original does), so a load (which rebuilds the buffers from RAM) starts from this picture.
-    if(buffers_){
-        buffers_->finish_queued(memory_);
-        for(auto page:{0x100000u,0x134800u,0x50000u})buffers_->readable(memory_,page,384*280*2);
-    }
+    // a load (which rebuilds the buffers from RAM) starts from this picture
+    ram_up_to_date();
     StateWriter w;w.out.swap(out);
     state(w);
     out.swap(w.out);

@@ -13,6 +13,7 @@
 #include <SDL3/SDL.h>
 
 #include <memory>
+#include <string>
 
 #include "feedback_pass.h"
 #include "native_buffers.h"
@@ -42,6 +43,8 @@ std::unique_ptr<tempest2000::TriangleRasterizer> Create(SDL_Renderer* renderer);
 void SetStyle(tempest2000::TriangleRasterizer&, Style, const Look& = {});
 // Its feedback pass (Melt-O-Vision, the title's history: his FeedbackShader on the same renderer), or null.
 tempest2000::FeedbackShader* Feedback(tempest2000::TriangleRasterizer&);
+// Tests (T2KN_FRAMETIMES): ms per kind of call since the last call (" draw 1.2 read 30.0"; small ones left out).
+std::string TakeTimes();
 // A picture this rasterizer's scan_pages made: its texture (valid while the picture lives), else null.
 SDL_Texture* PictureTexture(const tempest2000::RasterPicture&);
 // Its light layer (Look::light_layer), else null.

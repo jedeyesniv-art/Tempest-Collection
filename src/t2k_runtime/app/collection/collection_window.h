@@ -95,7 +95,13 @@ struct Collection : Window {
         return sdl_raster.get();
     }
     FrameImage last_frame;   // new engine: the picture shown last (repaints)
+    // T2KN_FRAMETIMES=1 (tests): each slow picture logged - the gap since the last one, split into the time
+    // outside present_frame (the game's steps, its drawing) and inside it (our scan-out, CRT, present + vsync).
+    uint64_t ft_last=0,ft_frames=0,ft_slow=0;
+    const bool ft_on=SDL_getenv("T2KN_FRAMETIMES")!=nullptr;
     void present_frame(){
+        const uint64_t ft_in=SDL_GetTicksNS();
+        struct FtScope{Collection& c;uint64_t in;~FtScope(){c.frame_time(in);}} ft_scope{*this,ft_in};
         SDL_Texture* tex=last_frame.gpu?t2kn_gpu::PictureTexture(*last_frame.gpu):nullptr;
         if(!tex)return;
         require(SDL_SetRenderLogicalPresentation(renderer,0,0,SDL_LOGICAL_PRESENTATION_DISABLED));
@@ -118,10 +124,23 @@ struct Collection : Window {
         take_winshot();
         require(SDL_RenderPresent(renderer));
     }
+    void frame_time(uint64_t in){
+        if(!ft_on)return;
+        const uint64_t out=SDL_GetTicksNS();
+        ++ft_frames;
+        if(ft_last && out-ft_last>20000000){
+            ++ft_slow;
+            std::fprintf(stderr,"frametime: %.1f ms (game %.1f, present %.1f) at %.2f s; back end:%s\n",(out-ft_last)/1e6,
+                         (in-ft_last)/1e6,(out-in)/1e6,out/1e9,t2kn_gpu::TakeTimes().c_str());
+        }else t2kn_gpu::TakeTimes();
+        ft_last=out;
+    }
     void display_frame(const FrameImage& frame) override{
         watch_graphics();
         if(new_engine() && frame.gpu && t2kn_gpu::PictureTexture(*frame.gpu)){last_frame=frame;present_frame();return;}
+        const uint64_t ft_in=SDL_GetTicksNS();
         Window::display_frame(frame);
+        frame_time(ft_in);   // (his Direct3D 11 path: the same slow-picture log)
     }
     bool hud_layer=false;              // this frame's HUD rows left out of the picture (drawn at the corners)
     int hud_rows=48;
@@ -132,7 +151,7 @@ struct Collection : Window {
     bool graphics_reset=false;   // main.cpp: rebuild the game's enhanced pages after this step
     // Each picture (any Graphics): a Graphics change seen. Enhanced <-> Remaster are both the game's enhanced pages,
     // which it keeps and copies forward (the web, the stars), set up with one look: they are rebuilt in the new look
-    // after this step (main.cpp: reset_graphics); the Remaster fine-tuning is given again each picture (cheap).
+    // after this step (main.cpp: rebuild_graphics); the Remaster fine-tuning is given again each picture (cheap).
     void watch_graphics(){
         const int graphics=int(settings::Num("t2k_enhanced",1));
         if(graphics_seen>=0 && graphics!=graphics_seen){

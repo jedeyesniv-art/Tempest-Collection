@@ -144,7 +144,7 @@ int main(int argc,char** argv){
                 set_at.erase(set_at.begin());
             }
             if(host.state_request!=menu::kNone){do_state(host.state_request,game,host,userdata);host.state_request=menu::kNone;}
-            if(host.graphics_reset){game.reset_graphics();host.graphics_reset=false;}
+            if(host.graphics_reset){game.rebuild_graphics();host.graphics_reset=false;}
             if(quit_after>0 && t>=quit_after)break;
         }
         menu::SetSlotInfo({});
