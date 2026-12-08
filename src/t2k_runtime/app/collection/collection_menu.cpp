@@ -90,20 +90,26 @@ void Install(bool from_launcher) {
   p.Choice("Stars and particles", "t2k_photon_stars", {"1", "0"}, {"Glowing photons", "Original pixels"})->when = enhanced;
   p.Choice("Title and Melt-O-Vision", "t2k_bicubic_feedback", {"1", "0"}, {"Smooth bicubic", "Original steps"})->when = enhanced;
   p.Button("Fullscreen", menu::kToggleFullscreen);
-  // The CRT is Remaster's alone (owner, 2026-12-08: his Enhanced and Original are shown plain): its section shows
-  // only with Remaster
+  // The CRT (owner, 2026-12-08): Remaster's (CRT++ by default) and Original's (its own look setting, off by
+  // default; the sliders shared); his Enhanced is shown plain
+  const auto only = [&p](size_t from, int graphics) {
+    for (size_t i = from; i < p.items.size(); ++i) {
+      auto& item = p.items[i];
+      if (item.when)
+        item.when = [shown = item.when, graphics] { return settings::Num("t2k_enhanced", 1) == graphics && shown(); };
+      else
+        item.when = [graphics] { return settings::Num("t2k_enhanced", 1) == graphics; };
+    }
+  };
+  const size_t original_from = p.items.size();
+  crt_menu::Add(p, 2, 0, "t2k_original_crt");
+  only(original_from, 0);
   const size_t crt_from = p.items.size();
   crt_menu::Add(p, 2, 2);   // as t2k.exe (CRT++ by default)
   // layers (step 3): the CRT++ trails grow from the light layer alone (vectors, stars, particles, glows)
   p.Choice("  CRT++ trails from", "t2k_trail_layers", {"1", "0"}, {"Lights (vectors, particles)", "Whole picture"})->when =
       [] { return settings::Num("crt", 2) == 2; };
-  for (size_t i = crt_from; i < p.items.size(); ++i) {
-    auto& item = p.items[i];
-    if (item.when)
-      item.when = [shown = item.when] { return settings::Num("t2k_enhanced", 1) == 2 && shown(); };
-    else
-      item.when = [] { return settings::Num("t2k_enhanced", 1) == 2; };
-  }
+  only(crt_from, 2);
   p.Header("");
   p.ResetAll();
   p.Button(from_launcher ? "Return to launcher" : "Quit", menu::kQuit, true);

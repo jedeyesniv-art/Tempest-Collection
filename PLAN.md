@@ -108,8 +108,9 @@ Gains: true per-picture motion at 120 Hz (no blend lag), no ROM addresses, nothi
    counters (T2KN_GPU_STATS=1: blades / shots / grounds / menus) say when they run. Test states: tests	2kn_state.cpp
    with T2KN_STATE_WRITE=<dir> keeps its states (at3 = the game-type menu, at25 / 40 / 60 = play).
    CRT: Remaster's alone (owner 2026-12-08: "Frog's Enhanced version should run with it off by default. Only our
-   Remastered version gets the CRT++"): Enhanced and Original are shown plain, the CRT section shows only with
-   Remaster.
+   Remastered version gets the CRT++"): Enhanced is shown plain. Then (owner, same day): Original gets CRT+ / CRT++
+   too, OFF by default - its own look setting t2k_original_crt (crt::LoadSettings(key, def), crt_menu::Add(..., key));
+   the sliders are shared with Remaster's. Each CRT section shows with its own Graphics choice only.
 
 ## Tempest Collection (owner's plan 2026-11-13)
 The project is now a Tempest collection: one launcher, each game the best version of itself.

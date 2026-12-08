@@ -174,8 +174,48 @@ struct Collection : Window {
         require(SDL_RenderPresent(renderer));
         return true;
     }
+    // Original with a CRT look (owner 2026-12-08: off by default; t2k_original_crt): the cartridge picture through
+    // the CRT at the window's size (needs the GPU renderer, as all three choices now start on)
+    SDL_Texture* original_tex=nullptr;
+    std::vector<uint32_t> original_argb;
+    unsigned original_w=0;
+    bool original_crt()const{
+        return gpu_renderer && settings::Num("t2k_enhanced",1)==0 && settings::Num("t2k_original_crt",0)>0;
+    }
+    bool present_original(std::span<const uint16_t> cry){
+        if(!original_crt())return false;
+        const unsigned rows=pal?280:240,cells=unsigned(cry.size()/rows);
+        if(!cells)return false;
+        if(cry.data()!=remaster_cry.data())remaster_cry.assign(cry.begin(),cry.end());
+        begin_frame_upload();
+        if(!original_tex || original_w!=cells){
+            if(original_tex)SDL_DestroyTexture(original_tex);
+            original_tex=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STREAMING,int(cells),int(rows));
+            if(!original_tex)return false;
+            SDL_SetTextureScaleMode(original_tex,SDL_SCALEMODE_NEAREST);SDL_SetTextureBlendMode(original_tex,SDL_BLENDMODE_NONE);
+            original_w=cells;
+        }
+        original_argb.resize(cry.size());
+        for(size_t i=0;i<cry.size();++i)original_argb[i]=0xff000000u|colours[cry[i]];
+        SDL_UpdateTexture(original_tex,nullptr,original_argb.data(),int(cells*4));
+        require(SDL_SetRenderLogicalPresentation(renderer,0,0,SDL_LOGICAL_PRESENTATION_DISABLED));
+        int ww=0,wh=0;SDL_GetRenderOutputSize(renderer,&ww,&wh);
+        SDL_SetRenderDrawColor(renderer,0,0,0,255);SDL_RenderClear(renderer);
+        // the window's own picture shape (Window::present: 960 x 720 for the visible width)
+        const float aspect=float(960.*cells/width)/720.f;        float h=float(wh),w=h*aspect;
+        if(w>ww){w=float(ww);h=w/aspect;}
+        const SDL_FRect dst{(ww-w)/2,(wh-h)/2,w,h};
+        crt::LoadSettings("t2k_original_crt",0);
+        if(crt::Mode()>0)crt::DrawPicture(renderer,original_tex,dst,float(cells),float(rows));
+        else SDL_RenderTexture(renderer,original_tex,nullptr,&dst);
+        if(menu::Shown())menu::Draw(renderer,ww,wh);
+        menu::DrawToast(renderer,ww,wh,SDL_GetTicksNS());
+        take_winshot();
+        require(SDL_RenderPresent(renderer));
+        return true;
+    }
     void display_picture(std::span<const uint16_t> cry) override{
-        if(!present_remaster(cry))Window::display_picture(cry);
+        if(!present_remaster(cry) && !present_original(cry))Window::display_picture(cry);
     }
     // T2KN_WINSHOT=N:file.bmp,... (tests): the window as presented after N vertical blanks (any Graphics).
     std::vector<std::pair<uint64_t,std::string>> winshots;
@@ -190,7 +230,7 @@ struct Collection : Window {
     }
     void repaint(){
         if(new_engine() && last_frame.gpu){present_frame();return;}
-        if(remaster_cry.empty() || !present_remaster(remaster_cry))present();
+        if(remaster_cry.empty() || (!present_remaster(remaster_cry) && !present_original(remaster_cry)))present();
     }
     unsigned viewport_width(unsigned base)const override{return enhanced_graphics()?Window::viewport_width(base):base;}
     FeedbackShader* menu_shader() override{

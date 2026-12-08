@@ -6,14 +6,14 @@
 
 namespace crt_menu {
 
-void Add(menu::Page& p, int max_mode, int def) {
-  auto mode = [def] { return int(settings::Num("crt", def)); };
+void Add(menu::Page& p, int max_mode, int def, const char* key) {
+  auto mode = [def, key] { return int(settings::Num(key, def)); };
   auto on = [mode] { return mode() >= 1; };
   auto pp_on = [mode] { return mode() == 2; };
   p.Header("CRT");
   menu::Item* look = max_mode >= 2
-      ? p.Choice("CRT look", "crt", {"0", "1", "2"}, {"Off", "CRT+", "CRT++ (trails, bleed, glow)"})
-      : p.Choice("CRT look", "crt", {"0", "1"}, {"Off", "CRT+"});
+      ? p.Choice("CRT look", key, {"0", "1", "2"}, {"Off", "CRT+", "CRT++ (trails, bleed, glow)"})
+      : p.Choice("CRT look", key, {"0", "1"}, {"Off", "CRT+"});
   look->def_value = std::to_string(def);
   p.Sub("Fine-tune CRT");
   auto c = [&](const char* l, const char* k, double lo, double hi, double st, const char* f, double d) {

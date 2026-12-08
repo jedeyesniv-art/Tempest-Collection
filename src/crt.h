@@ -21,6 +21,8 @@ void SetModeDefault(int def, int max_mode);
 bool Available();
 int Mode();          // 0 off (or unavailable), 1 CRT+, 2 CRT++ (trails, colour bleed, more glow)
 void LoadSettings(); // rereads the settings (cheap: call once a frame)
+// The same, the look read from mode_key (def when missing): native T2K's Original has its own look setting.
+void LoadSettings(const char* mode_key, int def);
 // The native scar feedback: `src` (the last frame, window-sized) drawn over the current target so that each window
 // corner shows src at corners[k] (window pixels), its intensity lowered by dim (0..1; the shader, else undimmed).
 // melt (the screen-transition melt; null = none): a noise warp changing every step (wobble, uv), an uneven downward

@@ -6,6 +6,7 @@ namespace crt_menu {
 
 // Adds the CRT section: the look (Off / CRT+, and CRT++ when max_mode is 2) and its sliders (the CRT++ ones only
 // with CRT++). def = the look when the setting is missing; max_mode / def as given to crt::SetModeDefault.
-void Add(menu::Page& p, int max_mode, int def);
+// key: the look's setting (native T2K's Original has its own; the sliders are shared).
+void Add(menu::Page& p, int max_mode, int def, const char* key = "crt");
 
 }  // namespace crt_menu

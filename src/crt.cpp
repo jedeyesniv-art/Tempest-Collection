@@ -437,9 +437,10 @@ void SetModeDefault(int def, int max_mode) {
 int Mode() { return !g_state ? 0 : g_mode == 2 && !g_mix_state ? 1 : g_mode; }
 
 // Defaults: the owner's tuning on the ST (crt.cpp defaults version 4; CRT++ version 1, the shared values).
-void LoadSettings() {
+void LoadSettings() { LoadSettings("crt", g_mode_default); }
+void LoadSettings(const char* mode_key, int def) {
   auto get = [](const char* key, double def) { return float(settings::Num(key, def)); };
-  g_mode = std::clamp(int(settings::Num("crt", g_mode_default)), 0, g_mode_max);
+  g_mode = std::clamp(int(settings::Num(mode_key, def)), 0, g_mode_max);
   Params& p = g_params;
   p.beam[0] = get("crt_scanlines", 0.45);
   p.beam[1] = get("crt_beam_min", 0.35);
