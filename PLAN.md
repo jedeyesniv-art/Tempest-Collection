@@ -4,6 +4,60 @@ Goal: play the original Tempest 2000 (Jaguar, Llamasoft 1994) on PC with sharp h
 frame rate, good pad and mouse controls, and quality-of-life features. Same approach as Llamasoft on the ST: the
 original code runs unchanged in an emulator, and we add hooks around it.
 
+## Native T2K: our look inside Frogacuda's Enhanced pipeline (plan 2026-12-08)
+Owner: keep our Remaster look as much as possible, but built the elegant way (after Frogacuda's comments on the
+bridge in commit 86f0d8a: "build something similar in the new engine"). The bridge stays until this matches it.
+
+HOW HIS ENHANCED RENDERER BUILDS A PICTURE (read 2026-12-08):
+- The game still draws every Jaguar framebuffer exactly (the cartridge picture). Enhanced runs ALONGSIDE it: while
+  a GPU program's C++ runs, GameMemory::photons points at a PhotonField for the target page (NativeBuffers::select,
+  gpu_storage.cpp submit_gpu_draw), and the C++ pushes resolution-free primitives into it as well:
+  - stars: starfield (render_starfield) and particles (particle_renderer.cpp; weight = size) -> Photon {x, y, CRY, weight}
+  - web.beams: vector lines - web rails, wireframe enemies, ox segments (vector_transform.cpp) -> WebBeam {two points
+    with shade, chroma, weight}
+  - web.triangles: web panels (web_panels from web.lanes), solid enemies / claw / shapes (polygon_renderer.cpp:
+    render_colour_triangle, the horse solids; their rotation is re-sampled at picture time) -> WebTriangle
+  - specials drawn straight to the page: draw_blade (the heated claw blade), draw_shot (enemy shot sprite),
+    ground_plane (bonus ground), text_surface (hi-res text)
+- TriangleGpu::draw_page (app/triangle_gpu.h, Direct3D 11) draws a field into the page's hi-res target: stars as
+  additive glow quads, then the triangles (opaque, MSAA), then the beams as additive glow quads (two-lobe profile,
+  beam_intensity). One target per framebuffer page (+ "sides" for the wide margins).
+- The scanout (scan_gpu -> scan_pages) builds the picture per original pixel: a hi-res cell where the page is
+  "detailed", else the cartridge's pixel. Melts / title / menus: FeedbackShader (feedback_pass.h; FeedbackGpu =
+  bicubic) over a history of published pictures.
+- 120 Hz: service_presentation redraws the world from a copy of the scene (scene_) at each display deadline, with
+  motion sampled for that moment (advance_world_picture, ElapsedMotion) - not a blend between 60 Hz frames.
+- So his "layers" are the primitive kinds of a PhotonField, not separate render targets yet; they meet in one page.
+
+OUR LOOK, ITEM BY ITEM, AND WHERE IT FITS:
+- filled web with depth gradient + line width        -> web.triangles (panels) + web.beams, our style
+- stars / particles (size, soft dots)                -> stars (kind: star vs particle)
+- solids                                             -> web.triangles (kind: enemy / claw)
+- bolts (glow + hot core)                            -> beams (kind: bolt; world_drawing draw_superzapper_bolts)
+- enemy shot halos / size                            -> draw_shot (kind: enemy shot)
+- power-up ring glow + minimum brightness             -> draw_pickup's rings (xcamel 6 / 7; to check which list)
+- spawn dots size                                    -> particles (kind: spawn)
+- sprites (rex: 1UP, pixel explosions)               -> the sprite (expansion) path (to check)
+- melts (our ScarMap + crt::DrawScar melt)            -> a FeedbackShader implementation (his interface)
+- HUD at the corners on wide screens                 -> his wide viewport (side_margin) or our corners: choose
+- CRT (whole picture)                                -> per layer as Frogacuda suggests (trails on stars / web,
+                                                        softer pixels on enemies, scanlines over the top)
+What PhotonField lacks for our look: WHAT a primitive is (power-up vs enemy, bolt vs web). The pushing C++ knows.
+
+PLAN (each step leaves every Graphics choice working):
+1. Kinds: tag primitives (an enum on Photon / WebBeam / WebTriangle, or separate lists) at the ~10 push sites.
+   Natural code, no ROM addresses. Check with Frogacuda: it touches his files; he may prefer his own shape.
+2. Our back end: "Remaster" as a second implementation of his TriangleRasterizer (draw_page / draw_shot / ...)
+   that draws each kind our way (reusing remaster.cpp's drawing: DrawTris, DrawDots, DrawLineList, glows), and our
+   melt as a FeedbackShader. Renderer question: his pages + scan_pages are Direct3D 11; ours + CRT are SDL GPU
+   (D3D12 / Vulkan). Either port our shaders to D3D11 or move his page / scan code to SDL GPU (portable: Vulkan,
+   Linux) - ask Frogacuda which he'd rather.
+3. Layers: draw kinds to separate targets, composite them, then per-layer CRT effects.
+4. Our window extras (HUD corners, melt choices) on top; compare with t2k.exe's Remaster screen by screen.
+5. Remove the bridge: gpu_capture, CallerScope, draw_vex / draw_solid / draw_caller, scan_skip, the source_location
+   parameter, before_scan / after_scan, t2kn_remaster.cpp, t2kn_view.cpp.
+Gains: true per-picture motion at 120 Hz (no blend lag), no ROM addresses, nothing decoded back from GPU numbers.
+
 ## Tempest Collection (owner's plan 2026-11-13)
 The project is now a Tempest collection: one launcher, each game the best version of itself.
 1. **Tempest 2000** (Jaguar, 1994): done in this repo (remaster renderer, smooth motion, stick controls).
