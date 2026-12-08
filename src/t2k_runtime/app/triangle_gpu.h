@@ -4,6 +4,8 @@
 #define NOMINMAX
 #endif
 #include "photon_field.h"
+#include "render_profile.h"
+#include <bit>
 #include "object_scanout.h"
 #include "d3d_picture.h"
 #include <d3d11_1.h>
@@ -17,8 +19,15 @@ class TriangleGpu final:public tempest2000::TriangleRasterizer {
     template<class T> using Ptr=Microsoft::WRL::ComPtr<T>;
     struct Vertex {float x,y,r,g,b;};
     struct GlowVertex {float x,y,u,v,shade,r,g,b;};
+    struct PhotonInstance {float x,y,weight;uint32_t tint;};
+    static_assert(sizeof(PhotonInstance)==16);
+    std::vector<PhotonInstance> photons_;
+    Ptr<ID3D11VertexShader> photon_vs_;
+    Ptr<ID3D11InputLayout> photon_layout_;
+    Ptr<ID3D11Buffer> photon_buffer_,photon_transform_;
+    unsigned photon_capacity_=0;
     Ptr<ID3D11VertexShader> glow_vs_;
-    Ptr<ID3D11PixelShader> glow_ps_;
+    Ptr<ID3D11PixelShader> glow_ps_,solid_ps_;
     Ptr<ID3D11InputLayout> glow_layout_;
     Ptr<ID3D11BlendState> additive_,emissive_blend_;
     Ptr<ID3D11PixelShader> shot_ps_;
@@ -26,9 +35,16 @@ class TriangleGpu final:public tempest2000::TriangleRasterizer {
     Ptr<ID3D11SamplerState> shot_sampler_;
     Ptr<ID3D11Buffer> shot_rect_,blade_params_,store_offset_;
     Ptr<ID3D11PixelShader> blade_ps_;
-    std::array<Ptr<ID3D11ShaderResourceView>,2> shot_textures_;
+    std::array<Ptr<ID3D11ShaderResourceView>,4> shot_textures_;
 
-    Ptr<ID3D11ShaderResourceView> glow_texture_;
+public:
+    struct Materials {
+        bool enhanced_crt=false,remaster=false,bolt_glow=true,light_trails=false;
+        float particle=1.4f,spawn=2.5f,bolt=2.f,shot_glow=.5f,shot_size=.5f,power_floor=.7f,power_glow=1.f,line=1.5f;
+        unsigned polygon_width=0,polygon_height=0;
+    } materials;
+private:
+    Ptr<ID3D11ShaderResourceView> glow_texture_,disc_texture_;
     Ptr<ID3D11SamplerState> beam_sampler_;
     Ptr<ID3D11Buffer> glow_buffer_;
     unsigned glow_capacity_=0;
@@ -48,7 +64,6 @@ class TriangleGpu final:public tempest2000::TriangleRasterizer {
     Ptr<ID3D11Buffer> buffer_;
     std::vector<Vertex> vertices_;
     unsigned capacity_=0,samples_=4;
-    Target small_,large_,light_small_,light_large_;
 
     Ptr<ID3D11DeviceContext1> context1_;
     Ptr<ID3DDeviceContextState> private_state_;
@@ -99,7 +114,17 @@ struct V{float2 p:POSITION;float2 uv:TEXCOORD;float4 colour:COLOR;};
 struct P{float4 p:SV_Position;float2 uv:TEXCOORD;float4 colour:COLOR;nointerpolation uint region:TEXCOORD1;};
 P vertex(V v){P o;o.p=float4(v.p,0,1);o.uv=v.uv;o.colour=v.colour;
     o.region=v.uv.x<256?0:(v.uv.x<768?1:2);return o;}
-float4 pixel(P p):SV_Target{
+cbuffer PhotonTransform:register(b0){float2 extent;float2 origin;float horizontal;};
+struct Photon{float2 centre:POSITION;float weight:TEXCOORD;uint tint:COLOR;};
+P photon(Photon instance,uint id:SV_VertexID){
+    float2 corner=float2(id&1,id>>1);
+    float2 radius=4*abs(instance.weight)*float2(horizontal,1);
+    P o;o.p=float4((instance.centre+(2*corner-1)*radius)*extent+origin,0,1);
+    o.uv=corner*255.999+float2(0,instance.weight<0?256:0);o.region=0;
+    uint c=instance.tint;o.colour=float4(c>>24,(c>>16)&255,(c>>8)&255,c&255);
+    return o;
+}
+float4 materialPixel(P p){
     float light;
     if(p.region==0)light=profile.Load(int3(int2(p.uv),0));
     else {
@@ -108,8 +133,11 @@ float4 pixel(P p):SV_Target{
         light=profile.SampleLevel(beamFilter,float2(x/769,p.uv.y/1024),0);
     }
     float value=floor(light*p.colour.x+.5);
-    return float4(floor(p.colour.yzw*value/255+.00001)/255,0);
-})";
+    return float4(floor(p.colour.yzw*value/255+.00001)/255,light);
+}
+float4 pixel(P p):SV_Target{return float4(materialPixel(p).rgb,0);}
+float4 solidPixel(P p):SV_Target{return materialPixel(p);}
+)";
         Ptr<ID3DBlob> vs,ps;
         if(FAILED(D3DCompile(program,sizeof(program)-1,nullptr,nullptr,nullptr,"vertex","vs_5_0",0,0,&vs,nullptr)) ||
            FAILED(D3DCompile(program,sizeof(program)-1,nullptr,nullptr,nullptr,"pixel","ps_5_0",0,0,&ps,nullptr)))return false;
@@ -151,6 +179,32 @@ float4 pixel(P p):SV_Target{
         if(FAILED(device_->CreateSamplerState(&sampler,&beam_sampler_)) ||
            FAILED(device_->CreateTexture2D(&tex,&initial,&texture)) ||
            FAILED(device_->CreateShaderResourceView(texture.Get(),nullptr,&glow_texture_)))return false;
+        for(int y=0;y<256;++y)for(int x=0;x<256;++x){
+            float dx=(x-127.5f)/32,dy=(y-127.5f)/32;
+            data[(y+256)*atlas_width+x]=star_profile(dx,dy);
+            data[y*atlas_width+x]=std::clamp(2.f-2*std::hypot(dx,dy),0.f,1.f);
+        }
+        for(int y=0;y<1024;++y){
+            float v=(y-511.5f)/128;
+            for(int x=0;x<512;++x)data[y*atlas_width+256+x]=std::clamp(2.f-2*std::hypot((x+.5f)/128,v),0.f,1.f);
+            data[y*atlas_width+768]=std::clamp(2.f-2*std::abs(v),0.f,1.f);
+        }
+        texture.Reset();
+        if(FAILED(device_->CreateTexture2D(&tex,&initial,&texture)) ||
+           FAILED(device_->CreateShaderResourceView(texture.Get(),nullptr,&disc_texture_)))return false;
+        Ptr<ID3DBlob> solid;
+        if(FAILED(D3DCompile(program,sizeof(program)-1,nullptr,nullptr,nullptr,"solidPixel","ps_5_0",0,0,&solid,nullptr)) ||
+           FAILED(device_->CreatePixelShader(solid->GetBufferPointer(),solid->GetBufferSize(),nullptr,&solid_ps_)))return false;
+        Ptr<ID3DBlob> photon;
+        if(FAILED(D3DCompile(program,sizeof(program)-1,nullptr,nullptr,nullptr,"photon","vs_5_0",0,0,&photon,nullptr)))return false;
+        const D3D11_INPUT_ELEMENT_DESC instance[]={
+            {"POSITION",0,DXGI_FORMAT_R32G32_FLOAT,0,0,D3D11_INPUT_PER_INSTANCE_DATA,1},
+            {"TEXCOORD",0,DXGI_FORMAT_R32_FLOAT,0,8,D3D11_INPUT_PER_INSTANCE_DATA,1},
+            {"COLOR",0,DXGI_FORMAT_R32_UINT,0,12,D3D11_INPUT_PER_INSTANCE_DATA,1}};
+        D3D11_BUFFER_DESC transform{};transform.ByteWidth=32;transform.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
+        if(FAILED(device_->CreateBuffer(&transform,nullptr,&photon_transform_)) ||
+           FAILED(device_->CreateInputLayout(instance,3,photon->GetBufferPointer(),photon->GetBufferSize(),&photon_layout_)) ||
+           FAILED(device_->CreateVertexShader(photon->GetBufferPointer(),photon->GetBufferSize(),nullptr,&photon_vs_)))return false;
         return SUCCEEDED(device_->CreateVertexShader(vs->GetBufferPointer(),vs->GetBufferSize(),nullptr,&glow_vs_)) &&
                SUCCEEDED(device_->CreatePixelShader(ps->GetBufferPointer(),ps->GetBufferSize(),nullptr,&glow_ps_)) &&
                SUCCEEDED(device_->CreateInputLayout(desc,3,vs->GetBufferPointer(),vs->GetBufferSize(),&glow_layout_)) &&
@@ -159,7 +213,7 @@ float4 pixel(P p):SV_Target{
     template<class V> bool upload(const std::vector<V>& vertices,Ptr<ID3D11Buffer>& buffer,unsigned& capacity){
         if(vertices.empty())return true;
         if(vertices.size()>capacity){
-            D3D11_BUFFER_DESC d{};d.ByteWidth=unsigned(std::max<size_t>(vertices.size(),192)*sizeof(V));
+            D3D11_BUFFER_DESC d{};d.ByteWidth=unsigned(std::bit_ceil(std::max<size_t>(vertices.size(),192))*sizeof(V));
             d.BindFlags=D3D11_BIND_VERTEX_BUFFER;d.Usage=D3D11_USAGE_DYNAMIC;d.CPUAccessFlags=D3D11_CPU_ACCESS_WRITE;
             if(FAILED(device_->CreateBuffer(&d,nullptr,buffer.ReleaseAndGetAddressOf()))){capacity=0;return false;}
             capacity=d.ByteWidth/sizeof(V);
@@ -169,7 +223,7 @@ float4 pixel(P p):SV_Target{
         std::memcpy(mapped.pData,vertices.data(),vertices.size()*sizeof(V));context_->Unmap(buffer.Get(),0);
         return true;
     }
-    bool allocate(Target& t,unsigned w,unsigned h,unsigned samples,bool resident=false){
+    bool allocate(Target& t,unsigned w,unsigned h,unsigned samples){
         if(w<=t.width && h<=t.height)return true;
         Target next;
         next.width=std::max(t.width,(w+31)&~31u);next.height=std::max(t.height,(h+31)&~31u);
@@ -178,11 +232,9 @@ float4 pixel(P p):SV_Target{
         d.Format=DXGI_FORMAT_B8G8R8A8_UNORM;d.SampleDesc.Count=samples;d.BindFlags=D3D11_BIND_RENDER_TARGET;
         if(FAILED(device_->CreateTexture2D(&d,nullptr,&next.msaa)) ||
            FAILED(device_->CreateRenderTargetView(next.msaa.Get(),nullptr,&next.view)))return false;
-        d.SampleDesc.Count=1;d.BindFlags=resident?D3D11_BIND_SHADER_RESOURCE:0;
+        d.SampleDesc.Count=1;d.BindFlags=D3D11_BIND_SHADER_RESOURCE;
         if(samples>1 && FAILED(device_->CreateTexture2D(&d,nullptr,&next.resolved)))return false;
-        if(resident && FAILED(device_->CreateShaderResourceView(next.resolved.Get(),nullptr,&next.srv)))return false;
-        d.BindFlags=0;d.Usage=D3D11_USAGE_STAGING;d.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
-        if(!resident && FAILED(device_->CreateTexture2D(&d,nullptr,&next.read)))return false;
+        if(FAILED(device_->CreateShaderResourceView(next.resolved.Get(),nullptr,&next.srv)))return false;
         t=std::move(next);return true;
     }
     Ptr<ID3D11PixelShader> erase_ps_;
@@ -277,17 +329,30 @@ float4 main(float4 pos:SV_Position):SV_Target{
         TriangleGpu& owner;
         std::shared_ptr<Target> storage;
         Target& target;
+        std::shared_ptr<Page> lights,raster,web,starfield;
         std::shared_ptr<TextTexture> ink;
         tempest2000::PageRect ink_bounds{};
         unsigned scale,bottom=0;
         void flatten_text(){
-            if(ink){owner.draw_text(*this,*ink,ink_bounds);ink.reset();}
+            if(ink){
+                owner.draw_text(*this,*ink,ink_bounds);
+                if(owner.materials.enhanced_crt){
+                    if(raster)owner.draw_text(*raster,*ink,ink_bounds);
+                    if(!lights)lights=owner.new_page(scale);
+                    owner.draw_text(*lights,*ink,ink_bounds);
+                }
+                ink.reset();
+            }
         }
         unsigned drawn_rows()const override{return bottom;}
         bool dirty=true;
         Page(TriangleGpu& o,unsigned s,std::shared_ptr<Target> t):owner(o),storage(std::move(t)),target(*storage),scale(s){}
         std::shared_ptr<RasterPage> clone()override{
             auto copy=owner.new_page(scale,target.msaa.Get());
+            if(web)copy->web=std::static_pointer_cast<Page>(web->clone());
+            if(starfield)copy->starfield=std::static_pointer_cast<Page>(starfield->clone());
+            if(raster)copy->raster=std::static_pointer_cast<Page>(raster->clone());
+            if(lights)copy->lights=std::static_pointer_cast<Page>(lights->clone());
             copy->bottom=bottom;copy->ink=ink;copy->ink_bounds=ink_bounds;return copy;
         }
         std::shared_ptr<tempest2000::RasterText> begin_text(unsigned w,unsigned h)override{
@@ -304,6 +369,10 @@ float4 main(float4 pos:SV_Position):SV_Target{
         }
         void erase(std::span<const tempest2000::PageRect> areas)override{
             flatten_text();dirty=true;
+            if(web)web->erase(areas);
+            if(starfield)starfield->erase(areas);
+            if(lights)lights->erase(areas);
+            if(raster)raster->erase(areas);
             if(areas.size()>8 && owner.erase_many(target,scale,areas))return;
             const float blank[4]{};
             std::vector<D3D11_RECT> rects;
@@ -350,7 +419,7 @@ float4 main(float4 pos:SV_Position):SV_Target{
         if(free==page_pool_.end()){page_pool_.push_back(std::make_shared<Target>());free=std::prev(page_pool_.end());}
         if((*free)->width!=((384*scale+31)&~31u) || (*free)->height!=((280*scale+31)&~31u))**free=Target{};
         auto p=std::make_shared<Page>(*this,scale,*free);
-        if(!allocate(p->target,384*scale,280*scale,samples_,true))throw std::runtime_error("GPU framebuffer allocation failed");
+        if(!allocate(p->target,384*scale,280*scale,samples_))throw std::runtime_error("GPU framebuffer allocation failed");
         if(source)context_->CopyResource(p->target.msaa.Get(),source);
         else {
             const float blank[4]{};
@@ -370,6 +439,13 @@ float4 main(float4 pos:SV_Position):SV_Target{
     Ptr<ID3D11ShaderResourceView> map_srv_;
     unsigned map_w_=0,map_h_=0;
 public:
+    ID3D11Device* open_private_device(D3D_DRIVER_TYPE driver){
+        const D3D_FEATURE_LEVEL level=D3D_FEATURE_LEVEL_11_0;
+        if(FAILED(D3D11CreateDevice(nullptr,driver,nullptr,0,&level,1,D3D11_SDK_VERSION,&device_,nullptr,&context_)))return nullptr;
+        attempted_=true;
+        ready_=initialize() && context1_ && init_glow();
+        return ready_?device_.Get():nullptr;
+    }
     bool use_display_device(ID3D11Device* device){
         if(!device || attempted_)return false;
         Ptr<ID3D11Device1> d;
@@ -377,7 +453,7 @@ public:
         const D3D_FEATURE_LEVEL level=D3D_FEATURE_LEVEL_11_0;
         if(FAILED(device->QueryInterface(IID_PPV_ARGS(&d))) || FAILED(ctx.As(&context1_)) ||
            FAILED(d->CreateDeviceContextState(device->GetCreationFlags()&D3D11_CREATE_DEVICE_SINGLETHREADED,&level,1,D3D11_SDK_VERSION,__uuidof(ID3D11Device),nullptr,&private_state_)))return false;
-        device_=device;context_=ctx;return true;
+        device_=device;context_=ctx;attempted_=true;ready_=initialize() && init_glow();return ready_;
     }
     bool copy_picture(const tempest2000::RasterPicture& image,ID3D11Texture2D* dst){
         auto* p=dynamic_cast<const Picture*>(&image);
@@ -393,9 +469,17 @@ public:
         if(!ready_ || !context1_)return {};
         return new_page(scale);
     }
+    bool groups_adjacent_faces()const override{return true;}
+    bool layered_crt()const override{return materials.enhanced_crt;}
     bool draw_page(tempest2000::RasterPage& raw,const tempest2000::PhotonField& f,unsigned scale,float horizontal)override{
         auto& page=static_cast<Page&>(raw);page.flatten_text();page.dirty=true;
-        return draw(f.web.triangles,f.stars,f.web.beams,scale,horizontal,scratch,nullptr,&page);
+        if(materials.enhanced_crt){
+            if(!page.raster && (!f.stars.empty() || !f.web.beams.empty()))page.raster=new_page(scale,page.target.msaa.Get());
+        }else page.raster.reset();
+        if(materials.light_trails && !page.lights && (!f.stars.empty() || !f.web.beams.empty()))
+            page.lights=new_page(scale);
+        if(materials.light_trails && page.lights)page.lights->dirty=true;
+        return draw(page,f.web.triangles,f.stars,f.web.beams,scale,horizontal);
     }
     std::shared_ptr<tempest2000::RasterPicture> scan_pages(const std::array<tempest2000::RasterPage*,3>& layers,const std::array<tempest2000::RasterPage*,6>& sides,
             std::span<const uint32_t> map,unsigned w,unsigned h,unsigned scale)override{
@@ -413,13 +497,15 @@ Texture2D<float4> sides[6]:register(t7);
 uint2 recordAt(uint i,uint w){return mapping.Load(int3(i%w,i/w,0));}
 float3 rgb24(uint rgb){return float3(rgb>>16,(rgb>>8)&255,rgb&255)/255.;}
 float4 layer(uint2 m,uint2 sub,uint scale,uint inkPages,uint w){
-    float3 base=rgb24(m.x);
+    bool lights=(inkPages&0x80000000u)!=0;
+    bool scoreArt=(m.y&0x02000000u) && (inkPages&0x40000000u);
+    float3 base=lights && !scoreArt?0:rgb24(m.x);
     if(m.y&0x40000000u)sub.x=scale-1-sub.x;
     if(m.y&0x18000000u){
         uint k=sub.y*scale+sub.x;
         uint block=(m.y&0x08000000u)?m.x:(m.y&0xfffffff);
         uint2 packed=recordAt(block+(k>>1),w);
-        base=rgb24((k&1)?packed.y:packed.x);
+        if(!lights || scoreArt)base=rgb24((k&1)?packed.y:packed.x);
         if(m.y&0x10000000u)return float4(base,1);
     }
     uint token=m.y,page=(token>>20)&3,index=token&0xfffff;
@@ -435,7 +521,7 @@ float4 layer(uint2 m,uint2 sub,uint scale,uint inkPages,uint w){
     int3 native=int3(index%384,index/384,0);
     if(inkPages & (1u<<page)){
         float4 ink=page==1?inkA.Load(native):page==2?inkB.Load(native):inkC.Load(native);
-        if(ink.a>0)return ink;
+        if(ink.a>0)return lights && !(inkPages&0x40000000u)?float4(0,0,0,1):ink;
     }
     int3 at=int3(native.xy*scale+sub,0);
     float4 over=page==1?a.Load(at):page==2?b.Load(at):c.Load(at);
@@ -484,6 +570,10 @@ float4 pixel(float4 p:SV_Position):SV_Target{
         auto picture=*free;picture->device=device_;picture->context=context_;
         d.Width=w*scale;d.Height=h*scale;d.Format=DXGI_FORMAT_B8G8R8A8_UNORM;d.BindFlags=D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE;
         if(picture->width!=d.Width || picture->height!=d.Height){
+            picture->web_target.Reset();picture->web_texture.Reset();
+            picture->star_target.Reset();picture->star_texture.Reset();
+            picture->raster_target.Reset();picture->raster_texture.Reset();
+            picture->light_target.Reset();picture->light_texture.Reset();
             if(FAILED(device_->CreateTexture2D(&d,nullptr,picture->texture.ReleaseAndGetAddressOf())) ||
                FAILED(device_->CreateRenderTargetView(picture->texture.Get(),nullptr,picture->rtv.ReleaseAndGetAddressOf())))return {};
             picture->width=d.Width;picture->height=d.Height;
@@ -500,6 +590,53 @@ float4 pixel(float4 p:SV_Position):SV_Target{
         context_->IASetInputLayout(nullptr);context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         context_->VSSetShader(scan_vs_.Get(),nullptr,0);context_->PSSetShader(scan_ps_.Get(),nullptr,0);
         context_->PSSetShaderResources(0,13,srvs);context_->Draw(3,0);
+        picture->has_raster=materials.enhanced_crt;
+        if(materials.enhanced_crt){
+            if(!picture->raster_texture && (FAILED(device_->CreateTexture2D(&d,nullptr,&picture->raster_texture)) ||
+               FAILED(device_->CreateRenderTargetView(picture->raster_texture.Get(),nullptr,&picture->raster_target))))return {};
+            for(unsigned i=0;i<9;++i){
+                auto* page=static_cast<Page*>(i<3?layers[i]:sides[i-3]);
+                if(page && page->raster){
+                    page->raster->resolve();
+                    srvs[i<3?i+1:i+4]=page->raster->target.srv.Get();
+                }
+            }
+            context_->OMSetRenderTargets(1,picture->raster_target.GetAddressOf(),nullptr);
+            context_->PSSetShaderResources(0,13,srvs);context_->Draw(3,0);
+        }
+        picture->has_light_feed=materials.light_trails || materials.enhanced_crt;
+        if(picture->has_light_feed){
+            if(!picture->light_texture && (FAILED(device_->CreateTexture2D(&d,nullptr,&picture->light_texture)) ||
+               FAILED(device_->CreateRenderTargetView(picture->light_texture.Get(),nullptr,&picture->light_target))))return {};
+            for(unsigned i=0;i<9;++i){
+                auto* page=static_cast<Page*>(i<3?layers[i]:sides[i-3]);
+                auto& view=srvs[i<3?i+1:i+4];
+                view=nullptr;
+                if(page && page->lights){page->lights->resolve();view=page->lights->target.srv.Get();}
+            }
+            const unsigned light_info[]={scale,ink_pages|(materials.enhanced_crt?0xc0000000u:0x80000000u)};
+            context_->UpdateSubresource(map_texture_.Get(),0,&meta,light_info,8,0);
+            context_->OMSetRenderTargets(1,picture->light_target.GetAddressOf(),nullptr);
+            context_->PSSetShaderResources(0,13,srvs);context_->Draw(3,0);
+        }
+        if(materials.enhanced_crt){
+            const auto scan_feed=[&](auto member,auto& texture,auto& target){
+                if(!texture && (FAILED(device_->CreateTexture2D(&d,nullptr,&texture)) ||
+                   FAILED(device_->CreateRenderTargetView(texture.Get(),nullptr,&target))))return false;
+                for(unsigned i=0;i<9;++i){
+                    auto* page=static_cast<Page*>(i<3?layers[i]:sides[i-3]);
+                    auto& view=srvs[i<3?i+1:i+4];view=nullptr;
+                    if(page && (page->*member)){(page->*member)->resolve();view=(page->*member)->target.srv.Get();}
+                }
+                const unsigned web_info[]={scale,ink_pages|0x80000000u};
+                context_->UpdateSubresource(map_texture_.Get(),0,&meta,web_info,8,0);
+                context_->OMSetRenderTargets(1,target.GetAddressOf(),nullptr);
+                context_->PSSetShaderResources(0,13,srvs);context_->Draw(3,0);
+                return true;
+            };
+            if(!scan_feed(&Page::web,picture->web_texture,picture->web_target) ||
+               !scan_feed(&Page::starfield,picture->star_texture,picture->star_target))return {};
+        }
         ID3D11ShaderResourceView* empty[13]{};context_->PSSetShaderResources(0,13,empty);context_->OMSetRenderTargets(0,nullptr,nullptr);
         return picture;
     }
@@ -542,7 +679,9 @@ float4 pixel(float4 pos:SV_Position):SV_Target{
         float2 spread=d-dir*along*(lag/(lag+heat.z));
         emission=max(emission,exp2(-dot(spread,spread)/(heat.z*heat.z)));
     }
-    return float4(core*coverage+float3(.55,.145,.014)*emission*(1-coverage),coverage);
+    float3 glow=float3(.55,.145,.014)*emission*(1-coverage)*hues[0].w;
+    if(hues[1].w>0)return float4(glow,0);
+    return float4(core*coverage+glow,coverage);
 })";
             Ptr<ID3DBlob> ps;D3D11_BUFFER_DESC desc{};desc.ByteWidth=sizeof(p);desc.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
             if(!fullscreen_vertex() || !init_emissive_blend() ||
@@ -550,7 +689,9 @@ float4 pixel(float4 pos:SV_Position):SV_Target{
                FAILED(device_->CreatePixelShader(ps->GetBufferPointer(),ps->GetBufferSize(),nullptr,&blade_ps_)) ||
                FAILED(device_->CreateBuffer(&desc,nullptr,&blade_params_)))return false;
         }
-        auto& page=static_cast<Page&>(raw);
+        auto& page=static_cast<Page&>(raw);page.flatten_text();
+        if(materials.enhanced_crt && page.raster && !draw_blade(*page.raster,blade))return false;
+        
         float left=384,top=280,right=0,bottom=0;
         for(unsigned f=0;f<2;++f){
             const auto& face=blade.faces[f];const auto hue=tempest2000::decode_jaguar_colour(uint16_t(face.chroma*256+255));
@@ -560,6 +701,15 @@ float4 pixel(float4 pos:SV_Position):SV_Target{
                 point[0]=v.x;point[1]=v.y;point[2]=v.shade/255.f;
                 left=std::min(left,v.x);right=std::max(right,v.x);top=std::min(top,v.y);bottom=std::max(bottom,v.y);
             }
+        }
+        p.hues[0][3]=materials.remaster?materials.shot_glow:1.f;
+        if(materials.remaster){
+            const float cx=(left+right)*.5f,cy=(top+bottom)*.5f;
+            for(auto& point:p.points){
+                const float dx=point[0]-cx,dy=point[1]-cy,d=std::max(.001f,std::hypot(dx,dy));
+                point[0]+=materials.shot_size*dx/d;point[1]+=materials.shot_size*dy/d;
+            }
+            left-=materials.shot_size;right+=materials.shot_size;top-=materials.shot_size;bottom+=materials.shot_size;
         }
         p.heat[0]=blade.lag_x;p.heat[1]=blade.lag_y;p.heat[2]=blade.radius;p.heat[3]=float(page.scale);
         const float margin=1+3*(blade.radius+std::hypot(blade.lag_x,blade.lag_y));
@@ -573,12 +723,21 @@ float4 pixel(float4 pos:SV_Position):SV_Target{
         context_->VSSetShader(scan_vs_.Get(),nullptr,0);context_->PSSetShader(blade_ps_.Get(),nullptr,0);
         context_->UpdateSubresource(blade_params_.Get(),0,nullptr,&p,0,0);context_->PSSetConstantBuffers(0,1,blade_params_.GetAddressOf());
         context_->OMSetRenderTargets(1,page.target.view.GetAddressOf(),nullptr);context_->OMSetBlendState(emissive_blend_.Get(),nullptr,~0u);
-        context_->Draw(3,0);page.dirty=true;page.bottom=std::max(page.bottom,unsigned(bottom)*page.scale);return true;
+        context_->Draw(3,0);
+        if(materials.light_trails && materials.shot_glow>0){
+            if(!page.lights)page.lights=new_page(page.scale);
+            page.lights->dirty=true;
+            p.hues[1][3]=1;
+            context_->UpdateSubresource(blade_params_.Get(),0,nullptr,&p,0,0);
+            context_->OMSetRenderTargets(1,page.lights->target.view.GetAddressOf(),nullptr);
+            context_->Draw(3,0);
+        }
+        page.dirty=true;page.bottom=std::max(page.bottom,unsigned(bottom)*page.scale);return true;
     }
     bool draw_shot(tempest2000::RasterPage& raw,std::span<const uint8_t> art,unsigned variant,
                    float cx,float cy,float spacing)override{
         constexpr int side=26,pad=5;
-        if(variant>=shot_textures_.size())return false;
+        if(variant>=2)return false;
         if(!init_emissive_blend())return false;
         if(!shot_rect_){
             constexpr char program[]=R"(
@@ -599,7 +758,7 @@ float4 pixel(P p):SV_Target{return art.Sample(smoothArt,p.uv);}
                FAILED(device_->CreatePixelShader(ps->GetBufferPointer(),ps->GetBufferSize(),nullptr,&shot_ps_)) ||
                FAILED(device_->CreateSamplerState(&sampler,&shot_sampler_)) || FAILED(device_->CreateBuffer(&buf,nullptr,&shot_rect_)))return false;
         }
-        auto& texture=shot_textures_[variant];
+        auto& texture=shot_textures_[variant+(materials.remaster?2:0)];
         if(!texture){
             std::array<uint32_t,side*side> pixels{};
             std::array<std::array<float,3>,side*side> halo{};
@@ -609,6 +768,7 @@ float4 pixel(P p):SV_Target{return art.Sample(smoothArt,p.uv);}
                 if(!cry)continue;
                 const auto c=tempest2000::decode_jaguar_colour(cry);
                 pixels[(pad+y)*side+pad+x]=0xff000000u|(c.blue<<16)|(c.green<<8)|c.red;
+                if(materials.remaster)continue;
                 for(int j=-pad;j<=pad;++j)for(int i=-pad;i<=pad;++i){
                     const float light=.025f*std::exp(-(i*i+j*j)/8.f);
                     auto& glow=halo[(pad+y+j)*side+pad+x+i];
@@ -628,7 +788,9 @@ float4 pixel(P p):SV_Target{return art.Sample(smoothArt,p.uv);}
             context_->UpdateSubresource(tex.Get(),0,nullptr,pixels.data(),side*4,0);
             context_->GenerateMips(texture.Get());
         }
-        auto& page=static_cast<Page&>(raw);page.flatten_text();ContextScope restore(*this);
+        auto& page=static_cast<Page&>(raw);page.flatten_text();
+        if(materials.enhanced_crt && page.raster && !draw_shot(*page.raster,art,variant,cx,cy,spacing))return false;
+        ContextScope restore(*this);
         const float size=side*spacing,left=cx+.5f-size/2,top=cy+.5f-size/2;
         const float bounds[]={left/192-1,1-top/140,size/192,-size/140};
         D3D11_VIEWPORT viewport{0,0,float(page.scale*384),float(page.scale*280),0,1};
@@ -694,7 +856,9 @@ float4 pixel(float4 p:SV_Position):SV_Target{
             return result;
         }();
         Params p{{},scale,height,unsigned(from_top),0,hues};std::copy(rows.begin(),rows.end(),p.rows.begin());
-        auto& page=static_cast<Page&>(raw);page.flatten_text();ContextScope scope(*this);
+        auto& page=static_cast<Page&>(raw);page.flatten_text();
+        if(materials.enhanced_crt && page.raster && !ground_plane(*page.raster,art,rows,scale,height,from_top))return false;
+        ContextScope scope(*this);
         D3D11_VIEWPORT viewport{0,float((from_top?0:height-128)*scale),float(384*scale),float(128*scale),0,1};
         context_->RSSetState(raster_.Get());context_->RSSetViewports(1,&viewport);
         context_->IASetInputLayout(nullptr);context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
@@ -721,6 +885,8 @@ float4 main(float4 pos:SV_Position):SV_Target{uint c=tex.Load(int3(int2(pos.xy)+
         Ptr<ID3D11ShaderResourceView> srv;
         if(FAILED(device_->CreateShaderResourceView(image->texture.Get(),nullptr,&srv)))return false;
         auto& page=static_cast<Page&>(raw);page.flatten_text();
+        if(materials.enhanced_crt && page.raster && !store_page(*page.raster,source,w,h,source_x))return false;
+        
         D3D11_VIEWPORT viewport{0,0,float(w),float(h),0,1};
         context_->RSSetViewports(1,&viewport);context_->RSSetState(raster_.Get());
         context_->OMSetRenderTargets(1,page.target.view.GetAddressOf(),nullptr);context_->OMSetBlendState(nullptr,nullptr,~0u);
@@ -735,6 +901,21 @@ float4 main(float4 pos:SV_Position):SV_Target{uint c=tex.Load(int3(int2(pos.xy)+
         context_->VSSetShader(scan_vs_.Get(),nullptr,0);context_->PSSetShader(store_ps_.Get(),nullptr,0);
         context_->PSSetShaderResources(0,1,srv.GetAddressOf());context_->Draw(3,0);
         ID3D11ShaderResourceView* none=nullptr;context_->PSSetShaderResources(0,1,&none);context_->OMSetRenderTargets(0,nullptr,nullptr);
+        if(page.web){
+            const D3D11_RECT replaced{0,0,LONG(w),LONG(h)};const float black[4]{};
+            context1_->ClearView(page.web->target.view.Get(),black,&replaced,1);page.web->dirty=true;
+        }
+        if(page.starfield){
+            const D3D11_RECT replaced{0,0,LONG(w),LONG(h)};const float black[4]{};
+            context1_->ClearView(page.starfield->target.view.Get(),black,&replaced,1);page.starfield->dirty=true;
+        }
+        if(page.lights){
+            // Copied framebuffer history replaces these pixels without emitting new light.
+            const D3D11_RECT replaced{0,0,LONG(w),LONG(h)};
+            const float black[4]{};
+            context1_->ClearView(page.lights->target.view.Get(),black,&replaced,1);
+            page.lights->dirty=true;
+        }
         page.dirty=true;page.bottom=std::max(page.bottom,h);return true;
     }
 private:
@@ -745,124 +926,230 @@ private:
         return SUCCEEDED(D3DCompile(source,sizeof(source)-1,nullptr,nullptr,nullptr,"main","vs_5_0",0,0,&vs,nullptr)) &&
                SUCCEEDED(device_->CreateVertexShader(vs->GetBufferPointer(),vs->GetBufferSize(),nullptr,&scan_vs_));
     }
-public:
-    bool rasterize(std::span<const tempest2000::WebTriangle> triangles,unsigned scale,tempest2000::TriangleTile& out)override{
-        return draw(triangles,{},{},scale,1,out);
+    Ptr<ID3D11RenderTargetView> polygon_target_;
+    Ptr<ID3D11ShaderResourceView> polygon_texture_;
+    Ptr<ID3D11PixelShader> polygon_copy_;
+    Ptr<ID3D11Buffer> polygon_scale_;
+    unsigned polygon_width_=0,polygon_height_=0;
+    bool native_polygon_target(unsigned w,unsigned h){
+        if(polygon_copy_ && w==polygon_width_ && h==polygon_height_)return true;
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width=w;desc.Height=h;desc.MipLevels=desc.ArraySize=desc.SampleDesc.Count=1;
+        desc.Format=DXGI_FORMAT_B8G8R8A8_UNORM;
+        desc.BindFlags=D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE;
+        Ptr<ID3D11Texture2D> texture;
+        constexpr char shader[]=R"(Texture2D faces;cbuffer Scale{float2 ratio;};
+            float4 main(float4 p:SV_Position):SV_Target{
+                float4 face=faces.Load(int3(uint2(p.xy*ratio),0));clip(face.a-.5);return face;
+            })";
+        Ptr<ID3DBlob> code;D3D11_BUFFER_DESC buffer{};buffer.ByteWidth=16;buffer.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
+        Ptr<ID3D11RenderTargetView> target;Ptr<ID3D11ShaderResourceView> srv;
+        if(FAILED(device_->CreateTexture2D(&desc,nullptr,&texture)) ||
+           FAILED(device_->CreateRenderTargetView(texture.Get(),nullptr,&target)) ||
+           FAILED(device_->CreateShaderResourceView(texture.Get(),nullptr,&srv)))return false;
+        polygon_target_=std::move(target);polygon_texture_=std::move(srv);polygon_width_=w;polygon_height_=h;
+        if(polygon_copy_)return true;
+        return fullscreen_vertex() &&
+            SUCCEEDED(device_->CreateBuffer(&buffer,nullptr,&polygon_scale_)) &&
+            SUCCEEDED(D3DCompile(shader,sizeof(shader)-1,nullptr,nullptr,nullptr,"main","ps_5_0",0,0,&code,nullptr)) &&
+            SUCCEEDED(device_->CreatePixelShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&polygon_copy_));
     }
-    bool rasterize_field(const tempest2000::PhotonField& f,unsigned scale,float horizontal,const ConsumeTile& consume)override{
-        return draw(f.web.triangles,f.stars,f.web.beams,scale,horizontal,scratch,&consume);
-    }
-private:
-    bool draw(std::span<const tempest2000::WebTriangle> triangles,std::span<const tempest2000::Photon> stars,
-              std::span<const tempest2000::WebBeam> beams,unsigned scale,float horizontal,tempest2000::TriangleTile& out,const ConsumeTile* consume=nullptr,Page* page=nullptr){
-        if(!attempted_){attempted_=true;ready_=initialize();}
-        if(!ready_)return false;
+    bool draw(Page& page,std::span<const tempest2000::WebTriangle> triangles,std::span<const tempest2000::Photon> stars,
+              std::span<const tempest2000::WebBeam> beams,unsigned scale,float horizontal){
         ContextScope context_scope(*this);
-        // Integer Jaguar screen coordinates denote pixel centres.
-        const float w=float(384*scale),h=float(280*scale);
-        float left=w,top=h,right=0,bottom=0;
-        for(const auto& tri:triangles)for(const auto& p:tri.points){
-            const float x=(p.x+.5f)*scale,y=(p.y+.5f)*scale;
-            left=std::min(left,x);right=std::max(right,x);top=std::min(top,y);bottom=std::max(bottom,y);
-        }
-        const auto bound=[&](float x,float y,float weight){
-            const float r=4*weight;
-            left=std::min(left,(x+.5f-r*horizontal)*scale);right=std::max(right,(x+.5f+r*horizontal)*scale);
-            top=std::min(top,(y+.5f-r)*scale);bottom=std::max(bottom,(y+.5f+r)*scale);
-        };
-        for(auto p:stars)bound(p.x,p.y,p.weight);
-        for(auto& b:beams){bound(b.first.x,b.first.y,b.weight);bound(b.last.x,b.last.y,b.weight);}
-        out.x=int(std::floor(std::clamp(left,0.f,w)));out.y=int(std::floor(std::clamp(top,0.f,h)));
-        out.width=int(std::ceil(std::clamp(right,0.f,w)))-out.x;
-        out.height=int(std::ceil(std::clamp(bottom,0.f,h)))-out.y;
-        if(out.width<=0 || out.height<=0)return true;
-        const bool lights_only=triangles.empty();
+        constexpr float width=384,height=280;
+        float bottom=0,left=width,right=0,top=height;
         vertices_.clear();
         for(const auto& tri:triangles){
             for(unsigned i=0;i<3;++i){
                 const auto& p=tri.points[i];
+                bottom=std::max(bottom,p.y+.5f);left=std::min(left,p.x);right=std::max(right,p.x+1);top=std::min(top,p.y);
                 const auto chroma=tri.multicolour?tri.vertex_chroma[i]:tri.chroma;
                 const auto hue=tempest2000::decode_jaguar_colour((unsigned(chroma)<<8)|255);
                 const float value=p.shade/(255.f*255.f);
-                vertices_.push_back({2*((p.x+.5f)*scale-out.x)/out.width-1,1-2*((p.y+.5f)*scale-out.y)/out.height,
+                vertices_.push_back({2*(p.x+.5f)/width-1,1-2*(p.y+.5f)/height,
                                      hue.red*value,hue.green*value,hue.blue*value});
             }
         }
+        const float face_bottom=bottom+1;
         glow_vertices_.clear();
-        const auto append=[&](tempest2000::WebPoint a,tempest2000::WebPoint b,unsigned chroma,float weight,bool star){
+        const auto append=[&](tempest2000::WebPoint a,tempest2000::WebPoint b,unsigned chroma,float weight){
             const auto hue=tempest2000::decode_jaguar_colour(uint16_t((chroma<<8)|255));
             const float dx=(b.x-a.x)/horizontal,dy=b.y-a.y,len=std::hypot(dx,dy);
             const float ux=len?dx/len:1,uy=len?dy/len:0,r=4*weight;
+            bottom=std::max(bottom,std::max(a.y,b.y)+.5f+r);
             const auto quad=[&](float from,float to,float tex0,float tex1,float top,float bottom,float shade0,float shade1){
                 for(int corner:{0,1,2,2,1,3}){
                     const bool end=corner&1,lower=corner&2;
                     const float u=end?to:from,v=lower?r:-r;
                     const float x=a.x+(u*ux-v*uy)*horizontal,y=a.y+u*uy+v*ux;
-                    glow_vertices_.push_back({2*((x+.5f)*scale-out.x)/out.width-1,1-2*((y+.5f)*scale-out.y)/out.height,
+                    glow_vertices_.push_back({2*(x+.5f)/width-1,1-2*(y+.5f)/height,
                         end?tex1:tex0,lower?bottom:top,end?shade1:shade0,float(hue.red),float(hue.green),float(hue.blue)});
                 }
             };
-            if(star){quad(-r,r,0,255.999f,0,255.999f,a.shade,a.shade);return;}
             quad(-r,0,767.999f,256,0,1023.999f,a.shade,a.shade);
             if(len>0)quad(0,len,768.5f,768.5f,0,1023.999f,a.shade,b.shade);
             const float cap_shade=len?b.shade:a.shade;
             quad(len,len+r,256,767.999f,0,1023.999f,cap_shade,cap_shade);
         };
+        static const auto palette=[]{
+            std::array<uint32_t,256> colours{};
+            for(unsigned i=0;i<256;++i){
+                const auto hue=tempest2000::decode_jaguar_colour((i<<8)|255);
+                colours[i]=(hue.red<<16)|(hue.green<<8)|hue.blue;
+            }
+            return colours;
+        }();
+        using tempest2000::DrawRole;
+        if(materials.remaster && !init_emissive_blend())return false;
+        std::vector<std::pair<unsigned,unsigned>> star_ranges;
+        photons_.clear();photons_.reserve(stars.size());
         for(const auto& p:stars){
-            tempest2000::WebPoint point{p.x,p.y,float(p.colour&255)};
-            append(point,point,p.colour>>8,p.weight,true);
+            float weight=p.weight;
+            unsigned shade=p.colour&255;
+            const auto colour=palette[p.colour>>8];
+            if(materials.remaster){
+                if(p.role==DrawRole::starfield)weight=-weight;
+                else{
+                    weight*=materials.particle*.65f;
+                    if(p.role==DrawRole::spawn)weight*=materials.spawn*(2.f/3)*std::clamp(shade/255.f,.3f,1.f);
+                    if(p.role==DrawRole::power_up){
+                        shade=std::max(shade,unsigned(materials.power_floor*255));
+                        if(materials.power_glow>0)photons_.push_back({p.x,p.y,-(1.f+materials.power_glow),colour|(unsigned(std::min(255.f,90*materials.power_glow))<<24)});
+                    }
+                }
+            }
+            bottom=std::max(bottom,p.y+.5f+4*std::abs(weight));
+            if(materials.enhanced_crt && (p.role==DrawRole::starfield || p.role==DrawRole::star_plane)){
+                const auto index=unsigned(photons_.size());
+                if(!star_ranges.empty() && star_ranges.back().second==index)++star_ranges.back().second;
+                else star_ranges.emplace_back(index,index+1);
+            }
+            photons_.push_back({p.x,p.y,weight,colour|(shade<<24)});
         }
-        const unsigned star_count=unsigned(glow_vertices_.size());
-        for(const auto& b:beams)append(b.first,b.last,b.chroma,b.weight,false);
-        const bool small_target=std::max(out.width,out.height)<=192;
-        auto& target=page?page->target:lights_only?(small_target?light_small_:light_large_):(small_target?small_:large_);
-        if(!page && !allocate(target,out.width,out.height,lights_only?1:samples_))return false;
-        if(!glow_vertices_.empty() && !init_glow())return false;
-        if(!upload(vertices_,buffer_,capacity_) || !upload(glow_vertices_,glow_buffer_,glow_capacity_))return false;
+        std::vector<std::pair<unsigned,unsigned>> web_ranges;
+        for(const auto& b:beams){
+            const unsigned first=unsigned(glow_vertices_.size());
+            float weight=b.weight;
+            if(materials.remaster){
+                weight*=materials.line*.5f;
+                if(b.role==DrawRole::bolt){
+                    if(materials.bolt>0)weight=materials.bolt*.5f;
+                    if(materials.bolt_glow){
+                        auto a=b.first,z=b.last;a.shade*=.25f;z.shade*=.25f;
+                        append(a,z,b.chroma,weight*2);
+                    }
+                }
+            }
+            if(materials.enhanced_crt){
+                auto a=b.first,z=b.last;a.shade*=.18f;z.shade*=.18f;
+                append(a,z,b.chroma,1.75f*weight);
+            }
+            append(b.first,b.last,b.chroma,weight);
+            if(materials.enhanced_crt && b.role==DrawRole::web){
+                const unsigned end=unsigned(glow_vertices_.size());
+                if(!web_ranges.empty() && web_ranges.back().second==first)web_ranges.back().second=end;
+                else web_ranges.emplace_back(first,end);
+            }
+        }
+        if((!stars.empty() || !beams.empty()) && !init_glow())return false;
+        if(!upload(photons_,photon_buffer_,photon_capacity_) || !upload(vertices_,buffer_,capacity_) || !upload(glow_vertices_,glow_buffer_,glow_capacity_))return false;
         const unsigned stride=sizeof(Vertex),glow_stride=sizeof(GlowVertex),offset=0;
-        const D3D11_VIEWPORT viewport{page?float(out.x):0,page?float(out.y):0,float(out.width),float(out.height),0,1};
-        const float transparent[4]={};
+        const D3D11_VIEWPORT viewport{0,0,width*scale,height*scale,0,1};
         context_->RSSetState(raster_.Get());context_->RSSetViewports(1,&viewport);
-        context_->OMSetRenderTargets(1,target.view.GetAddressOf(),nullptr);
-        if(!page)context_->ClearRenderTargetView(target.view.Get(),transparent);
+        context_->OMSetRenderTargets(1,page.target.view.GetAddressOf(),nullptr);
         context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        const auto draw_glow=[&](unsigned first,unsigned count){
-            if(!count)return;
-            context_->PSSetShaderResources(0,1,glow_texture_.GetAddressOf());
+        const auto bind_glow=[&]{
+            context_->PSSetShaderResources(0,1,(materials.remaster?disc_texture_:glow_texture_).GetAddressOf());
             context_->PSSetSamplers(0,1,beam_sampler_.GetAddressOf());
-            context_->OMSetBlendState(additive_.Get(),nullptr,~0u);
-            context_->IASetInputLayout(glow_layout_.Get());context_->IASetVertexBuffers(0,1,glow_buffer_.GetAddressOf(),&glow_stride,&offset);
-            context_->VSSetShader(glow_vs_.Get(),nullptr,0);context_->PSSetShader(glow_ps_.Get(),nullptr,0);
-            context_->Draw(count,first);
+            context_->OMSetBlendState(materials.remaster?emissive_blend_.Get():additive_.Get(),nullptr,~0u);
+            context_->PSSetShader(materials.remaster?solid_ps_.Get():glow_ps_.Get(),nullptr,0);
         };
-        draw_glow(0,star_count);
+        if(!photons_.empty()){
+            const float transform[]={2.f/width,-2.f/height,1.f/width-1,1-1.f/height,horizontal,0,0,0};
+            context_->UpdateSubresource(photon_transform_.Get(),0,nullptr,transform,0,0);
+            context_->VSSetConstantBuffers(0,1,photon_transform_.GetAddressOf());
+            const unsigned instance_stride=sizeof(PhotonInstance);
+            bind_glow();
+            context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+            context_->IASetInputLayout(photon_layout_.Get());
+            context_->IASetVertexBuffers(0,1,photon_buffer_.GetAddressOf(),&instance_stride,&offset);
+            context_->VSSetShader(photon_vs_.Get(),nullptr,0);
+            context_->DrawInstanced(4,unsigned(photons_.size()),0,0);
+            if(!star_ranges.empty()){
+                if(!page.starfield)page.starfield=new_page(scale);
+                page.starfield->dirty=true;
+                context_->OMSetRenderTargets(1,page.starfield->target.view.GetAddressOf(),nullptr);
+                for(auto [first,end]:star_ranges)context_->DrawInstanced(4,end-first,0,first);
+                context_->OMSetRenderTargets(1,page.target.view.GetAddressOf(),nullptr);
+            }
+            if(materials.light_trails && page.lights){
+                context_->OMSetRenderTargets(1,page.lights->target.view.GetAddressOf(),nullptr);
+                context_->DrawInstanced(4,unsigned(photons_.size()),0,0);
+                context_->OMSetRenderTargets(1,page.target.view.GetAddressOf(),nullptr);
+            }
+            context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            if(tempest2000::profile::active){
+                ++tempest2000::profile::counters.instance_draws;
+                tempest2000::profile::counters.instance_count+=unsigned(photons_.size());
+            }
+        }
         if(!vertices_.empty()){
+            D3D11_RECT box{LONG(std::clamp(std::floor(left),0.f,width)),LONG(std::clamp(std::floor(top),0.f,height)),
+                           LONG(std::clamp(std::ceil(right),0.f,width)),LONG(std::clamp(std::ceil(face_bottom),0.f,height))};
+            if(materials.enhanced_crt){
+                if(!native_polygon_target(materials.polygon_width?materials.polygon_width:unsigned(width)*scale,
+                                          materials.polygon_height?materials.polygon_height:unsigned(height)*scale))return false;
+                const float sx=polygon_width_/width,sy=polygon_height_/height;
+                const D3D11_RECT region{LONG(std::floor(box.left*sx)),LONG(std::floor(box.top*sy)),
+                    LONG(std::ceil(box.right*sx)),LONG(std::ceil(box.bottom*sy))};
+                const float black[4]{};context1_->ClearView(polygon_target_.Get(),black,&region,1);
+                const D3D11_VIEWPORT native{0,0,float(polygon_width_),float(polygon_height_),0,1};
+                context_->RSSetViewports(1,&native);
+                context_->OMSetRenderTargets(1,polygon_target_.GetAddressOf(),nullptr);
+            }
             context_->OMSetBlendState(nullptr,nullptr,~0u);
             context_->IASetInputLayout(layout_.Get());context_->IASetVertexBuffers(0,1,buffer_.GetAddressOf(),&stride,&offset);
             context_->VSSetShader(vs_.Get(),nullptr,0);context_->PSSetShader(ps_.Get(),nullptr,0);
             context_->Draw(unsigned(vertices_.size()),0);
+            if(materials.enhanced_crt){
+                if(box.right>box.left && box.bottom>box.top){
+                    const D3D11_VIEWPORT area{float(box.left*scale),float(box.top*scale),
+                        float((box.right-box.left)*scale),float((box.bottom-box.top)*scale),0,1};
+                    context_->RSSetViewports(1,&area);
+                    context_->OMSetRenderTargets(1,page.target.view.GetAddressOf(),nullptr);
+                    context_->IASetInputLayout(nullptr);context_->VSSetShader(scan_vs_.Get(),nullptr,0);
+                    context_->PSSetShader(polygon_copy_.Get(),nullptr,0);
+                    const float params[4]={polygon_width_/(width*scale),polygon_height_/(height*scale)};context_->UpdateSubresource(polygon_scale_.Get(),0,nullptr,params,0,0);
+                    context_->PSSetConstantBuffers(0,1,polygon_scale_.GetAddressOf());
+                    context_->PSSetShaderResources(0,1,polygon_texture_.GetAddressOf());context_->Draw(3,0);
+                    if(page.raster){
+                        context_->OMSetRenderTargets(1,page.raster->target.view.GetAddressOf(),nullptr);
+                        context_->Draw(3,0);page.raster->dirty=true;
+                    }
+                    ID3D11ShaderResourceView* empty=nullptr;context_->PSSetShaderResources(0,1,&empty);
+                }
+                context_->RSSetViewports(1,&viewport);context_->OMSetRenderTargets(1,page.target.view.GetAddressOf(),nullptr);
+            }
         }
-        draw_glow(star_count,unsigned(glow_vertices_.size())-star_count);
-        D3D11_MAPPED_SUBRESOURCE mapped{};
+        if(!glow_vertices_.empty()){
+            bind_glow();
+            context_->IASetInputLayout(glow_layout_.Get());context_->IASetVertexBuffers(0,1,glow_buffer_.GetAddressOf(),&glow_stride,&offset);
+            context_->VSSetShader(glow_vs_.Get(),nullptr,0);
+            context_->Draw(unsigned(glow_vertices_.size()),0);
+            if(!web_ranges.empty()){
+                if(!page.web)page.web=new_page(scale);
+                page.web->dirty=true;
+                context_->OMSetRenderTargets(1,page.web->target.view.GetAddressOf(),nullptr);
+                for(auto [first,end]:web_ranges)context_->Draw(end-first,first);
+            }
+            if(materials.light_trails && page.lights){
+                context_->OMSetRenderTargets(1,page.lights->target.view.GetAddressOf(),nullptr);
+                context_->Draw(unsigned(glow_vertices_.size()),0);
+            }
+        }
         context_->OMSetRenderTargets(0,nullptr,nullptr);
-        if(page){page->bottom=std::max(page->bottom,unsigned(out.y+out.height));return true;}
-        if(!lights_only)context_->ResolveSubresource(target.resolved.Get(),0,target.msaa.Get(),0,DXGI_FORMAT_B8G8R8A8_UNORM);
-        const D3D11_BOX region{0,0,0,unsigned(out.width),unsigned(out.height),1};
-        context_->CopySubresourceRegion(target.read.Get(),0,0,0,0,lights_only?target.msaa.Get():target.resolved.Get(),0,&region);
-        if(FAILED(context_->Map(target.read.Get(),0,D3D11_MAP_READ,0,&mapped)))return false;
-        struct Unmap {
-            ID3D11DeviceContext* context;
-            ID3D11Texture2D* texture;
-            ~Unmap(){context->Unmap(texture,0);}
-        } unmap{context_.Get(),target.read.Get()};
-        const auto* pixels=static_cast<const uint32_t*>(mapped.pData);
-        const size_t pitch=mapped.RowPitch/sizeof(uint32_t);
-        if(consume)(*consume)(out,pixels,pitch);
-        else{
-            out.pixels.resize(size_t(out.width)*out.height);
-            for(int y=0;y<out.height;++y)
-                std::copy_n(pixels+size_t(y)*pitch,out.width,out.pixels.data()+size_t(y)*out.width);
-        }
+        page.bottom=std::max(page.bottom,unsigned(std::ceil(std::clamp(bottom,0.f,height)*scale)));
         return true;
     }
 };

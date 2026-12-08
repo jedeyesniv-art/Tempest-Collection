@@ -65,7 +65,7 @@ ConditionCodes fire_head_to_head_shot(GameMemory& memory,GameAddress player,uint
     GameAddress slot=0;bool found=false;
     for(unsigned attempt=0;attempt<16384;++attempt) {
         const auto offset=uint16_t(memory.read_word(0xcaae)&memory.read_word(0xe394));
-        slot=0xca6e+int32_t(std::bit_cast<int16_t>(offset));
+        slot=0xca6e + int32_t(std::bit_cast<int16_t>(offset));
         if(!memory.read_long(slot)){found=true;break;}
         memory.write_word(0xcaae,add_word(memory.read_word(0xcaae),4).value);
     }

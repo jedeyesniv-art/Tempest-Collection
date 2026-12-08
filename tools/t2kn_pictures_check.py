@@ -1,8 +1,8 @@
 """t2kn_pictures_check.py - Frogacuda's native T2K pictures are unchanged by our edits to his game code.
 
-Extracts his game sources as received (commit 2dfa1d7, "Native T2K: Frogacuda's reconstruction") into
-logs/frog_ref, builds t2kn_pictures_ref against them and t2kn_pictures_test against ours, plays the same scripted
-game in both (Original, then his Enhanced on the CPU) and requires every picture's hash to match.
+Extracts his game sources as received (branch frog-t2k-v2, commit fd5085a: his version 2) into logs/frog_ref,
+builds t2kn_pictures_ref against them and t2kn_pictures_test against ours, plays the same scripted game in both
+(Original: his version 2 draws Enhanced on the GPU only) and requires every picture's hash to match.
 Run after any change under src/t2k_runtime/game:   python -I tools/t2kn_pictures_check.py [seconds=300]
 """
 import os
@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-REF_COMMIT = '2dfa1d7'
+REF_COMMIT = 'fd5085a'
 REF = os.path.join(ROOT, 'logs', 'frog_ref')
 GAME = 'src/t2k_runtime/game'
 CART = os.path.join(ROOT, 'Tempest 2000 (1994).jag')
@@ -37,7 +37,7 @@ def main():
     if r.returncode:
         print(r.stdout[-3000:], r.stderr[-3000:]); return 1
     failed = 0
-    for mode in ('original', 'enhanced'):
+    for mode in ('original',):
         out = {}
         for which in ('test', 'ref'):
             exe = os.path.join(build, 't2kn_pictures_%s.exe' % which)

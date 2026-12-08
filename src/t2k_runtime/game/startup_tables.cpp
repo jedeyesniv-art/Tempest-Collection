@@ -42,7 +42,7 @@ void expand_keys(GameMemory& m) {
         const auto level=m.read_byte(entry+3);
         if (!level) break;
         const auto text=0x8376+20*count;
-        m.write_long(0x83ce+4*count,text);
+        m.write_long(0x83ce + 4*count,text);
         for (unsigned i=0;i<3;++i) {
             const auto letter=m.read_byte(entry+i);
             m.write_byte(text+i,letter?letter:' ');
@@ -50,7 +50,7 @@ void expand_keys(GameMemory& m) {
         format_level(m,text+11,level,2);
     }
     m.write_word(0x8478,uint16_t(count-1));
-    m.write_long(0x83ce+4*count,0);
+    m.write_long(0x83ce + 4*count,0);
 }
 
 uint32_t divide_word(uint32_t value,uint16_t divisor) {
@@ -61,13 +61,13 @@ uint32_t divide_word(uint32_t value,uint16_t divisor) {
 
 void expand_scores(GameMemory& m) {
     for (unsigned i=0;i<10;++i) {
-        const auto record=0x803e+8*i, row=0x80bc+64*i;
+        const auto record=0x803e + 8*i, row=0x80bc+64*i;
         for (unsigned j=3;j<63;++j) m.write_byte(row+j,' ');
         auto text=row+4;
         if (!i) {
             text=row+2;
             for (unsigned j=0;j<6;++j) {
-                const auto letter=m.read_byte(0x803e+80+j);
+                const auto letter=m.read_byte(0x803e + 80+j);
                 if (!letter) break;
                 m.write_byte(text++,letter);
             }
@@ -161,7 +161,7 @@ void apply_fire_buttons(GameMemory& m) {
         const auto choice=m.read_word(0x80aa+2*i);
         m.write_byte(0x8002+16*i,uint8_t(choice+65));
         const auto offset=std::bit_cast<int16_t>(uint16_t(choice<<2));
-        m.write_long(0x7fbe+4*i,m.read_long(0x8146d0+offset));
+        m.write_long(0x7fbe + 4*i,m.read_long(0x8146d0+offset));
     }
 }
 

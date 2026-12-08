@@ -26,7 +26,7 @@ public:
     uint64_t now() const{return now_;}
     unsigned clock() const{return clock_;}
     unsigned units() const{return units_;}
-    template<class A> void state(A& a){a.vec(tracks_);a.pod(now_);a.pod(generation_);}   // save states
+    template<class A> void state(A& a){a.vec(tracks_);a.pod(now_);a.pod(generation_);}
 private:
     struct Track{
         GameAddress owner,field;

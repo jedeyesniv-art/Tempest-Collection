@@ -45,8 +45,7 @@ void draw_pickup(GameMemory& m,GameAddress o,Position p) {
     const auto phase=uint8_t(m.read_word(0xe37e));
     const auto timer=m.read_word(o+48);
     if (!(timer&0x8000)) {
-        {GameMemory::CallerScope at(m,0x80768c);ring(m,xcamel,6,p,20,pulse_color(m,phase),uint32_t(timer)<<16,phase);}
-        GameMemory::CallerScope at(m,0x8076ea);
+        ring(m,xcamel,6,p,20,pulse_color(m,phase),uint32_t(timer)<<16,phase);
         for (int shift=3;shift>=0;--shift) {
             const auto distance=std::bit_cast<int16_t>(uint16_t(300-timer))>>shift;
             ring(m,xcamel,7,p,24,pulse_color(m,uint8_t(timer)),uint32_t(distance)<<16,0);
@@ -54,7 +53,6 @@ void draw_pickup(GameMemory& m,GameAddress o,Position p) {
         return;
     }
     if (m.read_word(o+44)==10) polygon(m,0x68fc,p,p[2]>>16);
-    GameMemory::CallerScope at(m,0x807624);
     for (unsigned i=0;i<4;++i) {
         ring(m,xcamel,6,p,12,pulse_color(m,uint8_t(p[2]>>16)),uint32_t(m.read_word(o+44))<<16,phase);
         p[2]-=0x80000;
@@ -78,7 +76,7 @@ void draw_gate(GameMemory& m,GameAddress o,Position p,uint32_t angle) {
              0x130000,actual[2]>>16);
     } else {
         const auto variant=m.read_word(o+20);
-        const auto shape=m.read_long(0x80600e+std::bit_cast<int16_t>(uint16_t(variant*4)));
+        const auto shape=m.read_long(0x80600e + std::bit_cast<int16_t>(uint16_t(variant*4)));
         rotated_copies(m,shape,p,angle,8,32,18);
     }
 }
@@ -129,9 +127,6 @@ void draw_solid(GameMemory& m,GameAddress o,bool reverse) {
     if (p[2]&0x80000000u) return;
     uint32_t angle=uint8_t(reverse?0-m.read_word(o+28):m.read_word(o+28));
     const auto type=uint16_t(0-m.read_word(o+2)),frame=m.read_word(0xe37e);
-    // (collection: the remaster capture's draw context - this object and its solids entry)
-    struct SolidScope{GameMemory& m;~SolidScope(){m.draw_object=no_object;m.draw_solid=-1;}} solid_scope{m};
-    m.draw_object=o;m.draw_solid=int(type);
     const GameMemory::RoleScope role(m,role_for_solid(type));
     const auto centered=[&](GameAddress shape) {
         const auto offset=m.read_word(o+36);

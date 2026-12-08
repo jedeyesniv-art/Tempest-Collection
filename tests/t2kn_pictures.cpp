@@ -3,10 +3,8 @@
 // (t2kn_pictures_test) and, with -DT2KN_REFERENCE=<his game sources as received>, against those (t2kn_pictures_ref);
 // the two outputs must be identical. Scripted pad play (as t2kn_state) for S seconds of game time.
 //   t2kn_pictures <cartridge.jag> <original|enhanced> [seconds=120]  -> one line per picture: n, game time, hash
-//   t2kn_pictures <cartridge.jag> roles [seconds]  -> (our build only) the primitives Enhanced draws, counted per
-//   DrawRole and kind each second: the roles the drawing code stamps (web_picture.h).
 // enhanced = his Enhanced on the CPU (native buffers at scale 2, vector web, glowing stars, solid models, a wide
-// viewport); his Direct3D 11 rasterizer is not involved (the collection doesn't change it).
+// viewport). His version 2 (2026-12-08) draws Enhanced on the GPU only, so this mode stops the game there: original only.
 #include "cartridge_runtime.h"
 #include "cartridge_settings.h"
 
@@ -32,22 +30,6 @@ uint64_t Fnv(const void* data,size_t n,uint64_t h=14695981039346656037ull){
     for(size_t i=0;i<n;++i)h=(h^p[i])*1099511628211ull;
     return h;
 }
-#ifdef T2KN_ROLES
-// Counts what each field holds when it is drawn, then lets the CPU draw it.
-struct RoleCounter final : TriangleRasterizer {
-    std::array<std::array<uint64_t,3>,16> counts{};
-    bool rasterize_field(const PhotonField& f,unsigned,float,const ConsumeTile&) override {
-        for(auto& s:f.stars)++counts[unsigned(s.role)][0];
-        for(auto& b:f.web.beams)++counts[unsigned(b.role)][1];
-        for(auto& t:f.web.triangles)++counts[unsigned(t.role)][2];
-        return false;
-    }
-    bool rasterize(std::span<const WebTriangle> tris,unsigned,TriangleTile&) override {
-        for(auto& t:tris)++counts[unsigned(t.role)][2];
-        return false;
-    }
-};
-#endif
 struct Output final : CartridgeOutput {
     uint32_t master_hz=26590906;
     bool enhanced=false;
@@ -55,10 +37,6 @@ struct Output final : CartridgeOutput {
     void video(std::span<const uint16_t>,ControllerMatrix&) override {}
     void audio(StereoSample) override {}
     bool enhanced_graphics() const override {return enhanced;}
-#ifdef T2KN_ROLES
-    RoleCounter* counter=nullptr;
-    TriangleRasterizer* triangle_renderer() override {return counter;}
-#endif
     unsigned framebuffer_scale() const override {return enhanced?2:0;}
     unsigned viewport_width(unsigned base) const override {return enhanced?base+2*60:base;}
     bool enhanced_models() const override {return enhanced;}
@@ -90,30 +68,8 @@ int main(int argc,char** argv){
     if(!f){std::printf("SKIP: no cartridge at %s\n",argv[1]);return 0;}
     std::vector<uint8_t> rom((std::istreambuf_iterator<char>(f)),{});
     MemoryEeprom eeprom;Output out;out.enhanced=std::strcmp(argv[2],"original")!=0;
-#ifdef T2KN_ROLES
-    RoleCounter counter;
-    if(std::strcmp(argv[2],"roles")==0)out.counter=&counter;
-#endif
     const double seconds=argc>3?std::atof(argv[3]):120;
     CartridgeRuntime rt(rom,VideoRegion::Ntsc,eeprom,out);
-#ifdef T2KN_ROLES
-    if(out.counter){
-        static const char* names[]={"other","starfield","web","enemy","enemy_shot","player_shot","claw","droid",
-                                    "power_up","spawn","particle","bolt","sprite"};
-        for(int second=1;double(rt.now())/out.master_hz<seconds;++second){
-            counter.counts={};
-            while(double(rt.now())/out.master_hz<second){out.now=rt.now();rt.step_foreground();out.now=rt.now();}
-            std::fprintf(stderr,"%3d s scene %d:",second,int(rt.session().scene));
-            for(unsigned r=0;r<13;++r){
-                const auto& c=counter.counts[r];
-                if(c[0]|c[1]|c[2])std::fprintf(stderr," %s %llu/%llu/%llu",names[r],(unsigned long long)c[0],
-                                                (unsigned long long)c[1],(unsigned long long)c[2]);
-            }
-            std::fprintf(stderr,"\n");
-        }
-        return 0;
-    }
-#endif
     while(double(rt.now())/out.master_hz<seconds){out.now=rt.now();rt.step_foreground();out.now=rt.now();}
     return 0;
 }

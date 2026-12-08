@@ -46,7 +46,7 @@ ConditionCodes split_pulsar_at_top(GameMemory& memory,GameAddress object,Conditi
 ConditionCodes update_pulsar(GameMemory& memory,GameAddress object) {
     const auto pulse=uint16_t(memory.read_word(0xdb3a)&15);
     if(!memory.read_word(0xe414)) {
-        const auto shape=memory.read_byte(0x8158ee+pulse);
+        const auto shape=memory.read_byte(0x8158ee + pulse);
         memory.write_long(object,memory.read_long(0xc996+uint32_t(shape)*4));
     }
     const auto depth=subtract_at_rate(memory,object,object+12,memory.read_long(0x7f76));

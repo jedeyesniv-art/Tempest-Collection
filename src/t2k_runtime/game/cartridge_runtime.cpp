@@ -1,4 +1,6 @@
 #include "cartridge_runtime.h"
+#include "state_archive.h"
+#include "render_profile.h"
 #include <algorithm>
 #include <bit>
 #include <complex>
@@ -12,8 +14,6 @@
 #include "hud_drawing.h"
 #include "bonus_gate.h"
 #include "player_collision.h"
-#include "state_archive.h"
-#include <type_traits>
 
 namespace tempest2000 {
 namespace {
@@ -56,6 +56,8 @@ void CartridgeRuntime::clock_edge(const CartridgeClockStep& step) {
 
 }
 void CartridgeRuntime::scan(GameMemory& m,const JaguarPalette& palette,uint16_t bg,std::vector<uint16_t>& raw,FrameImage& out){
+    m.native_buffers->score_sprite_feed=m.read_long(0xe400)==0x806d2c && m.native_buffers->triangle_renderer &&
+                                       m.native_buffers->triangle_renderer->layered_crt();
     scan_sources_.assign(raw.size(),0);
     scan_mixed_.clear();m.scan_mixed=&scan_mixed_;
     m.scan_sources=&scan_sources_;
@@ -91,11 +93,7 @@ void CartridgeRuntime::display_refresh(){
             std::copy(list.begin(),list.end(),feedback_list_.begin());
         }
         scan(memory_,devices_.palette,devices_.background_colour,screen_,displayed_);
-    }else{
-        output_.before_scan(memory_);
-        scan_jaguar_frame(memory_,list,first_line,devices_.palette,devices_.background_colour,width_,screen_,int((width_-original_width_)/2));
-        output_.after_scan(memory_);
-    }
+    }else scan_jaguar_frame(memory_,list,first_line,devices_.palette,devices_.background_colour,width_,screen_,int((width_-original_width_)/2));
     if(!rate){output_.video(screen_,devices_.controllers);return;}
     capture_history();
     output_.logic_refresh(now(),master_hz_);
@@ -165,7 +163,7 @@ void CartridgeRuntime::schedule_contacts(){
         if(!timed_target(memory_,o))continue;
         const auto target=motion_.trajectory(memory_,o+12);
         for(unsigned i=0;i<slots;++i){
-            const auto shot=memory_.read_long(0xca6e+i*4);
+            const auto shot=memory_.read_long(0xca6e + i*4);
             if(!shot || memory_.read_word(shot+16)!=memory_.read_word(o+16))continue;
             const auto bullet=motion_.trajectory(memory_,shot+12);
             const auto lo=contact_delay(bullet,target,radius,master_hz_,60,(master_hz_+59)/60);
@@ -236,15 +234,17 @@ void CartridgeRuntime::game_updated(){
     }else credits_period_=0;
     if(world || bonus_picture_ || menu_picture_){
         if(buffers_)buffers_->finish_queued(memory_);
+        profile::Scope capture(profile::Work::snapshot);
         if(buffers_)scene_buffers_=buffers_;
         scene_=memory_;
         scene_->native_buffers=nullptr;scene_->photons=nullptr;
-        scene_->set_gpu_wait(nullptr);scene_->gpu_capture=nullptr;scene_->claw_input=nullptr;scene_->second_claw_input=nullptr;scene_->motion=nullptr;scene_motion_=motion_;
+        scene_->set_gpu_wait(nullptr);scene_->claw_input=nullptr;scene_->second_claw_input=nullptr;scene_->motion=nullptr;scene_motion_=motion_;
         scene_palette_=devices_.palette;scene_background_=devices_.background_colour;
     }else scene_.reset();
 }
 void CartridgeRuntime::service_presentation(uint64_t cycle){
     if(next_picture_>cycle)return;
+    profile::Scope presentation(profile::Work::presentation);
     const auto deadline=next_picture_;
     const uint64_t quantum=uint64_t(master_hz_)*1000;
     do {
@@ -259,11 +259,11 @@ void CartridgeRuntime::service_presentation(uint64_t cycle){
         else output_.display_picture(screen_);
         return;
     }
-    drawing_=*scene_;
+    {profile::Scope copy(profile::Work::snapshot);drawing_=*scene_;}
     auto& m=*drawing_;
     m.sampling_picture=true;
     if(scene_buffers_){
-        drawing_buffers_=scene_buffers_;
+        {profile::Scope copy(profile::Work::snapshot);drawing_buffers_=scene_buffers_;}
         if(drawing_buffers_->scale()!=output_.framebuffer_scale())drawing_buffers_->resolve_all(m);
         drawing_buffers_->resize(output_.framebuffer_scale());
         drawing_buffers_->side_margin=(width_-original_width_)/2;
@@ -335,7 +335,7 @@ bool CartridgeRuntime::history_pass(GameMemory& m,GameAddress src,GameAddress ds
        !((src==0x100000 && dst==0x134800) || (src==0x134800 && dst==0x100000)))return false;
     auto& step=pending_history_;
     step.page=0;
-    const bool wide=buffers_->gpu_pages && buffers_->side_margin && m.read_long(0xe400)!=0x803f04;
+    const bool wide=buffers_->side_margin && m.read_long(0xe400)!=0x803f04;
     step.scale=buffers_->scale();
     buffers_->export_picture(m,src,rows,step.source,wide);
     buffers_->export_picture(m,dst,rows,step.prior,wide);
@@ -437,15 +437,18 @@ bool CartridgeRuntime::present_history(uint64_t deadline){
         map.real=rotation.real();map.imag=rotation.imag();map.x=shift.real();map.y=shift.imag();
     }
     auto* shader=output_.feedback_shader();
-    if(!shader || !shader->begin(step.source,step.prior) || !shader->evaluate(map,scale,preview_picture_))return false;
+    if(!shader || !shader->begin_interval(step.source,step.prior,step.start) || !shader->evaluate(map,scale,preview_picture_))return false;
     if(step.logo_to.x){
         const auto& a=step.logo_from;const auto& b=step.logo_to;
         paint_logo(preview_picture_,{std::lerp(a.x,b.x,t),std::lerp(a.y,b.y,t),
                                     std::lerp(a.cx,b.cx,t),std::lerp(a.cy,b.cy,t)});
     }
     drawing_=memory_;drawing_buffers_=buffers_;
+    // (collection) the live pages may have text open (a bonus round ring collected just as the melt starts: the
+    // melt's copy finished the game's text layer, which then crashed writing to it)
+    drawing_buffers_->forget_open_text();
     auto& m=*drawing_;
-    m.set_gpu_wait(nullptr);m.gpu_capture=nullptr;m.native_buffers=&*drawing_buffers_;
+    m.set_gpu_wait(nullptr);m.native_buffers=&*drawing_buffers_;
     drawing_buffers_->store_picture(feedback_page_,step.source.height/scale,preview_picture_);
     m.restore_ram(0xeb20,feedback_list_);
     modern_screen_.resize(screen_.size());
@@ -486,13 +489,10 @@ void CartridgeRuntime::finish_menu_warp(GameMemory& m){
         params[1]=std::bit_cast<uint32_t>(float((320-edge(0xf03f6c,0xf03f70,0xf03f78)-start)/384));
         params[2]=std::bit_cast<uint32_t>(float((pal?229.:239.)-line*(pal?.75:1.)));
     }
-    if(!shader->menu_warp(menu_texture_,menu_lines_,scale,preview_picture_))return;
-    buffers_->store_picture(dst,rows,preview_picture_);
-    if(buffers_->gpu_pages && buffers_->side_margin){
-        for(unsigned side=0;side<2;++side)
-            if(shader->menu_warp(menu_texture_,menu_lines_,scale,preview_picture_,side?192:-192))
-                buffers_->store_menu_side(dst,side,preview_picture_);
-    }
+    const bool rendered=buffers_->side_margin
+        ? shader->wide_menu_warp(menu_texture_,menu_lines_,scale,preview_picture_)
+        : shader->menu_warp(menu_texture_,menu_lines_,scale,preview_picture_);
+    if(rendered)buffers_->store_picture(dst,rows,preview_picture_);
 }
 void CartridgeRuntime::wait_until(uint64_t cycle) {
     if(cycle>now())devices_.advance_to(memory_,cycle,[](const CartridgeClockStep&){});
@@ -586,7 +586,6 @@ void CartridgeRuntime::configure_graphics(){
     }
 }
 
-// ---- save states (collection, 2026-12-08) ----
 namespace {
 constexpr uint32_t state_magic=0x4e4b3254; // "T2KN"
 constexpr uint32_t state_version=1;
@@ -612,10 +611,6 @@ void CartridgeRuntime::ram_up_to_date(){
     if(!buffers_)return;
     buffers_->finish_queued(memory_);
     for(auto page:{0x100000u,0x134800u,0x50000u})buffers_->readable(memory_,page,384*280*2);
-}
-void CartridgeRuntime::rebuild_graphics(){
-    ram_up_to_date();
-    reset_graphics();
 }
 void CartridgeRuntime::save_state(std::vector<uint8_t>& out){
     // a load (which rebuilds the buffers from RAM) starts from this picture
@@ -646,13 +641,16 @@ void CartridgeRuntime::reset_graphics(){
     configure_graphics();
 }
 void CartridgeRuntime::step_foreground() {
+    profile::Scope foreground(profile::Work::session);
     if(native_timing_ && bool(buffers_)!=output_.enhanced_graphics())configure_graphics();
     if(!booted_){boot_cartridge_session(memory_,devices_,save_,session_);booted_=true;return;}
     if(memory_.read_word(0xe366) || session_.scene==CartridgeScene::EraseRelease ||
        session_.scene==CartridgeScene::LetterRelease || session_.scene==CartridgeScene::Reset){
+        profile::Scope devices(profile::Work::device_step);
         do {devices_.step(memory_);} while(memory_.read_word(0xe366));
     }
     resume_cpu();
     advance_cartridge_session(memory_,devices_,devices_,save_,session_);
 }
 }
+

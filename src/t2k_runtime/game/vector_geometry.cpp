@@ -144,7 +144,7 @@ GeometryBuildResult extrude_web(GameMemory& memory,GameAddress source,GameAddres
 GeometryBuildResult build_claw_geometry(GameMemory& memory) {
     const VectorParameters p{{0,1,1},{9,9,0},0,0,0};GeometryBuildResult result;
     for(unsigned claw=0;claw<8;++claw) {
-        result=build_vector_3d(memory,memory.read_long(0x8158fe+claw*4),p);
+        result=build_vector_3d(memory,memory.read_long(0x8158fe + claw*4),p);
         memory.write_long(0xdb40+claw*4,result.object);
     }
     result.flags=moved_word(0,result.flags.extend);return result;

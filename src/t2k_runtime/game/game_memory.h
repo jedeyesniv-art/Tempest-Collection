@@ -1,13 +1,13 @@
 #pragma once
-#include "blitter_timing.h"
 #include "web_picture.h"
+#include "blitter_timing.h"
 
 #include <array>
 #include <cstdint>
 #include <span>
 #include <optional>
+#include <memory>
 #include <stdexcept>
-#include <utility>
 #include <vector>
 
 namespace tempest2000 {
@@ -81,9 +81,20 @@ public:
 
 // Original data addresses remain stable identifiers. This stores game data;
 // it does not execute Jaguar instructions or silently service unknown devices.
+struct AwardTexels {
+    struct Texel {uint16_t column,colour;};
+    std::vector<Texel> lit;
+    std::vector<unsigned> row_offsets;
+};
 class GameMemory {
-    friend class NativeBuffers;
 public:
+    DrawRole draw_role=DrawRole::other;
+    struct RoleScope {
+        GameMemory& memory; DrawRole previous;
+        RoleScope(GameMemory& m,DrawRole role):memory(m),previous(m.draw_role){m.draw_role=role;}
+        ~RoleScope(){memory.draw_role=previous;}
+    };
+    friend class NativeBuffers;
     static constexpr uint32_t ram_size = 0x200000;
     static constexpr GameAddress cartridge_base = 0x800000;
     static constexpr GameAddress dsp_ram_base = 0xf1b000;
@@ -95,6 +106,8 @@ public:
     void begin_write_audit();
     std::span<const Write> write_audit() const { return writes_; }
 
+    // Presentation snapshots share the four immutable cartridge images.
+    std::shared_ptr<std::array<AwardTexels,4>> award_images=std::make_shared<std::array<AwardTexels,4>>();
     NativeEffects effects;
     // The score sheet is reused for menus. Record corner ownership when HUD art
     // is drawn and discard it when another writer replaces those source pixels.
@@ -116,33 +129,6 @@ public:
     GameAddress timed_player=no_object;
     ClawInput* claw_input=nullptr;
     ClawInput* second_claw_input=nullptr;
-    // The collection's remaster renderer (2026-12-08). gpu_capture: called by submit_gpu_draw before each GPU
-    // program (in_buf etc. set); true = the capture draws it, the program is not run (site: an id of the C++ call
-    // site). The draw context it reads: the object being drawn and its draw table entry (draw_vex / solids index,
-    // -1 = none), and an explicit original caller (the jsr gpurun's address) where the capture needs the exact one.
-    // scan_skip: Jaguar address ranges [first, second) whose bitmap pixels the scanout leaves out (see-through).
-    bool (*gpu_capture)(GameMemory&,GameAddress program,uint32_t site)=nullptr;
-    GameAddress draw_object=no_object,draw_caller=0;
-    int draw_vex=-1,draw_solid=-1;
-    std::array<std::pair<GameAddress,GameAddress>,2> scan_skip{};
-    bool skipped_in_scan(GameAddress a)const{
-        for(auto [lo,hi]:scan_skip)if(a>=lo && a<hi)return true;
-        return false;
-    }
-    // The role of what is being drawn (web_picture.h DrawRole), stamped by submit_gpu_draw on the primitives a job
-    // adds. RoleScope sets it for a scope.
-    DrawRole draw_role=DrawRole::other;
-    struct RoleScope{
-        GameMemory& m;DrawRole was;
-        RoleScope(GameMemory& memory,DrawRole role):m(memory),was(memory.draw_role){m.draw_role=role;}
-        ~RoleScope(){m.draw_role=was;}
-    };
-    // Sets draw_caller for its scope (the original jsr gpurun of the routine this C++ stands for).
-    struct CallerScope{
-        GameMemory& m;GameAddress was;
-        CallerScope(GameMemory& memory,GameAddress caller):m(memory),was(memory.draw_caller){m.draw_caller=caller;}
-        ~CallerScope(){m.draw_caller=was;}
-    };
     bool tracks_gpu_time() const {return gpu_wait_!=nullptr;}
     void set_gpu_wait(GpuWait* wait) {gpu_wait_=wait;}
     void prepare_submission(GameAddress program,uint32_t selector) {if(gpu_wait_)gpu_wait_->submitting(*this,program,selector);}
@@ -173,8 +159,7 @@ public:
     std::span<const uint8_t> ram_bytes(GameAddress address, uint32_t size) const;
     void restore_region(GameAddress address, std::span<const uint8_t> bytes);
     std::span<const uint8_t> region_bytes(GameAddress address,uint32_t size) const;
-    // Save states (state_archive.h): the three RAMs, the sound effect voices and the plain fields. Settings
-    // (effects.enabled / spatial / limit) and pointers stay as the running program has them.
+
     template<class A> void state(A& a){
         a.same(uint32_t(ram_.size()),"RAM size");a.same(uint32_t(dsp_ram_.size()),"DSP RAM size");
         a.same(uint32_t(gpu_ram_.size()),"GPU RAM size");
@@ -183,7 +168,6 @@ public:
         a.pod(hud_anchors);a.pod(picture_tick_fraction);a.pod(solid_angle_fraction);
         a.pod(bonus_steering_time);a.pod(bonus_accel_remainder);a.pod(timed_player);
     }
-
 private:
     std::span<const uint8_t> readable(GameAddress address, uint32_t size) const;
     std::span<uint8_t> writable(GameAddress address, uint32_t size);

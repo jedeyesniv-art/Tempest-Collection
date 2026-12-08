@@ -40,8 +40,7 @@ void colour_scanline(GameMemory& memory,GameAddress framebuffer,uint32_t y,const
     const auto red_step=signed_divide(end.red-start.red,count),blue_step=signed_divide(end.blue-start.blue,count);
     auto x=start.x>>16,intensity=start.intensity,r=start.red,b=start.blue;
     for(uint32_t pixel=0;pixel<count;++pixel) {
-        // This kernel has no clipping. Do not invent clipping for invalid
-        // caller data; its actual on-screen caller contract is tested below.
+        // The caller clips this polygon before submission.
         if(x>=384 || y>=280)throw std::runtime_error("Unvalidated unclipped colour polygon outside framebuffer");
         const auto colour=((r>>4)&0xf000u)|((b>>8)&0xf00u)|(intensity>>16);
         memory.write_word(framebuffer+(y*384+x)*2,uint16_t(colour));
@@ -209,13 +208,51 @@ void render_expanded_pixels(GameMemory& memory,GameAddress framebuffer,uint32_t 
                                          (source==0x820000 && memory.read_long(input+4)==0x6e0089));
     const float photon_weight=award?float(std::clamp(std::sqrt(std::abs(double(int32_t(scale_x))*int32_t(scale_y)-
         double(int32_t(shear_x))*int32_t(shear_y)))/65536.,.125,1.)):1.f;
+    if(award && memory.photons && memory.photons->glowing_stars){
+        const auto origin=memory.read_long(input+4),original_size=memory.read_long(input+8);
+        const unsigned slot=source==0x898000?0:source==0x820000?1:origin==0x94?2:3;
+        constexpr uint32_t dimensions[]={0x4100c5,0x2a00b2,0x150032,0x15000f};
+        if(original_size==dimensions[slot]){
+            auto& image=memory.award_images->at(slot);
+            if(image.row_offsets.empty()){
+                AwardTexels decoded;
+                const unsigned source_width=original_size&65535;
+                for(unsigned row=0;row<height;++row){
+                    decoded.row_offsets.push_back(unsigned(decoded.lit.size()));
+                    const auto offset=((origin>>16)+row)*320+(origin&65535);
+                    const auto bytes=memory.region_bytes(source+2*offset,2*source_width);
+                    for(unsigned col=0;col<source_width;++col){
+                        const auto colour=uint16_t(bytes[2*col]*256+bytes[2*col+1]);
+                        if(colour&255)decoded.lit.push_back({uint16_t(col),colour});
+                    }
+                }
+                decoded.row_offsets.push_back(unsigned(decoded.lit.size()));
+                image=std::move(decoded);
+            }
+            const auto trimmed=source_pixel-origin;
+            auto& stars=memory.photons->stars;
+            for(unsigned row=0;row<height;++row){
+                // Match the original unsigned, wrapping fixed-point scan, including left trim.
+                for(auto i=image.row_offsets[row];i<image.row_offsets[row+1];++i){
+                    const auto texel=image.lit[i];
+                    if(texel.column<trimmed)continue;
+                    const auto col=texel.column-trimmed;
+                    const auto px=x+col*scale_x,py=y+col*shear_y;
+                    if((px>>16)<384 && (py>>16)<280)
+                        stars.push_back({float(int32_t(px))/65536,float(int32_t(py))/65536,texel.colour,photon_weight});
+                }
+                x+=width*scale_x+step_x;y+=width*shear_y+step_y;
+            }
+            return;
+        }
+    }
     TextSurface art;
     if(memory.batch_pixel_art && !particle_pixels && source>=GameMemory::cartridge_base && memory.native_buffers)
         art=memory.native_buffers->text_surface(memory,framebuffer);
     auto source_x=uint32_t(uint16_t(source_pixel)),source_y=uint32_t(uint16_t(source_pixel>>16));
     for(uint32_t row=0;row<height;++row) {
         std::span<const uint8_t> rom_row;
-        if(!art.pixels.empty() && source_x+width<=65536)
+        if((!art.pixels.empty() || (particle_pixels && source>=GameMemory::cartridge_base)) && source_x+width<=65536 && source_y<=65535)
             rom_row=memory.region_bytes(source+(source_y*320+source_x)*2,width*2);
         for(uint32_t column=0;column<width;++column) {
             const auto colour=rom_row.empty()?memory.read_word(source+((source_y&0xffffu)*320+(source_x&0xffffu))*2):
@@ -392,8 +429,6 @@ void render_xcamel_polygon(GameMemory& memory,GameAddress framebuffer,uint32_t s
     std::array<ColourVertex,3> vertices;
     for(unsigned i=0;i<3;++i){vertices[i]={memory.read_word(source+i*6),memory.read_word(source+i*6+2),memory.read_word(source+i*6+4),0};
         if(vertices[i].x>=384||vertices[i].y>=238)throw std::runtime_error("Unvalidated unclipped xcamel triangle bounds");}
-    // This kernel omits horse's edge clipping. Restrict this storage contract
-    // to the tested interior bounds until out-of-range blits are reconstructed.
     shaded_triangle(memory,framebuffer,vertices,memory.read_word(source+18),false);
 }
 

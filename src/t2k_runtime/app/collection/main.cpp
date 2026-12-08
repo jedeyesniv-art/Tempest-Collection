@@ -1,4 +1,3 @@
-#include "t2kn_sampler.h"
 #include "collection_window.h"
 #include "runlog.h"
 namespace {
@@ -13,7 +12,6 @@ std::vector<uint8_t> cartridge(const fs::path& file){
     if(hash!=0x0030407d0269ce03ull)return {};
     return data;
 }
-// Save states (collection, 2026-12-08): userdata\states\t2kn_slotN.state (the emulated t2k.exe's are slotN.state).
 fs::path state_path(const fs::path& userdata){
     const int slot=std::clamp(int(settings::Num("state_slot",1)),1,5);
     return userdata/"states"/("t2kn_slot"+std::to_string(slot)+".state");
@@ -35,18 +33,23 @@ void do_state(menu::Action action,CartridgeRuntime& game,Collection& host,const 
     if(action==menu::kSaveState){
         std::vector<uint8_t> data;game.save_state(data);
         std::error_code ec;fs::create_directories(path.parent_path(),ec);
-        auto temp=path;temp+=".tmp";
+        auto temp=path;temp+="."+std::to_string(SDL_GetTicksNS())+".tmp";
         bool ok=false;
-        {std::ofstream o(temp,std::ios::binary);ok=o.write(reinterpret_cast<const char*>(data.data()),std::streamsize(data.size())).good();}
+        {std::ofstream o(temp,std::ios::binary);o.write(reinterpret_cast<const char*>(data.data()),std::streamsize(data.size()));o.close();ok=o.good();}
         if(ok){fs::rename(temp,path,ec);ok=!ec;}
         if(!ok)fs::remove(temp,ec);
         text=ok?"State saved ("+slot_info(userdata)+")":"Save failed";
     }else{
-        std::ifstream f(path,std::ios::binary);
+        std::ifstream f(path,std::ios::binary|std::ios::ate);
         if(!f)text="No state in this slot";
         else{
-            std::vector<uint8_t> data((std::istreambuf_iterator<char>(f)),{});
-            try{game.load_state(data);host.loaded_state(game.now());text="State loaded ("+slot_info(userdata)+")";}
+            try{
+                const auto size=f.tellg();
+                if(size<=0 || size>64*1024*1024)throw std::runtime_error("invalid state file size");
+                std::vector<uint8_t> data(static_cast<size_t>(size));
+                f.seekg(0);
+                if(!f.read(reinterpret_cast<char*>(data.data()),data.size()))throw std::runtime_error("incomplete state file");
+                game.load_state(data);host.loaded_state(game.now());text="State loaded ("+slot_info(userdata)+")";}
             catch(const std::exception& e){text=std::string("Not loaded: ")+e.what();}
         }
     }
@@ -59,7 +62,7 @@ int main(int argc,char** argv){
         const fs::path base=fs::u8path(SDL_GetBasePath());
         fs::path file,userdata=base/"userdata";
         bool launcher=false;
-        double quit_after=0;   // --quit-after=S (tests): exit after S seconds of game time
+        double quit_after=0;   // (collection) --quit-after=S (tests): exit after S seconds of game time
         for(int i=1;i<argc;++i){
             const std::string arg=argv[i];
             if(arg=="--from-launcher")launcher=true;
@@ -84,17 +87,14 @@ int main(int argc,char** argv){
         if(launcher)runlog::Start(fs::absolute(userdata),"t2k_native"); // (collection) userdata\logs\t2k_native.log
         settings::Load((userdata/"settings.txt").string());
         volume::Init(userdata,"t2k");
-        t2k_menu::Install(launcher);
         const auto region=VideoRegion::Ntsc;
-        Collection host;
-        // SDL's GPU renderer (Direct3D 12 / Vulkan) for all three Graphics choices (2026-12-08: his Enhanced on our
-        // back end too); his Direct3D 11 only with the hidden t2k_enhanced_d3d11 = 1 and Enhanced at start
-        crt::SetModeDefault(2,2);crt::LoadSettings();
-        if(!(settings::Num("t2k_enhanced",1)==1 && settings::Num("t2k_enhanced_d3d11",0)!=0))host.make_renderer=crt::CreateRenderer;
-        host.open(region);
-        host.gpu_renderer=host.made_renderer;
-        if(host.made_renderer)host.sdl_raster=t2kn_gpu::Create(host.renderer);   // our back end (Enhanced + Remaster)
-        if(const char* s=std::getenv("T2KN_WINDOW")){   // tests: WxH, the window's size
+        Collection host;host.open(region);
+        t2k_menu::Install(launcher,host.Window::enhanced_graphics());
+        if(settings::Num("fullscreen",0))require(SDL_SetWindowFullscreen(host.window,true));
+        host.use_monitor_clock();
+        SDL_SetRenderVSync(host.renderer,std::getenv("T2KN_NO_VSYNC_TEST")?0:1);
+        // (collection) tests: T2KN_WINDOW=WxH, the window's size; T2KN_WINSHOT=N:file.bmp,...
+        if(const char* s=std::getenv("T2KN_WINDOW")){
             int w=0,h=0;if(std::sscanf(s,"%dx%d",&w,&h)==2)SDL_SetWindowSize(host.window,w,h);
         }
         if(const char* s=std::getenv("T2KN_WINSHOT"))
@@ -104,15 +104,11 @@ int main(int argc,char** argv){
                 host.winshots.push_back({std::strtoull(p,nullptr,10),comma?std::string(colon+1,comma):std::string(colon+1)});
                 if(!comma)break;p=comma+1;
             }
-        if(host.made_renderer && !crt::Init(host.renderer))std::fprintf(stderr,"crt: unavailable on renderer %s\n",SDL_GetRendererName(host.renderer));
-        if(settings::Num("fullscreen",0))require(SDL_SetWindowFullscreen(host.window,true));
-        host.use_monitor_clock();
-        SDL_SetRenderVSync(host.renderer,std::getenv("T2KN_NO_VSYNC_TEST")?0:1);
         FileEeprom save(userdata/"tempest2000-native.eeprom");
         CartridgeRuntime game(rom,region,save,host);
         game.set_claw_input(&host.input,&host.second_input);
         menu::SetSlotInfo([&]{return slot_info(userdata);});
-        // T2KN_STATE_TEST=S:save,S:load,... (tests): those menu actions at S seconds of game time.
+        // (collection) T2KN_STATE_TEST=S:save,S:load,... (tests): those menu actions at S seconds of game time.
         std::vector<std::pair<double,menu::Action>> scripted;
         if(const char* s=std::getenv("T2KN_STATE_TEST"))
             for(const char* p=s;*p;){
@@ -120,8 +116,7 @@ int main(int argc,char** argv){
                 scripted.push_back({at,std::strncmp(colon+1,"save",4)==0?menu::kSaveState:menu::kLoadState});
                 p=std::strchr(colon,',');if(!p)break;++p;
             }
-        // T2KN_SET=S:key=value,... (tests): a setting changed at S seconds of game time, as the menu would mid-game
-        // (a state loaded moves the game's time to the state's own)
+        // (collection) T2KN_SET=S:key=value,... (tests): a setting changed at S seconds of game time, as the menu would
         struct SetAt{double at;std::string key,value;};
         std::vector<SetAt> set_at;
         if(const char* s=std::getenv("T2KN_SET"))
@@ -134,7 +129,6 @@ int main(int argc,char** argv){
                 if(comma==std::string::npos)break;
                 rest=rest.substr(comma+1);
             }
-        t2kn_sampler::Start();   // T2KN_SAMPLE=from:to (tests): where the main thread's time goes
         constexpr double master_hz=26590906;   // NTSC (the collection's region)
         while(!host.quit){
             game.step_foreground();
@@ -145,13 +139,14 @@ int main(int argc,char** argv){
                 std::fprintf(stderr,"t2k_native: set %s=%s at %.1f s\n",set_at.front().key.c_str(),set_at.front().value.c_str(),t);
                 set_at.erase(set_at.begin());
             }
-            if(host.state_request!=menu::kNone){do_state(host.state_request,game,host,userdata);host.state_request=menu::kNone;}
-            if(host.graphics_reset){game.rebuild_graphics();host.graphics_reset=false;}
             if(quit_after>0 && t>=quit_after)break;
+            if(host.state_request!=menu::kNone){
+                do_state(host.state_request,game,host,userdata);
+                host.state_request=menu::kNone;
+            }
         }
-        t2kn_sampler::Report();
         menu::SetSlotInfo({});
-        crt::Shutdown();
+        if(host.ft_on)std::fprintf(stderr,"frametimes: %llu pictures, %llu slow\n",(unsigned long long)host.ft_frames,(unsigned long long)host.ft_slow);
         return 0;
     }catch(const std::exception& e){
         std::fprintf(stderr,"t2k_native: %s\n",e.what());

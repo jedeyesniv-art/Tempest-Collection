@@ -23,7 +23,7 @@ void draw_game_over(GameMemory& m) {
     const auto scale=[&](uint16_t phase){return 0x8000u+64*m.read_byte(0x30000+(phase&255));};
     const uint32_t sprite[]={0x83f400,0x150094,0x440091,scale(x),scale(y),0,0,1,0,0,0x600000};
     for(unsigned i=0;i<11;++i)m.write_long(inputs+4*i,sprite[i]);
-    m.write_long(mode,4);{GameMemory::CallerScope at(m,0x803caa);submit_gpu_draw(m,0x81ca4a);}
+    m.write_long(mode,4);submit_gpu_draw(m,0x81ca4a);
     if(!(m.read_word(timer)&0x8000)) {
         m.write_word(timer,m.read_word(timer)-1);
         if(!(m.read_word(timer)&0x8000))return;

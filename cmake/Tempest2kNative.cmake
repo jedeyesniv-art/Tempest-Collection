@@ -1,28 +1,39 @@
 # Native Tempest 2000 (t2k_native.exe): Frogacuda's reconstruction of the Jaguar game in C++ (src/t2k_runtime/game,
 # received 2026-12-08), with his collection front end (src/t2k_runtime/app) on the collection's shared menu /
 # settings / controls (src/). The cartridge image supplies the game's data; no emulator is involved.
-# Its own Direct3D 11 renderer (Enhanced graphics) is Windows-only; elsewhere SDL's renderer shows Original.
+# Its own Direct3D 11 renderer draws all three Graphics choices (Original / Enhanced / Remaster, CRT+ / CRT++: his
+# version 2, 2026-12-08, built on our Remaster); Windows-only, Linux players run it under Proton (DXVK).
 file(GLOB T2KN_GAME_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/t2k_runtime/game/*.cpp")
 add_library(t2kn_game STATIC ${T2KN_GAME_SOURCES})
 target_include_directories(t2kn_game PUBLIC "${CMAKE_SOURCE_DIR}/src/t2k_runtime/game")
-target_compile_definitions(t2kn_game PRIVATE _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES)
+target_compile_definitions(t2kn_game PRIVATE _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES T2K_RESIDENT_RENDERING)
+# (as his package: Enhanced pages are drawn on the GPU only - his CPU path is gone, so tests run Original)
+
+# His CRT shaders (app/collection/shaders/*.hlsl, compiled at run time by Direct3D 11) as strings in crt_programs.h
+set(T2KN_CRT_PROGRAMS "")
+foreach(name crt glow psy_trail psy_mix)
+  set(shader "${CMAKE_SOURCE_DIR}/src/t2k_runtime/app/collection/shaders/${name}.hlsl")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${shader}")
+  file(READ "${shader}" program)
+  string(APPEND T2KN_CRT_PROGRAMS "static constexpr char ${name}_program[]=R\"CRT(${program})CRT\";\n")
+endforeach()
+file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/t2kn_generated/crt_programs.h" CONTENT "${T2KN_CRT_PROGRAMS}")
 
 add_executable(t2k_native WIN32 src/t2k_runtime/app/collection/main.cpp src/t2k_runtime/app/collection/collection_menu.cpp
+  src/t2k_runtime/app/collection/collection_crt.cpp
   src/settings.cpp src/volume.cpp src/runlog.cpp src/menu.cpp src/pixfont.cpp src/controls.cpp src/pads.cpp
-  src/remaster.cpp src/perf.cpp src/crt.cpp src/crt_menu.cpp src/t2kn_remaster.cpp src/t2kn_view.cpp src/t2kn_gpu.cpp
-  src/t2kn_sampler.cpp res/t2k.rc)
+  src/crt_menu.cpp res/t2k.rc)
 # Debug information in a .pdb beside the exe (no cost when running; the packaging copies the exe only): names for
-# the test sampler (T2KN_SAMPLE, src/t2kn_sampler.cpp) and for crash reports.
+# crash reports.
 if(WIN32)
   target_compile_options(t2kn_game PRIVATE -g -gcodeview)
   target_compile_options(t2k_native PRIVATE -g -gcodeview)
   target_link_options(t2k_native PRIVATE -g)
 endif()
-# Graphics: Remaster = our renderer (remaster.cpp, built without the emulator: REMASTER_NATIVE; t2kn_remaster.h).
-# app/collection first: its t2k_menu.h-free headers; src/ supplies menu.h, settings.h, t2k_menu.h (identical to his).
+# app/collection first: his t2k_menu.h (Install takes enhanced_available); src/ supplies menu.h, settings.h etc.
 target_include_directories(t2k_native PRIVATE "${CMAKE_SOURCE_DIR}/src/t2k_runtime/app/collection"
-  "${CMAKE_SOURCE_DIR}/src/t2k_runtime/app" "${CMAKE_SOURCE_DIR}/src")
-target_compile_definitions(t2k_native PRIVATE _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES REMASTER_NATIVE)
+  "${CMAKE_SOURCE_DIR}/src/t2k_runtime/app" "${CMAKE_SOURCE_DIR}/src" "${CMAKE_BINARY_DIR}/t2kn_generated")
+target_compile_definitions(t2k_native PRIVATE _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES)
 target_link_libraries(t2k_native PRIVATE t2kn_game SDL3::SDL3-static)
 if(WIN32)
   target_link_libraries(t2k_native PRIVATE d3d11 d3dcompiler winmm)
@@ -40,7 +51,7 @@ endif()
 # with -DT2KN_REFERENCE=<his game sources as received>, with his (t2kn_pictures_ref). tools/t2kn_pictures_check.py.
 add_executable(t2kn_pictures_test tests/t2kn_pictures.cpp)
 target_link_libraries(t2kn_pictures_test PRIVATE t2kn_game)
-target_compile_definitions(t2kn_pictures_test PRIVATE _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES T2KN_ROLES)
+target_compile_definitions(t2kn_pictures_test PRIVATE _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES)
 set(T2KN_REFERENCE "" CACHE PATH "Frogacuda's native T2K game sources as received (a checkout), for t2kn_pictures_ref")
 if(T2KN_REFERENCE)
   file(GLOB T2KN_REF_SOURCES CONFIGURE_DEPENDS "${T2KN_REFERENCE}/*.cpp")
@@ -48,7 +59,7 @@ endif()
 if(T2KN_REF_SOURCES)   # (the checkout may be gone: logs\ cleaned)
   add_library(t2kn_game_ref STATIC ${T2KN_REF_SOURCES})
   target_include_directories(t2kn_game_ref PUBLIC "${T2KN_REFERENCE}")
-  target_compile_definitions(t2kn_game_ref PRIVATE _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES)
+  target_compile_definitions(t2kn_game_ref PRIVATE _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES T2K_RESIDENT_RENDERING)
   add_executable(t2kn_pictures_ref tests/t2kn_pictures.cpp)
   target_link_libraries(t2kn_pictures_ref PRIVATE t2kn_game_ref)
   target_compile_definitions(t2kn_pictures_ref PRIVATE _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES)

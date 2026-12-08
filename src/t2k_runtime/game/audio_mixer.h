@@ -19,8 +19,7 @@ public:
     static constexpr unsigned preferred_rate=48000;
     explicit HostAudioMixer(unsigned rate=preferred_rate):rate_(rate){}
     std::vector<StereoSample> samples;
-    void mix_interval(GameMemory&,uint32_t master_hz,uint32_t cycles);
-    // Save states: the ears' filter history (3D sound) and the sample clock; samples not yet sent are dropped.
     template<class A> void state(A& a){a.pod(ears_);a.pod(remainder_);if(A::loading)samples.clear();}
+    void mix_interval(GameMemory&,uint32_t master_hz,uint32_t cycles);
 };
 }

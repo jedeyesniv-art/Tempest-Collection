@@ -121,7 +121,7 @@ void select_web_and_wave(GameMemory& m) {
     assign_web_assets(m);
     auto level=m.read_word(current_wave);
     if (!m.read_word(0xea16)) m.write_word(0xea06,m.read_byte(0x811118+((level>>4)&7)));
-    for (unsigned i=0;i<16;++i) m.write_long(0xca6e+4*i,0);
+    for (unsigned i=0;i<16;++i) m.write_long(0xca6e + 4*i,0);
     m.write_word(0xcaae,0);
     m.write_word(0xe858,m.read_word(modern_mode)?21:18);
     m.write_long(0xcac2,0x70007);
@@ -129,7 +129,7 @@ void select_web_and_wave(GameMemory& m) {
     m.write_word(0xca68,1);
     m.write_word(0xca6a,0);
     m.write_word(0xca6c,0);
-    for (unsigned i=0;i<20;++i) m.write_long(0xc9ae+4*i,0);
+    for (unsigned i=0;i<20;++i) m.write_long(0xc9ae + 4*i,0);
     initialize_objects(m,{});
 
     uint32_t extra_speed=0;

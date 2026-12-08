@@ -8,11 +8,9 @@
 #include <cstdint>
 
 namespace tempest2000 {
-// What a resolution-free primitive belongs to (collection, 2026-12-08): set by the drawing code that knows (the
-// world's layers, the draw_vex / solids tables), stamped on everything a GPU job adds to a PhotonField. Renderers
-// that don't care ignore it; the collection's Remaster renderer styles each role its own way.
+
 enum class DrawRole : uint8_t {
-    other, starfield, web, enemy, enemy_shot, player_shot, claw, droid, power_up, spawn, particle, bolt, sprite
+    other, starfield, web, enemy, enemy_shot, player_shot, claw, droid, power_up, spawn, particle, bolt, sprite, star_plane
 };
 // draw_vex (d_obj's object table, yak.s) and solids (the priority list's table) entry -> role.
 constexpr DrawRole role_for_draw_vex(unsigned entry){
@@ -42,8 +40,7 @@ constexpr DrawRole role_for_solid(unsigned entry){
 struct WebCameraPoint {double x,y,z;};
 struct WebPoint {float x,y,shade;};
 struct WebBeam {WebPoint first,last;uint8_t chroma;float weight;DrawRole role=DrawRole::other;};
-struct WebTriangle {std::array<WebPoint,3> points;uint8_t chroma; std::array<uint8_t,3> vertex_chroma{}; bool multicolour=false;
-                    DrawRole role=DrawRole::other;};
+struct WebTriangle {std::array<WebPoint,3> points;uint8_t chroma; std::array<uint8_t,3> vertex_chroma{}; bool multicolour=false;DrawRole role=DrawRole::other;};
 struct HeatedBlade {
     std::array<WebTriangle,2> faces;
     float lag_x,lag_y,radius;
@@ -54,6 +51,7 @@ struct TriangleTile {
     std::vector<uint32_t> pixels;
 };
 struct PhotonField;
+struct FrameImage;
 struct PageRect {unsigned left,top,right,bottom;};
 struct GroundRow {
     int32_t x=0;
@@ -81,21 +79,20 @@ struct RasterPicture {
 };
 class TriangleRasterizer {
 public:
-    TriangleTile scratch;
     virtual std::shared_ptr<RasterPage> create_page(unsigned){return {};}
     virtual bool draw_blade(RasterPage&,const HeatedBlade&){return false;}
     virtual bool draw_shot(RasterPage&,std::span<const uint8_t>,unsigned,float,float,float){return false;}
     virtual bool ground_plane(RasterPage&,std::span<const uint8_t>,std::span<const GroundRow>,
                               unsigned,unsigned,bool){return false;}
+    virtual bool layered_crt()const{return false;}
+    virtual bool groups_adjacent_faces()const{return false;}
+    virtual std::shared_ptr<RasterPicture> upload_picture(const FrameImage&){return {};}
     virtual bool store_page(RasterPage&,const RasterPicture&,unsigned,unsigned,unsigned source_x=0){return false;}
     virtual bool draw_page(RasterPage&,const PhotonField&,unsigned,float){return false;}
     virtual bool nested_layers() const {return false;}   // (collection) scan_pages walks layered cells under layered
     virtual std::shared_ptr<RasterPicture> scan_pages(const std::array<RasterPage*,3>&,const std::array<RasterPage*,6>&,
         std::span<const uint32_t>,unsigned,unsigned,unsigned){return {};}
     virtual ~TriangleRasterizer()=default;
-    using ConsumeTile=std::function<void(const TriangleTile&,const uint32_t*,size_t)>;
-    virtual bool rasterize_field(const PhotonField&,unsigned,float,const ConsumeTile&){return false;}
-    virtual bool rasterize(std::span<const WebTriangle>,unsigned scale,TriangleTile&)=0;
 };
 struct WebLaneColour {uint8_t chroma;float near_shade,far_shade;};
 struct WebVertex {WebCameraPoint camera;double shade;};

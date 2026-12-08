@@ -1,4 +1,5 @@
 #include "world_drawing.h"
+#include "render_profile.h"
 #include "native_buffers.h"
 #include "web_geometry.h"
 #include "frame_scene_updates.h"
@@ -70,6 +71,7 @@ void draw_depth_layers(GameMemory& m,GameAddress o,GameAddress claw=0) {
 
 void draw_expanded_image(GameMemory& m,GameAddress page,uint32_t origin,uint32_t dimensions,
                          uint32_t scale,const std::array<uint32_t,3>& position,bool particles=false) {
+    profile::Scope work(profile::Work::effects);
     const uint32_t parameters[]={page,origin,dimensions,scale,scale,0,0,1,
                                  position[0],position[1],position[2]};
     for (unsigned i=0;i<11;++i) m.write_long(inputs+4*i,parameters[i]);
@@ -78,6 +80,7 @@ void draw_expanded_image(GameMemory& m,GameAddress page,uint32_t origin,uint32_t
 }
 
 void draw_one_up(GameMemory& m,GameAddress o) {
+    profile::Scope work(profile::Work::effects);
     const auto distance=(uint32_t(uint16_t(150-m.read_word(o+46)))<<16)>>2;
     auto pos=relative_position(m,o);
     draw_expanded_image(m,0x83f400,0x94,0x150032,distance>>2,pos,true);
@@ -95,6 +98,7 @@ void draw_one_up(GameMemory& m,GameAddress o) {
 }
 
 void draw_ring_explosion(GameMemory& m,GameAddress o) {
+    profile::Scope work(profile::Work::effects);
     auto pos=relative_position(m,o);
     auto count=m.read_word(o+46);
     auto radius=uint32_t(m.read_word(o+44))<<16;
@@ -111,6 +115,7 @@ void draw_ring_explosion(GameMemory& m,GameAddress o) {
 }
 
 void draw_firework(GameMemory& m,GameAddress o) {
+    profile::Scope work(profile::Work::effects);
     for (unsigned i=0;i<3;++i) m.write_long(inputs+4*i,m.read_long(o+4+4*i));
     const auto color=m.read_word(o+40)&255;
     if (!(m.read_word(o+32)&0x8000)) {
@@ -256,6 +261,7 @@ void finish_duel_frame(GameMemory& m) {
     }
 }
 void draw_vector_web(GameMemory& m,std::array<uint32_t,3> camera) {
+    profile::Scope work(profile::Work::web);
     if (m.read_word(0xe852)&&m.read_word(0xcb34)==1) {
         m.write_word(0xe856,m.read_word(0xe856)+1);
         // The last pulser call writes its first colour component into the
@@ -290,6 +296,7 @@ void draw_scene_objects(GameMemory& m) {
     draw_active_message(m);
 }
 void draw_world_objects(GameMemory& m,GameAddress first,std::optional<std::array<uint32_t,3>> position) {
+    profile::Scope work(profile::Work::objects);
     WorldObjects callbacks(position);
     draw_object_list(m,first,callbacks,{});
 }
@@ -308,7 +315,6 @@ static void draw_world_layers(GameMemory& m) {
         m.write_long(inputs+16,0x31000);
         m.write_long(inputs+20,m.read_long(0xdff4));
         m.write_long(inputs+24,m.read_long(0xdff8));
-        const GameMemory::RoleScope role(m,DrawRole::starfield);
         submit_gpu_draw(m,llama);
     }
     if (duel) {finish_duel_frame(m);return;}
@@ -330,7 +336,6 @@ static void draw_world_layers(GameMemory& m) {
                 m.write_long(inputs+28,m.read_word(0xe37e)&255);
                 m.write_long(inputs+32,0x812f2e);
                 m.write_long(selector,0);
-                const GameMemory::RoleScope role(m,DrawRole::web);
                 submit_gpu_draw(m,0x81f6a2);
                 draw_outline=true;
             }
@@ -348,6 +353,7 @@ static void draw_world_layers(GameMemory& m) {
 }
 
 void draw_world(GameMemory& m){
+    profile::Scope work(profile::Work::world);
     m.batch_glows=m.native_buffers && m.native_buffers->triangle_renderer;
     draw_world_layers(m);
     if(m.batch_glows)m.native_buffers->finish_queued(m);

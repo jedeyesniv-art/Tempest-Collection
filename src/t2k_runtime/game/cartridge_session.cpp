@@ -73,7 +73,7 @@ void finish_score_display(GameMemory& m,CartridgeEeprom& saves,CartridgeSession&
 void finish_initials(GameMemory& m,CartridgeEeprom& saves,CartridgeSession& s) {
     if(s.score_rank<10) {
         if(m.read_word(0xe9b0)){save_cartridge_settings(m,saves);reset_cartridge_session(m,s);return;}
-        const auto row=0x803e+8*s.score_rank;
+        const auto row=0x803e + 8*s.score_rank;
         for(unsigned j=0;j<3;++j)m.write_byte(row+4+j,m.read_byte(0xe8d6+j));
         m.write_byte(row+7,uint8_t(m.read_word(0xe9f0)));
         if(!s.score_rank){ask_for_letters(m,s,ScorePrompt::Brag);return;}
@@ -85,14 +85,14 @@ void record_final_score(GameMemory& m,CartridgeEeprom& saves,CartridgeSession& s
     if(!m.read_word(0xe852)){show_final_scores(m,s,0);return;}
     const auto score=final_score_value(m);
     unsigned rank=0;
-    while(rank<10 && std::bit_cast<int32_t>(score-m.read_long(0x803e+8*rank))<0)++rank;
+    while(rank<10 && std::bit_cast<int32_t>(score-m.read_long(0x803e + 8*rank))<0)++rank;
     s.score_rank=rank;
     if(rank<10) {
         for(unsigned i=9;i>rank;--i) {
-            const auto dest=0x803e+8*i;
+            const auto dest=0x803e + 8*i;
             m.write_long(dest,m.read_long(dest-8));m.write_long(dest+4,m.read_long(dest-4));
         }
-        m.write_long(0x803e+8*rank,score);
+        m.write_long(0x803e + 8*rank,score);
     } else if(int16_t(m.read_word(0xe9ee))<=15) {show_final_scores(m,s,uint16_t(score>>16));return;}
     const auto key=m.read_word(0x8476);
     if(!(key&0x8000)) {
@@ -154,7 +154,7 @@ void advance_cartridge_session(GameMemory& m,StartupDevices& bus,FrameDevices& f
         if(s.input!=TitleAttractPhase::Finished)return;
         m.write_word(0xea0c,27);m.write_word(0xea0e,101);play_selected_effect(m,{});
         if(m.read_word(0x7fd2)){
-            for(unsigned i=0;i<58;++i)m.write_word(0x803e+2*i,m.read_word(0x819ff0+2*i));
+            for(unsigned i=0;i<58;++i)m.write_word(0x803e + 2*i,m.read_word(0x819ff0+2*i));
             apply_region_settings(m);save_cartridge_settings(m,saves);refresh_score_tables(m);
             apply_fire_buttons(m);configure_input_timer(m,bus);resume_selected_tune(m,frame_devices);
         }
@@ -228,7 +228,7 @@ void advance_cartridge_session(GameMemory& m,StartupDevices& bus,FrameDevices& f
         resume_meltovision(m,saves,s.fade);
         if(!s.fade.finished)return;
         if(s.prompt==ScorePrompt::Brag) {
-            for(unsigned j=0;j<10;++j)m.write_byte(0x808e+j,m.read_byte(0xe8d6+j));
+            for(unsigned j=0;j<10;++j)m.write_byte(0x808e + j,m.read_byte(0xe8d6+j));
             finish_score_display(m,saves,s);
         } else {update_level_key(m);finish_initials(m,saves,s);}
         return;

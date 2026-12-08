@@ -44,3 +44,7 @@ The cap is bounded by the monitor refresh and applies independently of the graph
 4. In Duel at 4:3 and ultrawide, verify the two web centers at one quarter and three quarters of the visible width. Check both players' shots. Inspect the green Spiker at several depths for visible separation between turns.
 5. Exercise both audio switches independently during sustained fire and explosions. Check left/right placement and distance with spatial sound enabled, the two-voice ceiling when selected, and continued music playback.
 6. Relaunch to verify settings and progress. Smoke-test other Collection titles if the launcher or shared SDL runtime changed. Keep the previous executable and DLL together for rollback.
+
+## Remaster presentation
+
+Select **Picture → Graphics → Remaster**. Fine-tune Remaster controls beam width, particles, spawn markers, lightning, enemy shots and power-ups. Enhanced and Remaster share the native Direct3D 11 renderer. CRT+ and CRT++ use the collection shaders from jedeyesniv-art. Remaster defaults to CRT++ with light-layer trails. Original has an independent CRT selection that defaults to Off. The CRT tuning sliders are shared. Enhanced defaults to its unfiltered presentation. With Graphics set to Enhanced, choose CRT → CRT look → CRT++ to enable separate raster and light processing. The native beam and photon layers bypass the raster mask and scanlines. The score artwork and dancing text retain their raster treatment and excite the trails.

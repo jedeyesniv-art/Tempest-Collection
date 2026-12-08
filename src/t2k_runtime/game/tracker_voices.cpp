@@ -18,8 +18,8 @@ void stop_module_voices(GameMemory& m) {
 
 void publish_tracker_voices(GameMemory& m) {
     for (unsigned i = 0; i < 4; ++i) {
-        const auto channel = 0x52ce+52*i;
-        const auto command = 0x509e+8*i;
+        const auto channel = 0x52ce + 52*i;
+        const auto command = 0x509e + 8*i;
         const auto gain = driver+4*i;
         const auto voice = voices+32*i;
         const auto period = m.read_word(channel+24);

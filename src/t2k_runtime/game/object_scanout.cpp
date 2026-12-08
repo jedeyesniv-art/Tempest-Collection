@@ -1,3 +1,4 @@
+#include "render_profile.h"
 #include "object_scanout.h"
 #include "photon_field.h"
 #include "native_buffers.h"
@@ -34,21 +35,46 @@ void bitmap(GameMemory& m,GameAddress object,uint32_t high,uint32_t low,
         m.native_buffers->extend_line(data,x,start_pixel,phrases*per_phrase-start_pixel,horizontal_offset,m.scan_sides);
     const bool hud=horizontal_offset && bits==16 && data>=GameMemory::hud_sheet &&
         data<GameMemory::hud_sheet+2*m.hud_anchors.size();
-    for(unsigned phrase=0;phrase<phrases;++phrase) {
+    // Android composites contiguous 16-bit playfield rows from RAM. Resolve
+    // page ownership once per row, including the transparent overlay.
+    // The high-score artwork and lettering occupy the transparent third bitmap.
+    const bool score_sheet=m.native_buffers && m.native_buffers->score_sprite_feed &&
+                           data>=0x50000 && data<0x50000+384*280*2;
+    std::span<const uint8_t> occupied;
+    if(m.scanout_read && !m.scan_line.empty() && bits==16 && pitch==1 && !reflected && !modified && !hud &&
+       m.native_buffers->scan_row_detail(data,phrases*4,occupied)){
+        const auto bytes=m.ram_bytes(data,phrases*8);
+        const int first=std::max(int(start_pixel),int(start_pixel)-x);
+        const int last=std::min(int(phrases*4),int(m.scan_line.size())-x+int(start_pixel));
+        for(int i=first;i<last;++i){
+            const int col=x+i-int(start_pixel);
+            const auto colour=uint16_t(bytes[2*i]*256+bytes[2*i+1]);
+            const auto source=((!occupied.empty() && occupied[i]) || (score_sheet && colour))?data+2*i:0;
+            if(transparent && !colour && !source)continue;
+            auto& dest=m.scan_line[col];
+            if(!m.scan_sides.empty()){
+                auto& behind=m.scan_sides[col];
+                if(!dest && source && transparent)dest=behind;
+                if(!transparent || colour || dest==behind)behind=0;
+            }
+            dest=transparent && source && (dest || line[col])?
+                m.native_buffers->composite(dest,line[col],source,colour,true,false,false,*m.scan_mixed,&m):source;
+            if(!transparent || colour)line[col]=colour;
+        }
+    }else for(unsigned phrase=0;phrase<phrases;++phrase) {
         const auto address=data+8*phrase*pitch;
         const uint64_t packed=(uint64_t(m.read_long(address))<<32)|m.read_long(address+4);
         for(unsigned i=phrase?0:start_pixel;i<per_phrase;++i,x+=reflected?-1:1) {
             // The OP's reflected span stops before column zero, even when
             // that column would hold the last pixel of a complete phrase.
             const auto source=address+2*i;
-            if(m.scan_skip[0].second && m.skipped_in_scan(source))continue;   // (collection: see-through)
             const auto cell=(source-GameMemory::hud_sheet)/2;
             const int dest_x=hud && cell<m.hud_anchors.size()?x+m.hud_anchors[cell]*horizontal_offset:x;
             if(dest_x<0 || dest_x>=int(line.size()) || (reflected && x==horizontal_offset))continue;
             const auto pixel=unsigned(packed>>((per_phrase-i-1)*bits))&((1u<<bits)-1);
             const auto colour=bits==16?uint16_t(pixel):palette[base_index|pixel];
             if(unsigned(dest_x)<m.scan_line.size()){
-                const bool native=bits==16 && m.native_buffers->detailed(source);
+                const bool native=bits==16 && (m.native_buffers->detailed(source) || (score_sheet && pixel));
                 if(!transparent || pixel || native){
                     auto& dest=m.scan_line[dest_x];
                     if(!m.scan_sides.empty()){
@@ -143,6 +169,7 @@ GameAddress compose_jaguar_line(GameMemory& m,GameAddress list,uint16_t vc,
 void scan_jaguar_frame(GameMemory& m,GameAddress list,uint16_t first_vc,
                        const JaguarPalette& palette,uint16_t background,unsigned width,
                        std::span<uint16_t> pixels,int horizontal_offset) {
+    profile::Timer timer(profile::object_scan);
     JaguarLine line;
     if (!width || width>line.size() || pixels.size()%width)
         throw std::invalid_argument("Invalid Jaguar frame dimensions");

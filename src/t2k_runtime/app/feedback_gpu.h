@@ -5,7 +5,7 @@
 #endif
 #include "feedback_pass.h"
 #include "d3d_picture.h"
-#include <string>
+#include <optional>
 #include <d3d11.h>
 #include <d3dcompiler.h>
 #include <wrl/client.h>
@@ -18,18 +18,19 @@ class FeedbackGpu final:public tempest2000::FeedbackShader {
     Ptr<ID3D11DeviceContext> context_;
     Ptr<ID3D11ComputeShader> shader_,menu_shader_;
     Ptr<ID3D11Buffer> constants_;
-    Ptr<ID3D11Texture2D> source_,prior_,out_,read_;
+    Ptr<ID3D11Texture2D> source_,prior_;
     Ptr<ID3D11ShaderResourceView> source_view_,prior_view_;
-    Ptr<ID3D11UnorderedAccessView> target_;
     unsigned width_=0,height_=0;
     struct ResultSlot {
         std::shared_ptr<D3dPicture> picture;
         Ptr<ID3D11UnorderedAccessView> view;
     };
     std::vector<ResultSlot> results_;
-    bool gpu_frames_=false;
+    unsigned menu_lines_height_=0;
     Ptr<ID3D11ShaderResourceView> history_views_[2];
     bool history_bound_=false;
+    std::optional<uint64_t> interval_;
+
     Ptr<ID3D11ComputeShader> logo_shader_;
     Ptr<ID3D11ShaderResourceView> logo_view_;
     bool failed_=false,menu_texture_loaded_=false;
@@ -42,18 +43,11 @@ class FeedbackGpu final:public tempest2000::FeedbackShader {
                                          &device_,nullptr,&context_);
         if(FAILED(hr))return false;
         static constexpr char program[]=R"(
-#ifdef RESIDENT
 Texture2D<float4> historyTexture:register(t0);
 Texture2D<float4> priorTexture:register(t1);
 uint packed(float4 c){uint3 v=uint3(round(c.rgb*255));return (v.r<<16)|(v.g<<8)|v.b;}
 uint historyAt(int2 at){return packed(historyTexture.Load(int3(at,0)));}
 uint priorAt(int2 at){return packed(priorTexture.Load(int3(at,0)));}
-#else
-Texture2D<uint> history:register(t0);
-Texture2D<uint> previousDestination:register(t1);
-uint historyAt(int2 at){return history.Load(int3(at,0));}
-uint priorAt(int2 at){return previousDestination.Load(int3(at,0));}
-#endif
 RWTexture2D<uint> result : register(u0);
 cbuffer Transform : register(b0) { float2 rotationScale; float2 shift; uint2 size; float fade; uint cellScale; int2 origin16; int2 column16; int2 row16; float phase; float unused; };
 float4 weights(float t){
@@ -123,61 +117,50 @@ float2 patchPosition(float2 d){
     result[id.xy]=shaded(colour);
 })";
         Ptr<ID3DBlob> blob,errors;
-        const D3D_SHADER_MACRO defines[]={{"RESIDENT","1"},{nullptr,nullptr}};
-        if(FAILED(D3DCompile(program,sizeof(program)-1,nullptr,gpu_frames_?defines:nullptr,nullptr,"main","cs_5_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&blob,&errors)))return false;
+        if(FAILED(D3DCompile(program,sizeof(program)-1,nullptr,nullptr,nullptr,"main","cs_5_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&blob,&errors)))return false;
         D3D11_BUFFER_DESC desc{};
         desc.ByteWidth=64;desc.Usage=D3D11_USAGE_DEFAULT;desc.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
         return SUCCEEDED(device_->CreateBuffer(&desc,nullptr,&constants_)) &&
                SUCCEEDED(device_->CreateComputeShader(blob->GetBufferPointer(),blob->GetBufferSize(),nullptr,&shader_));
     }
-    bool allocate(unsigned w,unsigned h){
+    bool menu_input(unsigned w,unsigned h,Ptr<ID3D11Texture2D>& texture,Ptr<ID3D11ShaderResourceView>& view){
         D3D11_TEXTURE2D_DESC d{};
         d.Width=w;d.Height=h;d.MipLevels=d.ArraySize=d.SampleDesc.Count=1;
         d.Format=DXGI_FORMAT_R32_UINT;d.BindFlags=D3D11_BIND_SHADER_RESOURCE;
-        if(FAILED(device_->CreateTexture2D(&d,nullptr,source_.ReleaseAndGetAddressOf())) ||
-           FAILED(device_->CreateTexture2D(&d,nullptr,prior_.ReleaseAndGetAddressOf())) ||
-           FAILED(device_->CreateShaderResourceView(source_.Get(),nullptr,source_view_.ReleaseAndGetAddressOf())) ||
-           FAILED(device_->CreateShaderResourceView(prior_.Get(),nullptr,prior_view_.ReleaseAndGetAddressOf())))return false;
-        d.BindFlags=D3D11_BIND_UNORDERED_ACCESS|D3D11_BIND_SHADER_RESOURCE;
-        if(!gpu_frames_){
-            if(FAILED(device_->CreateTexture2D(&d,nullptr,out_.ReleaseAndGetAddressOf())) ||
-               FAILED(device_->CreateUnorderedAccessView(out_.Get(),nullptr,target_.ReleaseAndGetAddressOf())))return false;
-            d.BindFlags=0;d.Usage=D3D11_USAGE_STAGING;d.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
-            if(FAILED(device_->CreateTexture2D(&d,nullptr,read_.ReleaseAndGetAddressOf())))return false;
-        }
-        width_=w;height_=h;
-        return true;
+        return SUCCEEDED(device_->CreateTexture2D(&d,nullptr,texture.ReleaseAndGetAddressOf())) &&
+            SUCCEEDED(device_->CreateShaderResourceView(texture.Get(),nullptr,view.ReleaseAndGetAddressOf()));
     }
 public:
-    void use_display_device(ID3D11Device* device){device_=device;device_->GetImmediateContext(&context_);gpu_frames_=true;}
-    bool begin(const tempest2000::FrameImage& source,const tempest2000::FrameImage& prior)override{
-        if(failed_)return false;
-        if(!init() || ((width_!=source.width || height_!=source.height) && !allocate(source.width,source.height))){
-            failed_=true;return false;
-        }
-        menu_texture_loaded_=false;
-        if(gpu_frames_){
-            const tempest2000::FrameImage* images[]={&source,&prior};
-            for(int i=0;i<2;++i){
-                const auto& frame=*images[i];Ptr<ID3D11Texture2D> texture;
-                if(frame.gpu){
-                    auto* picture=dynamic_cast<const D3dPicture*>(frame.gpu.get());
-                    if(!picture || picture->format!=DXGI_FORMAT_B8G8R8A8_UNORM)return false;
-                    texture=picture->texture;
-                }else{
-                    D3D11_TEXTURE2D_DESC d{};
-                    d.Width=frame.width;d.Height=frame.height;d.ArraySize=d.SampleDesc.Count=d.MipLevels=1;
-                    d.Format=DXGI_FORMAT_B8G8R8A8_UNORM;d.BindFlags=D3D11_BIND_SHADER_RESOURCE;
-                    D3D11_SUBRESOURCE_DATA initial{frame.rgb.data(),frame.width*4,0};
-                    if(FAILED(device_->CreateTexture2D(&d,&initial,&texture)))return false;
-                }
-                if(FAILED(device_->CreateShaderResourceView(texture.Get(),nullptr,history_views_[i].ReleaseAndGetAddressOf())))return false;
-            }
-            history_bound_=true;return true;
-        }
-        context_->UpdateSubresource(source_.Get(),0,nullptr,source.rgb.data(),width_*4,0);
-        context_->UpdateSubresource(prior_.Get(),0,nullptr,prior.rgb.data(),width_*4,0);
+    void use_display_device(ID3D11Device* device){device_=device;device_->GetImmediateContext(&context_);}
+    bool begin_interval(const tempest2000::FrameImage& source,const tempest2000::FrameImage& prior,uint64_t interval)override{
+        if(interval_==interval)return true;
+        if(!begin(source,prior))return false;
+        interval_=interval;
         return true;
+    }
+    bool begin(const tempest2000::FrameImage& source,const tempest2000::FrameImage& prior)override{
+        interval_.reset();
+        if(failed_)return false;
+        if(!init()){failed_=true;return false;}
+        width_=source.width;height_=source.height;
+        if(prior.width!=width_ || prior.height!=height_)return false;
+        const tempest2000::FrameImage* images[]={&source,&prior};
+        for(int i=0;i<2;++i){
+            const auto& frame=*images[i];Ptr<ID3D11Texture2D> texture;
+            if(frame.gpu){
+                auto* picture=dynamic_cast<const D3dPicture*>(frame.gpu.get());
+                if(!picture || picture->format!=DXGI_FORMAT_B8G8R8A8_UNORM)return false;
+                texture=picture->texture;
+            }else{
+                D3D11_TEXTURE2D_DESC d{};
+                d.Width=frame.width;d.Height=frame.height;d.ArraySize=d.SampleDesc.Count=d.MipLevels=1;
+                d.Format=DXGI_FORMAT_B8G8R8A8_UNORM;d.BindFlags=D3D11_BIND_SHADER_RESOURCE;
+                D3D11_SUBRESOURCE_DATA initial{frame.rgb.data(),frame.width*4,0};
+                if(FAILED(device_->CreateTexture2D(&d,&initial,&texture)))return false;
+            }
+            if(FAILED(device_->CreateShaderResourceView(texture.Get(),nullptr,history_views_[i].ReleaseAndGetAddressOf())))return false;
+        }
+        history_bound_=true;return true;
     }
     bool evaluate(tempest2000::FeedbackMap m,unsigned scale,tempest2000::FrameImage& image)override{
         struct Params {float a,b,x,y;unsigned w,h;float fade;unsigned cellScale;int origin[2],column[2],row[2];float phase,pad;};
@@ -232,11 +215,21 @@ float3 rgb(uint p){return float3((p>>16)&255,(p>>8)&255,p&255);}
         return true;
     }
     bool menu_warp(const tempest2000::FrameImage& texture,const tempest2000::FrameImage& lines,unsigned scale,tempest2000::FrameImage& image,int origin=0)override{
+        return draw_menu(texture,lines,scale,image,origin,384);
+    }
+    bool wide_menu_warp(const tempest2000::FrameImage& texture,const tempest2000::FrameImage& lines,unsigned scale,tempest2000::FrameImage& image)override{
+        return draw_menu(texture,lines,scale,image,-192,768);
+    }
+private:
+    bool draw_menu(const tempest2000::FrameImage& texture,const tempest2000::FrameImage& lines,unsigned scale,tempest2000::FrameImage& image,int origin,unsigned columns){
+        interval_.reset();
         history_bound_=false;
         if(failed_ || !init())return false;
-        if(width_!=384*scale || height_!=lines.height){
-            menu_texture_loaded_=false;
-            if(!allocate(384*scale,lines.height))return false;
+        width_=columns*scale;height_=lines.height;
+        if(!source_view_ && !menu_input(texture.width,texture.height,source_,source_view_))return false;
+        if(menu_lines_height_!=lines.height){
+            if(!menu_input(lines.width,lines.height,prior_,prior_view_))return false;
+            menu_lines_height_=lines.height;
         }
         if(!menu_texture_loaded_){
             const D3D11_BOX box{0,0,0,texture.width,texture.height,1};
@@ -284,42 +277,27 @@ float4 weights(float t){
     }
 private:
     bool dispatch(ID3D11ComputeShader* shader,const void* params,tempest2000::FrameImage& image){
-        std::shared_ptr<D3dPicture> result;
-        if(gpu_frames_){
-            auto slot=std::find_if(results_.begin(),results_.end(),[](const auto& r){return r.picture.use_count()==1;});
-            if(slot==results_.end()){results_.push_back({std::make_shared<D3dPicture>(),{}});slot=std::prev(results_.end());}
-            result=slot->picture;
-            if(result->width!=width_ || result->height!=height_){
-                D3D11_TEXTURE2D_DESC d{};d.Width=width_;d.Height=height_;d.MipLevels=d.ArraySize=d.SampleDesc.Count=1;
-                d.Format=DXGI_FORMAT_R32_UINT;d.BindFlags=D3D11_BIND_UNORDERED_ACCESS|D3D11_BIND_SHADER_RESOURCE;
-                if(FAILED(device_->CreateTexture2D(&d,nullptr,result->texture.ReleaseAndGetAddressOf())) ||
-                   FAILED(device_->CreateUnorderedAccessView(result->texture.Get(),nullptr,slot->view.ReleaseAndGetAddressOf())))return false;
-                result->device=device_;result->context=context_;result->format=d.Format;result->width=width_;result->height=height_;
-            }
-            target_=slot->view;
+        auto slot=std::find_if(results_.begin(),results_.end(),[](const auto& r){return r.picture.use_count()==1;});
+        if(slot==results_.end()){results_.push_back({std::make_shared<D3dPicture>(),{}});slot=std::prev(results_.end());}
+        auto result=slot->picture;
+        if(result->width!=width_ || result->height!=height_){
+            D3D11_TEXTURE2D_DESC d{};d.Width=width_;d.Height=height_;d.MipLevels=d.ArraySize=d.SampleDesc.Count=1;
+            d.Format=DXGI_FORMAT_R32_UINT;d.BindFlags=D3D11_BIND_UNORDERED_ACCESS|D3D11_BIND_SHADER_RESOURCE;
+            if(FAILED(device_->CreateTexture2D(&d,nullptr,result->texture.ReleaseAndGetAddressOf())) ||
+               FAILED(device_->CreateUnorderedAccessView(result->texture.Get(),nullptr,slot->view.ReleaseAndGetAddressOf())))return false;
+            result->device=device_;result->context=context_;result->format=d.Format;result->width=width_;result->height=height_;
         }
         context_->UpdateSubresource(constants_.Get(),0,nullptr,params,0,0);
         ID3D11ShaderResourceView* inputs[]={history_bound_?history_views_[0].Get():source_view_.Get(),history_bound_?history_views_[1].Get():prior_view_.Get()};
         context_->CSSetShader(shader,nullptr,0);
         context_->CSSetConstantBuffers(0,1,constants_.GetAddressOf());
         context_->CSSetShaderResources(0,2,inputs);
-        context_->CSSetUnorderedAccessViews(0,1,target_.GetAddressOf(),nullptr);
+        context_->CSSetUnorderedAccessViews(0,1,slot->view.GetAddressOf(),nullptr);
         context_->Dispatch((width_+7)/8,(height_+7)/8,1);
         ID3D11UnorderedAccessView* unbound=nullptr;
         context_->CSSetUnorderedAccessViews(0,1,&unbound,nullptr);
         ID3D11ShaderResourceView* empty[2]{};context_->CSSetShaderResources(0,2,empty);
-        if(result){
-            image.width=width_;image.height=height_;image.rgb.clear();image.gpu=std::move(result);return true;
-        }
-        image.gpu.reset();
-        context_->CopyResource(read_.Get(),out_.Get());
-        D3D11_MAPPED_SUBRESOURCE data{};
-        if(FAILED(context_->Map(read_.Get(),0,D3D11_MAP_READ,0,&data))){failed_=true;return false;}
-        image.width=width_;image.height=height_;image.rgb.resize(size_t(width_)*height_);
-        for(unsigned y=0;y<height_;++y)
-            std::memcpy(image.rgb.data()+size_t(y)*width_,static_cast<const char*>(data.pData)+size_t(y)*data.RowPitch,width_*4);
-        context_->Unmap(read_.Get(),0);
-        return true;
+        image.width=width_;image.height=height_;image.rgb.clear();image.gpu=std::move(result);return true;
     }
 };
 }
