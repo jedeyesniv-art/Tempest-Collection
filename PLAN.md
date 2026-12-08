@@ -148,8 +148,21 @@ Gains: true per-picture motion at 120 Hz (no blend lag), no ROM addresses, nothi
   kept stale light). Erases ~8 -> ~1.5 a picture; pictures = the previous build (exact; CRT++ within its noise).
   (4) CRT pass for the supersampled picture: rows pre-pass (each line's two vertical taps averaged once) + halo
   pre-pass (the five levels summed at 640 x 400), crt.hlsl CRT_PREPASS / CRT_ROWS_PASS / CRT_HALO_PASS; CRT+ picture
-  max 2/255 off (T2KN_CRT_SLOW=1 = the old pass); CRT stage 0.19 -> 0.14 here. Next: Deck log 2; then the CRT++ trail
-  passes (1280x800 16F, several), the light scan at lower resolution, scan / draw.
+  max 2/255 off (T2KN_CRT_SLOW=1 = the old pass); CRT stage 0.19 -> 0.14 here.
+  DECK LOG 2 (after 3 + 4): copies 0.6, erases 0.2, CRT 2.75, scan 2.1, draw 1.8, present 0.7 = ~8.4.
+  Done (034e476): (5) page scale rounds to nearest (desktop_window.h framebuffer_scale; Deck 3, was 4); (6) side pages
+  hold only the columns shown + 32 (NativeBuffers::side_columns; measured left 200-margin..200, right 172..172+margin;
+  Page unit / first_col / cols, viewports and erase rects shifted, scan reads each side's window start from the map's
+  meta row; T2KN_SIDE_FULL=1 old layout, T2KN_SIDE_CHECK=1 reports a column outside - slow, tests only); (7) CRT++ light
+  pages + light picture at half scale in Remaster (light_scale; T2KN_LIGHT_FULL=1 old); (8) Enhanced's layered CRT++
+  shrinks its pictures to 1280x800 first (Frogacuda's finding: CRT++ ran on the supersampled layer); page pool reuses
+  same-size textures. Picture comparison vs the old layout NOT done (owner: skip; tested on the Deck by hand).
+  DECK LOG 3 (sync timer): copies + erases 0.2, draw 0.7, scan 0.9, CRT 2.7 (main 1.9, trails 0.7), present 0.7 =
+  ~5.3. PITFALL: the sync timer slows the game itself - the owner judged "mediocre" with it on. DECK LOG 4
+  (T2KN_FRAMETIMES=1, OLED Deck 90 Hz): 7358 pictures in 42 s, 92 over 20 ms (58 in the first 10 s: "session" = the
+  game step ~15 ms; in play a few "world" 18-24 ms = particles on the CPU). Owner: "largely holds 90 in gameplay, some
+  drops but not many" - done for now. Next if wanted: a longer FRAMETIMES log on a busy level (world / particles);
+  the CRT main pass (1.9 ms on the Deck).
 His new version (Tempest-2000-Enhanced-CRT-Star-Trails-Source.zip) built on our zip (d4f2048): branch frog-t2k-v2
 (fd5085a as received), merged as f3da367. Owner: take it whole - Remaster / CRT+ / CRT++ on his Direct3D 11
 renderer, our SDL GPU back end retired. ctest t2kn_state passes; picture check (Original) identical to his.
