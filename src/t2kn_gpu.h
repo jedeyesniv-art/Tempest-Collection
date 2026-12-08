@@ -29,6 +29,9 @@ struct Look {
   float shot_size = 0.5f;      // remaster_shot_size: enemy bullets grown by this
   float pup_floor = 0.7f;      // remaster_pup_floor: power-ups at least this bright
   float pup_glow = 1.0f;       // remaster_pup_glow
+  // Layers (step 3): the light-giving kinds (vectors, stars, particles, lightning, glows) also drawn into a light
+  // layer, scanned into a picture of their own (LightTexture) - the CRT++ trails grow from it alone.
+  bool light_layer = false;
 };
 
 // Null if the renderer can't run our shaders (not SDL's GPU renderer).
@@ -36,5 +39,7 @@ std::unique_ptr<tempest2000::TriangleRasterizer> Create(SDL_Renderer* renderer);
 void SetStyle(tempest2000::TriangleRasterizer&, Style, const Look& = {});
 // A picture this rasterizer's scan_pages made: its texture (valid while the picture lives), else null.
 SDL_Texture* PictureTexture(const tempest2000::RasterPicture&);
+// Its light layer (Look::light_layer), else null.
+SDL_Texture* LightTexture(const tempest2000::RasterPicture&);
 
 }  // namespace t2kn_gpu

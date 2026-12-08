@@ -88,6 +88,9 @@ void Install(bool from_launcher) {
   p.Choice("Title and Melt-O-Vision", "t2k_bicubic_feedback", {"1", "0"}, {"Smooth bicubic", "Original steps"})->when = enhanced;
   p.Button("Fullscreen", menu::kToggleFullscreen);
   crt_menu::Add(p, 2, 2);   // as t2k.exe (CRT++ by default); with the Remaster graphics only (the GPU renderer)
+  // layers (step 3): the CRT++ trails grow from the light layer alone (vectors, stars, particles, glows)
+  p.Choice("  CRT++ trails from", "t2k_trail_layers", {"1", "0"}, {"Lights (vectors, particles)", "Whole picture"})->when =
+      [] { return settings::Num("t2k_enhanced", 1) == 2 && settings::Num("crt", 2) == 2; };
   p.Header("");
   p.ResetAll();
   p.Button(from_launcher ? "Return to launcher" : "Quit", menu::kQuit, true);

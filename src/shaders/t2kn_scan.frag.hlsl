@@ -3,6 +3,8 @@
 // The map (NativeBuffers::scan_gpu): two 32-bit words a record, stored here as two ARGB8888 texels (exact) in the
 // primary texture, `width` records a row. Pages t1..t3 (framebuffers 0..2), side pages t4..t9. Text is already in
 // the pages (t2kn_gpu flattens it), so his ink layers are not needed.
+// opts.x = 1: the light pass (step 3, layers) - the pages bound are the light layers (vectors, stars, particles,
+// glows) and nothing else shows: no cartridge pixels, no CPU blocks.
 
 Texture2D u_texture : register(t0, space2);   // the map
 SamplerState u_sampler : register(s0, space2);
@@ -27,6 +29,7 @@ SamplerState s9 : register(s9, space2);
 
 cbuffer Params : register(b0, space3) {
   uint4 info;   // x: scale, y: map records a row (the picture's width in cells), z: picture width in pixels, w: height
+  uint4 opts;   // x: 1 = the light pass
 };
 
 struct PSInput {
@@ -64,14 +67,19 @@ float4 Side(uint side, int3 at) {
 }
 
 float4 Layer(uint2 m, uint2 sub, uint scale) {
-  float3 base = Rgb24(m.x);
+  const bool light = opts.x != 0;
+  float3 base = light ? float3(0, 0, 0) : Rgb24(m.x);
   if (m.y & 0x40000000u) sub.x = scale - 1 - sub.x;
   if (m.y & 0x18000000u) {
     uint k = sub.y * scale + sub.x;
     uint block = (m.y & 0x08000000u) ? m.x : (m.y & 0xfffffff);
     uint2 packed = RecordAt(block + (k >> 1));
-    base = Rgb24((k & 1) ? packed.y : packed.x);
-    if (m.y & 0x10000000u) return float4(base, 1);
+    if (light) {
+      if (m.y & 0x10000000u) return float4(0, 0, 0, 1);
+    } else {
+      base = Rgb24((k & 1) ? packed.y : packed.x);
+      if (m.y & 0x10000000u) return float4(base, 1);
+    }
   }
   uint token = m.y, page = (token >> 20) & 3, index = token & 0xfffff;
   if (token & 0x04000000u) {

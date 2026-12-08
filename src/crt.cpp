@@ -79,6 +79,8 @@ SDL_GPUShader* g_trail_shader = nullptr;
 SDL_GPUShader* g_mix_shader = nullptr;
 SDL_GPURenderState* g_trail_state = nullptr;
 SDL_GPURenderState* g_mix_state = nullptr;
+SDL_Texture* g_feed = nullptr;                    // DrawPicture's feed at 1280 x 800 (made on first use)
+SDL_GPURenderState* g_feed_state = nullptr;       // psy_trail reading g_feed in place of g_cur
 
 SDL_Texture* GlowTexture(SDL_Renderer* r, int w, int h) {
   SDL_Texture* t = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA64_FLOAT, SDL_TEXTUREACCESS_TARGET, w, h);
@@ -91,6 +93,8 @@ void FreePsy() {
   for (SDL_Texture** t : {&g_cur, &g_trail[0], &g_trail[1], &g_out})
     if (*t) SDL_DestroyTexture(*t), *t = nullptr;
   if (g_trail_state) SDL_DestroyGPURenderState(g_trail_state), g_trail_state = nullptr;
+  if (g_feed_state) SDL_DestroyGPURenderState(g_feed_state), g_feed_state = nullptr;
+  if (g_feed) SDL_DestroyTexture(g_feed), g_feed = nullptr;
   if (g_mix_state) SDL_DestroyGPURenderState(g_mix_state), g_mix_state = nullptr;
   if (g_trail_shader) SDL_ReleaseGPUShader(g_device, g_trail_shader), g_trail_shader = nullptr;
   if (g_mix_shader) SDL_ReleaseGPUShader(g_device, g_mix_shader), g_mix_shader = nullptr;
@@ -206,7 +210,7 @@ void BuildGlow(SDL_Renderer* r, SDL_Texture* picture) {
 }
 
 // CRT++: the picture through the trails and the bleed into g_out (see Psy).
-void RunPsy(SDL_Renderer* r, SDL_Texture* picture) {
+void RunPsy(SDL_Renderer* r, SDL_Texture* picture, SDL_Texture* feed) {
   const uint64_t now = SDL_GetTicksNS();
   const float dt = g_psy_last ? std::clamp(float(double(now - g_psy_last) / 1e9), 0.0f, 0.1f) : 0.02f;
   g_psy_last = now;
@@ -231,6 +235,33 @@ void RunPsy(SDL_Renderer* r, SDL_Texture* picture) {
   Blit(r, picture);
   SDL_SetTextureScaleMode(picture, scale);
   SDL_SetTextureBlendMode(picture, blend);
+  // the trails' own feed, if given (a render state reading g_feed, made the first time)
+  SDL_GPURenderState* trail_state = g_trail_state;
+  if (feed) {
+    if (!g_feed && (g_feed = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, kPsyW, kPsyH)))
+      SDL_SetTextureBlendMode(g_feed, SDL_BLENDMODE_NONE);
+    if (g_feed && !g_feed_state) {
+      SDL_GPUTextureSamplerBinding bind{GpuTexture(g_feed), g_sampler};
+      SDL_GPURenderStateCreateInfo state{};
+      state.fragment_shader = g_trail_shader;
+      state.num_sampler_bindings = 1;
+      state.sampler_bindings = &bind;
+      g_feed_state = SDL_CreateGPURenderState(r, &state);
+    }
+    if (g_feed_state) {
+      SDL_ScaleMode fs = SDL_SCALEMODE_LINEAR;
+      SDL_BlendMode fb = SDL_BLENDMODE_NONE;
+      SDL_GetTextureScaleMode(feed, &fs);
+      SDL_GetTextureBlendMode(feed, &fb);
+      SDL_SetTextureScaleMode(feed, SDL_SCALEMODE_LINEAR);
+      SDL_SetTextureBlendMode(feed, SDL_BLENDMODE_NONE);
+      target(g_feed);
+      Blit(r, feed);
+      SDL_SetTextureScaleMode(feed, fs);
+      SDL_SetTextureBlendMode(feed, fb);
+      trail_state = g_feed_state;
+    }
+  }
 
   const Psy& p = g_psy;
   struct {
@@ -266,8 +297,8 @@ void RunPsy(SDL_Renderer* r, SDL_Texture* picture) {
   SDL_Texture* prev = g_trail[g_trail_at];
   g_trail_at ^= 1;
   target(g_trail[g_trail_at]);
-  SDL_SetGPURenderStateFragmentUniforms(g_trail_state, 0, &tu, sizeof(tu));
-  SDL_SetGPURenderState(r, g_trail_state);
+  SDL_SetGPURenderStateFragmentUniforms(trail_state, 0, &tu, sizeof(tu));
+  SDL_SetGPURenderState(r, trail_state);
   Blit(r, prev);
   SDL_SetGPURenderState(r, nullptr);
 
@@ -440,7 +471,8 @@ void LoadSettings() {
   q.keep = get("crt_psy_keep", 1);
 }
 
-void DrawPicture(SDL_Renderer* renderer, SDL_Texture* texture, const SDL_FRect& view, float src_w, float src_h) {
+void DrawPicture(SDL_Renderer* renderer, SDL_Texture* texture, const SDL_FRect& view, float src_w, float src_h,
+                 SDL_Texture* feed) {
   if (!Mode()) {
     SDL_RenderTexture(renderer, texture, nullptr, &view);
     return;
@@ -458,7 +490,7 @@ void DrawPicture(SDL_Renderer* renderer, SDL_Texture* texture, const SDL_FRect& 
   if (psy) {
     // the trails and the bleed into g_out, which the CRT draws as a supersampled picture of the ST's size
     if (src_w <= 0 || src_h <= 0) src_w = tw, src_h = th;
-    RunPsy(renderer, texture);
+    RunPsy(renderer, texture, feed);
     texture = g_out, tw = kPsyW, th = kPsyH;
   }
   Params& p0 = g_params;

@@ -70,7 +70,15 @@ PLAN (each step leaves every Graphics choice working):
    FeedbackShader yet. CPU 50 s attract 1080p: bridge 6.6 s, new 15.0 s (11.0 at 60 Hz cap), his D3D11 17.9 s -
    the rest is his pipeline's own work (300 page clones / s ...; T2KN_GPU_STATS=1 counts). Not seen yet: power-
    ups, superzapper lightning, bonus rounds (scripted play doesn't reach them).
-3. Layers: draw kinds to separate targets, composite them, then per-layer CRT effects.
+3. Layers - first layer DONE 2026-12-08: the LIGHT layer. Each page has a second texture; the light-giving kinds
+   (stars, web / wireframe lines, bullet halos, lightning, particles, power-up halos, sprite dots, his batched text)
+   are drawn into it too; the scan's second pass (t2kn_scan opts.x = 1: no cartridge pixels, no CPU blocks) makes
+   a light picture; crt::DrawPicture(..., feed) grows the CRT++ trails from it (crt.cpp g_feed / g_feed_state).
+   Menu: "CRT++ trails from" Lights (default) / Whole picture (t2k_trail_layers). Lights: the HUD, score and text
+   stay sharp in play (Whole smears the score blue). Trade-off: the credits' yak / Q ring is plain framebuffer
+   pixels in his engine (his text layer is never used there: begin_text 0 - T2KN_GPU_STATS), so with Lights it
+   no longer glows. Cost: +1.2 s CPU / 50 s. The bridge is now hidden: t2k_remaster_engine = 0 (default 1 = new).
+   Next layer ideas (Frogacuda): softer / downsampled enemies, glow only on the light layer (crt glow pass).
 4. Our window extras (HUD corners, melt choices) on top; compare with t2k.exe's Remaster screen by screen.
 5. Remove the bridge: gpu_capture, CallerScope, draw_vex / draw_solid / draw_caller, scan_skip, the source_location
    parameter, before_scan / after_scan, t2kn_remaster.cpp, t2kn_view.cpp.

@@ -40,15 +40,18 @@ struct TargetScope {
 class Gpu;
 
 // Counts of the costly calls (T2KN_GPU_STATS=1: logged when the rasterizer goes).
-struct Stats { uint64_t pages = 0, clones = 0, draws = 0, texts = 0, erases = 0, reads = 0, downloads = 0, scans = 0; };
+struct Stats { uint64_t pages = 0, clones = 0, draws = 0, begins = 0, texts = 0, erases = 0, reads = 0, downloads = 0, scans = 0; };
 Stats g_stats;
 
 struct Picture final : RasterPicture {
   SDL_Renderer* ren = nullptr;
   SDL_Texture* tex = nullptr;
+  SDL_Texture* light = nullptr;   // the light layer's picture (or null)
+  bool has_light = false;         // this scan made one
   unsigned width = 0, height = 0;
   ~Picture() override {
     if (tex) SDL_DestroyTexture(tex);
+    if (light) SDL_DestroyTexture(light);
   }
   void download(std::vector<uint32_t>& rgb) const override {
     ++g_stats.downloads;
@@ -75,12 +78,14 @@ struct Text final : RasterText {
 struct Page final : RasterPage {
   Gpu& owner;
   SDL_Texture* tex;
+  SDL_Texture* light;   // the light layer (Look::light_layer), else null
   unsigned scale, bottom = 0;
-  Page(Gpu& o, SDL_Texture* t, unsigned s) : owner(o), tex(t), scale(s) {}
+  Page(Gpu& o, SDL_Texture* t, SDL_Texture* l, unsigned s) : owner(o), tex(t), light(l), scale(s) {}
   ~Page() override;
   std::shared_ptr<RasterPage> clone() override;
   unsigned drawn_rows() const override { return bottom; }
   std::shared_ptr<RasterText> begin_text(unsigned w, unsigned h) override {
+    ++g_stats.begins;
     auto t = std::make_shared<Text>();
     t->w = w, t->h = h;
     t->buffer.assign(size_t(w) * h, 0);
@@ -120,8 +125,8 @@ class Gpu final : public TriangleRasterizer {
   Gpu(SDL_Renderer* r, SDL_GPUDevice* d) : ren(r), device(d) {}
   ~Gpu() override {
     if (SDL_getenv("T2KN_GPU_STATS"))
-      SDL_Log("t2kn_gpu: pages %llu clones %llu draws %llu texts %llu erases %llu reads %llu downloads %llu scans %llu",
-              (unsigned long long)g_stats.pages, (unsigned long long)g_stats.clones, (unsigned long long)g_stats.draws,
+      SDL_Log("t2kn_gpu: pages %llu clones %llu draws %llu begins %llu texts %llu erases %llu reads %llu downloads %llu scans %llu",
+              (unsigned long long)g_stats.pages, (unsigned long long)g_stats.clones, (unsigned long long)g_stats.draws, (unsigned long long)g_stats.begins,
               (unsigned long long)g_stats.texts, (unsigned long long)g_stats.erases, (unsigned long long)g_stats.reads,
               (unsigned long long)g_stats.downloads, (unsigned long long)g_stats.scans);
     for (auto& [key, state] : scan_states) SDL_DestroyGPURenderState(state);
@@ -215,19 +220,25 @@ class Gpu final : public TriangleRasterizer {
     for (auto& [key, state] : scan_states) SDL_DestroyGPURenderState(state);
     scan_states.clear();
   }
-  std::shared_ptr<Page> NewPage(unsigned scale, SDL_Texture* copy_of = nullptr) {
+  // A page (and its light layer when layers are on), blank or a copy of another's.
+  std::shared_ptr<Page> NewPage(unsigned scale, const Page* copy_of = nullptr) {
     SDL_Texture* t = TakeTexture(scale);
     if (!t) return {};
+    SDL_Texture* l = look.light_layer && style == Style::remaster ? TakeTexture(scale) : nullptr;
     ++(copy_of ? g_stats.clones : g_stats.pages);
-    TargetScope target(ren, t);
-    if (copy_of) {
-      SDL_SetTextureBlendMode(copy_of, SDL_BLENDMODE_NONE);
-      SDL_RenderTexture(ren, copy_of, nullptr, nullptr);
-    } else {
-      SDL_SetRenderDrawColor(ren, 0, 0, 0, 0);
-      SDL_RenderClear(ren);
-    }
-    return std::make_shared<Page>(*this, t, scale);
+    auto fill = [&](SDL_Texture* to, SDL_Texture* from) {
+      TargetScope target(ren, to);
+      if (from) {
+        SDL_SetTextureBlendMode(from, SDL_BLENDMODE_NONE);
+        SDL_RenderTexture(ren, from, nullptr, nullptr);
+      } else {
+        SDL_SetRenderDrawColor(ren, 0, 0, 0, 0);
+        SDL_RenderClear(ren);
+      }
+    };
+    fill(t, copy_of ? copy_of->tex : nullptr);
+    if (l) fill(l, copy_of ? copy_of->light : nullptr);
+    return std::make_shared<Page>(*this, t, l, scale);
   }
 
   // ---- TriangleRasterizer
@@ -237,7 +248,8 @@ class Gpu final : public TriangleRasterizer {
     auto& page = static_cast<Page&>(raw);
     ++g_stats.draws;
     TargetScope target(ren, page.tex);
-    const float bottom = style == Style::remaster ? DrawOurs(f, float(scale), horizontal) : DrawField(f, float(scale), horizontal);
+    const float bottom = style == Style::remaster ? DrawOurs(f, float(scale), horizontal, page.tex, page.light)
+                                                  : DrawField(f, float(scale), horizontal);
     page.bottom = std::max(page.bottom, unsigned(std::clamp(bottom, 0.f, float(kHeight * scale))));
     return true;
   }
@@ -261,23 +273,33 @@ class Gpu final : public TriangleRasterizer {
     std::memcpy(map_rows.data(), records.data(), records.size() * 4);
     SDL_Rect area{0, 0, map_w, rows};
     if (!SDL_UpdateTexture(map, &area, map_rows.data(), map_w * 4)) return {};
-    std::array<SDL_GPUTexture*, 9> key{};
-    for (unsigned i = 0; i < 3; ++i) key[i] = GpuTexture(layers[i] ? static_cast<Page*>(layers[i])->tex : blank);
-    for (unsigned i = 0; i < 6; ++i) key[3 + i] = GpuTexture(sides[i] ? static_cast<Page*>(sides[i])->tex : blank);
-    SDL_GPURenderState*& state = scan_states[key];
-    if (!state) {
-      std::array<SDL_GPUTextureSamplerBinding, 9> bind{};
-      for (unsigned i = 0; i < 9; ++i) bind[i] = {key[i], point};
-      SDL_GPURenderStateCreateInfo info{};
-      info.fragment_shader = scan_shader;
-      info.num_sampler_bindings = 9;
-      info.sampler_bindings = bind.data();
-      state = SDL_CreateGPURenderState(ren, &info);
+    // a render state a set of pages (cached: the pages come from a pool)
+    auto state_for = [&](bool light) -> SDL_GPURenderState* {
+      auto tex = [&](RasterPage* p) {
+        SDL_Texture* t = p ? (light ? static_cast<Page*>(p)->light : static_cast<Page*>(p)->tex) : nullptr;
+        return GpuTexture(t ? t : blank);
+      };
+      std::array<SDL_GPUTexture*, 9> key{};
+      for (unsigned i = 0; i < 3; ++i) key[i] = tex(layers[i]);
+      for (unsigned i = 0; i < 6; ++i) key[3 + i] = tex(sides[i]);
+      SDL_GPURenderState*& state = scan_states[key];
       if (!state) {
-        scan_states.erase(key);
-        return {};
+        std::array<SDL_GPUTextureSamplerBinding, 9> bind{};
+        for (unsigned i = 0; i < 9; ++i) bind[i] = {key[i], point};
+        SDL_GPURenderStateCreateInfo info{};
+        info.fragment_shader = scan_shader;
+        info.num_sampler_bindings = 9;
+        info.sampler_bindings = bind.data();
+        state = SDL_CreateGPURenderState(ren, &info);
+        if (!state) scan_states.erase(key);
       }
-    }
+      return state;
+    };
+    SDL_GPURenderState* state = state_for(false);
+    if (!state) return {};
+    bool any_light = false;
+    for (RasterPage* p : layers) any_light |= p && static_cast<Page*>(p)->light;
+    for (RasterPage* p : sides) any_light |= p && static_cast<Page*>(p)->light;
     // a picture from the pool (one nobody holds any more), sized for this scan
     std::shared_ptr<Picture> pic;
     for (auto& p : pictures)
@@ -285,21 +307,31 @@ class Gpu final : public TriangleRasterizer {
     if (!pic) pictures.push_back(pic = std::make_shared<Picture>());
     pic->ren = ren;
     if (!pic->tex || pic->width != w * scale || pic->height != h * scale) {
-      if (pic->tex) SDL_DestroyTexture(pic->tex);
+      for (SDL_Texture** t : {&pic->tex, &pic->light})
+        if (*t) SDL_DestroyTexture(*t), *t = nullptr;
       pic->tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, int(w * scale), int(h * scale));
       if (!pic->tex) return {};
       pic->width = w * scale, pic->height = h * scale;
     }
-    const uint32_t info[4] = {scale, w, w * scale, h * scale};
-    SDL_SetGPURenderStateFragmentUniforms(state, 0, info, sizeof info);
-    TargetScope target(ren, pic->tex);
-    SDL_SetGPURenderState(ren, state);
-    const float W = float(w * scale), H = float(h * scale);
-    const SDL_FColor c{1, 1, 1, 1};
-    const SDL_Vertex quad[4] = {{{0, 0}, c, {0, 0}}, {{W, 0}, c, {1, 0}}, {{0, H}, c, {0, 1}}, {{W, H}, c, {1, 1}}};
-    const int index[6] = {0, 1, 2, 2, 1, 3};
-    SDL_RenderGeometry(ren, map, quad, 4, index, 6);
-    SDL_SetGPURenderState(ren, nullptr);
+    if (any_light && !pic->light &&
+        !(pic->light = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, int(w * scale), int(h * scale))))
+      any_light = false;
+    auto pass = [&](SDL_GPURenderState* s, SDL_Texture* to, uint32_t light) {
+      const uint32_t info[8] = {scale, w, w * scale, h * scale, light, 0, 0, 0};
+      SDL_SetGPURenderStateFragmentUniforms(s, 0, info, sizeof info);
+      TargetScope target(ren, to);
+      SDL_SetGPURenderState(ren, s);
+      const float W = float(w * scale), H = float(h * scale);
+      const SDL_FColor c{1, 1, 1, 1};
+      const SDL_Vertex quad[4] = {{{0, 0}, c, {0, 0}}, {{W, 0}, c, {1, 0}}, {{0, H}, c, {0, 1}}, {{W, H}, c, {1, 1}}};
+      const int index[6] = {0, 1, 2, 2, 1, 3};
+      SDL_RenderGeometry(ren, map, quad, 4, index, 6);
+      SDL_SetGPURenderState(ren, nullptr);
+    };
+    pass(state, pic->tex, 0);
+    pic->has_light = false;
+    if (any_light)
+      if (SDL_GPURenderState* ls = state_for(true)) pass(ls, pic->light, 1), pic->has_light = true;
     return pic;
   }
 
@@ -316,7 +348,10 @@ class Gpu final : public TriangleRasterizer {
   }
   struct Ours {
     Gpu& g;
-    float scale, horizontal, lowest = 0;
+    float scale, horizontal;
+    SDL_Texture* page;
+    SDL_Texture* light;   // the light layer, or null
+    float lowest = 0;
     std::vector<SDL_Vertex> v;
     float X(float x) const { return (x + .5f) * scale; }
     float Y(float y) const { return (y + .5f) * scale; }
@@ -324,11 +359,17 @@ class Gpu final : public TriangleRasterizer {
       v.push_back({{x, y}, c, {u, w}});
       lowest = std::max(lowest, y);
     }
-    void Flush(SDL_BlendMode mode, SDL_Texture* tex = nullptr) {
+    // Draws what's gathered into the page, and also into the light layer when `lit` (a kind that gives light).
+    void Flush(SDL_BlendMode mode, SDL_Texture* tex = nullptr, bool lit = false) {
       if (v.empty()) return;
       if (tex) SDL_SetTextureBlendMode(tex, mode);
       else SDL_SetRenderDrawBlendMode(g.ren, mode);
       SDL_RenderGeometry(g.ren, tex, v.data(), int(v.size()), nullptr, 0);
+      if (lit && light) {
+        SDL_SetRenderTarget(g.ren, light);
+        SDL_RenderGeometry(g.ren, tex, v.data(), int(v.size()), nullptr, 0);
+        SDL_SetRenderTarget(g.ren, page);
+      }
       v.clear();
     }
     // A line: a solid core `core` page px each side of the centre, a `feather` px fade each side (DrawLineList),
@@ -400,15 +441,15 @@ class Gpu final : public TriangleRasterizer {
     }
   };
 
-  float DrawOurs(const PhotonField& f, float scale, float horizontal) {
-    Ours o{*this, scale, horizontal};
+  float DrawOurs(const PhotonField& f, float scale, float horizontal, SDL_Texture* page, SDL_Texture* light) {
+    Ours o{*this, scale, horizontal, page, light};
     const Look& k = look;
     auto is_dot = [](DrawRole r) { return r != DrawRole::starfield && r != DrawRole::other && r != DrawRole::sprite; };
     // stars: a soft cone, full colour in the middle
     for (const auto& p : f.stars)
       if (!is_dot(p.role) && p.role != DrawRole::sprite)
         o.Dot(p.x, p.y, std::max(1.2f, scale * .7f * p.weight), Cry(p.colour >> 8, float(p.colour & 255)));
-    o.Flush(SDL_BLENDMODE_BLEND, soft[0]);
+    o.Flush(SDL_BLENDMODE_BLEND, soft[0], true);
     // the web's panels
     for (const auto& t : f.web.triangles)
       if (t.role == DrawRole::web) o.Triangle(t);
@@ -419,7 +460,7 @@ class Gpu final : public TriangleRasterizer {
       const float core = std::max(.5f, k.line_width * (b.weight >= 1.5f ? 1.f : .6f) * scale * .5f - .5f);
       o.Line(b.first.x, b.first.y, b.last.x, b.last.y, Cry(b.chroma, b.first.shade), Cry(b.chroma, b.last.shade), core, 1, 1, false);
     }
-    o.Flush(SDL_BLENDMODE_BLEND);
+    o.Flush(SDL_BLENDMODE_BLEND, nullptr, true);
     // solids: enemies, the claw, bullets (grown so they read)
     for (const auto& t : f.web.triangles)
       if (t.role != DrawRole::web) {
@@ -458,7 +499,7 @@ class Gpu final : public TriangleRasterizer {
         }
         i = j;
       }
-      o.Flush(SDL_BLENDMODE_ADD);
+      o.Flush(SDL_BLENDMODE_ADD, nullptr, true);
     }
     // lightning: a wide additive glow, then a hot whitened core
     auto bolts = [&](float width, float feather, float alpha, bool add, float whiten) {
@@ -466,7 +507,7 @@ class Gpu final : public TriangleRasterizer {
         if (b.role == DrawRole::bolt)
           o.Line(b.first.x, b.first.y, b.last.x, b.last.y, Cry(b.chroma, b.first.shade), Cry(b.chroma, b.last.shade),
                  std::max(.5f, width * scale * .5f - feather * .5f), feather, alpha, add, whiten);
-      o.Flush(add ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_BLEND);
+      o.Flush(add ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_BLEND, nullptr, true);
     };
     if (k.bolt_glow) {
       const float bw = std::max(k.bolt_width, 1.f);
@@ -474,7 +515,7 @@ class Gpu final : public TriangleRasterizer {
       bolts(bw * 1.2f, bw * scale, .5f, true, 0);
     }
     bolts(k.bolt_width > 0 ? k.bolt_width : k.line_width * .6f, 1, 1, false, k.bolt_glow ? .35f : 0);
-    // sprites' pixels: solid squares
+    // sprites' pixels (the game's scaled dot matrices: points of light in space, so they feed the trails): squares
     for (const auto& p : f.stars)
       if (p.role == DrawRole::sprite) {
         const SDL_FColor c = Cry(p.colour >> 8, float(p.colour & 255));
@@ -482,7 +523,7 @@ class Gpu final : public TriangleRasterizer {
         o.Put(cx - s, cy - s, c), o.Put(cx + s, cy - s, c), o.Put(cx - s, cy + s, c);
         o.Put(cx + s, cy - s, c), o.Put(cx + s, cy + s, c), o.Put(cx - s, cy + s, c);
       }
-    o.Flush(SDL_BLENDMODE_NONE);
+    o.Flush(SDL_BLENDMODE_NONE, nullptr, true);
     // particles: solid discs with a 1 px soft rim (the rim's share picks the shape); power-ups kept bright
     std::array<std::vector<SDL_Vertex>, 7> dots;
     for (const auto& p : f.stars) {
@@ -497,12 +538,12 @@ class Gpu final : public TriangleRasterizer {
       dots[t].insert(dots[t].end(), o.v.end() - 6, o.v.end());
       o.v.resize(o.v.size() - 6);
     }
-    for (int t = 1; t < 7; ++t) std::swap(o.v, dots[t]), o.Flush(SDL_BLENDMODE_BLEND, soft[t]), std::swap(o.v, dots[t]);
+    for (int t = 1; t < 7; ++t) std::swap(o.v, dots[t]), o.Flush(SDL_BLENDMODE_BLEND, soft[t], true), std::swap(o.v, dots[t]);
     if (k.pup_glow > 0) {
       for (const auto& p : f.stars)
         if (p.role == DrawRole::power_up)
           o.Glow(p.x, p.y, (2.5f + 1.5f * k.pup_glow) * scale, Cry(p.colour >> 8, 255), std::min(1.f, .35f * k.pup_glow));
-      o.Flush(SDL_BLENDMODE_ADD);
+      o.Flush(SDL_BLENDMODE_ADD, nullptr, true);
     }
     return o.lowest + 4 * scale;
   }
@@ -576,10 +617,13 @@ class Gpu final : public TriangleRasterizer {
   }
 };
 
-Page::~Page() { owner.GiveBack(tex, scale); }
+Page::~Page() {
+  owner.GiveBack(tex, scale);
+  owner.GiveBack(light, scale);
+}
 
 std::shared_ptr<RasterPage> Page::clone() {
-  auto copy = owner.NewPage(scale, tex);
+  auto copy = owner.NewPage(scale, this);
   if (copy) copy->bottom = bottom;
   return copy;
 }
@@ -605,6 +649,10 @@ void Page::finish_text(RasterText& raw) {
   const SDL_FRect src{float(area.x), float(area.y), float(area.w), float(area.h)};
   const SDL_FRect dst{src.x * scale, src.y * scale, src.w * scale, src.h * scale};
   SDL_RenderTexture(ren, owner.ink, &src, &dst);
+  if (light) {   // his text layer (pixel art he batches: title, score entry) gives light too
+    SDL_SetRenderTarget(ren, light);
+    SDL_RenderTexture(ren, owner.ink, &src, &dst);
+  }
   bottom = std::max(bottom, b.bottom * scale);
 }
 
@@ -617,7 +665,12 @@ void Page::erase(std::span<const PageRect> areas) {
   std::vector<SDL_FRect> rects;
   rects.reserve(areas.size());
   for (auto r : areas) rects.push_back({float(r.left), float(r.top), float(r.right - r.left), float(r.bottom - r.top)});
-  if (!rects.empty()) SDL_RenderFillRects(ren, rects.data(), int(rects.size()));
+  if (rects.empty()) return;
+  SDL_RenderFillRects(ren, rects.data(), int(rects.size()));
+  if (light) {
+    SDL_SetRenderTarget(ren, light);
+    SDL_RenderFillRects(ren, rects.data(), int(rects.size()));
+  }
 }
 
 void Page::read(const std::function<void(const uint32_t*, size_t)>& consume) {
@@ -658,6 +711,11 @@ void SetStyle(TriangleRasterizer& r, Style s, const Look& look) {
 SDL_Texture* PictureTexture(const RasterPicture& p) {
   auto* pic = dynamic_cast<const Picture*>(&p);
   return pic ? pic->tex : nullptr;
+}
+
+SDL_Texture* LightTexture(const RasterPicture& p) {
+  auto* pic = dynamic_cast<const Picture*>(&p);
+  return pic && pic->has_light ? pic->light : nullptr;
 }
 
 }  // namespace t2kn_gpu
