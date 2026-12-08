@@ -136,7 +136,10 @@ public:
         };
         const double steps=pending_mouse/.375;
         pending_mouse=0;
-        return {axis(stick.lx),axis(stick.ly),steps};
+        // (collection) left / right scaled by "Bonus round steering" (owner, 2026-12-08: full speed was much too
+        // twitchy; 50% by default)
+        const double steer=std::clamp(settings::Num("t2k_bonus_steer",50),10.,100.)/100;
+        return {axis(stick.lx)*steer,axis(stick.ly),steps};
     }
     std::optional<int32_t> velocity(const GameMemory& memory,GameAddress claw) override{
         return velocity_over(memory,claw,1.0);
