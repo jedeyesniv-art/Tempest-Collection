@@ -65,6 +65,10 @@ const char kDefaults[] =
     "# Meta Quest Link ...). UP / DOWN on its entry changes it when the beta is there (vr: when a headset runtime is).\n"
     "txk_version = vita\n"
     "\n"
+    "# Tempest 2000: jaguar (the cartridge in Virtual Jaguar, with our remaster renderer: t2k.exe) or native\n"
+    "# (Frogacuda's native reconstruction: t2k_native.exe). UP / DOWN on its entry changes it.\n"
+    "t2k_version = jaguar\n"
+    "\n"
     "# Tempest 3000's disc: 1 = on starting it, offer to compress the .iso (743 MB -> ~196 MB), then to delete the\n"
     "# .iso; answering no sets these to 0 (never asked again; t3k.exe plays the compressed disc when it is there).\n"
     "t3k_offer_compress = 1\n"
@@ -577,6 +581,9 @@ std::string TxkVersion() {   // vita, pc or vr
   return v == "pc" || v == "vr" ? v : "vita";
 }
 bool TxkPcChosen() { return TxkVersion() != "vita"; }
+// Tempest 2000: "jaguar" (t2k.exe: Virtual Jaguar + our renderer) or "native" (t2k_native.exe: Frogacuda's native
+// reconstruction, received 2026-12-08; offered when t2k_native.exe is beside the launcher).
+std::string T2kVersion() { return settings::Str("t2k_version", "jaguar") == "native" ? "native" : "jaguar"; }
 // A key = value from another program's settings file (the PC beta's own: userdata\txkpc_settings.txt, which its
 // helper's menu writes), or def.
 std::string FileSetting(const fs::path& file, const std::string& key, const std::string& def) {
@@ -753,6 +760,14 @@ std::vector<Game> MakeGames(const fs::path& base) {
   };
   const bool txk_pc_there = !FindTxkPc(base).empty();
   for (auto& x : g) {
+    if (std::strcmp(x.id, "t2k") == 0 && (fs::exists(base / "t2k_native.exe") || T2kVersion() == "native")) {
+      x.variant = T2kVersion() == "native" ? "NATIVE" : "JAGUAR";
+      if (T2kVersion() == "native") {
+        x.detail = "1994 - ATARI JAGUAR - NATIVE";
+        x.by = "LLAMASOFT - NATIVE PORT BY FROGACUDA";
+        x.target = "t2k_native.exe";
+      }
+    }
     if (std::strcmp(x.id, "t81") == 0 && T81Version(base) == "temptube") {
       x.variant = "TEMPEST TUBES";
       x.detail = "1981 - ARCADE - TEMPEST TUBES";
@@ -1262,6 +1277,10 @@ int main(int argc, char** argv) {
       child_pushed = 0;
       return;
     }
+    if (std::getenv("LAUNCHER_DRY_URL")) {   // tests: don't really start it (2026-12-08: one started t2k_native.exe)
+      std::fprintf(stderr, "launcher: would run %s --from-launcher\n", PathUtf8(base / g.target).c_str());
+      return;
+    }
     // The launcher stays underneath the game: draw "Starting ..." first (a black screen while the game loads).
     starting = std::string("STARTING ") + g.title + "...";
     draw_starting();
@@ -1469,8 +1488,14 @@ int main(int argc, char** argv) {
     go(i);
   };
   // UP / DOWN: the selected game's variant (Space Giraffe's flavour; TxK: PS Vita / the 2015 PC beta; arcade
-  // Tempest: rev 3 / Tempest Tubes).
+  // Tempest: rev 3 / Tempest Tubes; Tempest 2000: Jaguar / native).
   auto variant = [&](int d) {
+    if (std::strcmp(games[sel].id, "t2k") == 0 && !games[sel].variant.empty()) {   // Jaguar / native
+      settings::Save("t2k_version", T2kVersion() == "native" ? "jaguar" : "native");
+      reload_games();
+      message.clear();
+      return;
+    }
     if (std::strcmp(games[sel].id, "t81") == 0) {   // rev 3 / Tempest Tubes (t81.exe's own setting)
       SaveFileSetting(T81Settings(base), "version", T81Version(base) == "temptube" ? "tempest" : "temptube");
       reload_games();

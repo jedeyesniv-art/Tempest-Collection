@@ -1,0 +1,227 @@
+#pragma once
+#include "desktop_window.h"
+#include "bonus_course.h"
+#include "collection_input.h"
+#include "controls.h"
+#include "menu.h"
+#include "pads.h"
+#include "t2k_menu.h"
+#include "volume.h"
+
+namespace fs=std::filesystem;
+using namespace t2k_desktop;
+using namespace t2k_collection;
+namespace t2k_collection {
+using B=JaguarButton;
+constexpr B actions[]={B::B,B::A,B::C,B::Option,B::Pause};
+constexpr B arrows[]={B::Left,B::Right,B::Up,B::Down};
+constexpr SDL_GamepadButton directions[]={SDL_GAMEPAD_BUTTON_DPAD_LEFT,SDL_GAMEPAD_BUTTON_DPAD_RIGHT,
+    SDL_GAMEPAD_BUTTON_DPAD_UP,SDL_GAMEPAD_BUTTON_DPAD_DOWN};
+constexpr B keypad[]={B::Zero,B::One,B::Two,B::Three,B::Four,B::Five,B::Six,B::Seven,B::Eight,B::Nine,B::Star,B::Hash};
+constexpr SDL_Scancode digits[]={SDL_SCANCODE_KP_0,SDL_SCANCODE_KP_1,SDL_SCANCODE_KP_2,SDL_SCANCODE_KP_3,
+    SDL_SCANCODE_KP_4,SDL_SCANCODE_KP_5,SDL_SCANCODE_KP_6,SDL_SCANCODE_KP_7,SDL_SCANCODE_KP_8,SDL_SCANCODE_KP_9,
+    SDL_SCANCODE_KP_MULTIPLY,SDL_SCANCODE_KP_DIVIDE};
+
+inline Stick read_pad(JaguarPad& port,SDL_Gamepad* pad,uint32_t held,bool keyboard,bool stick_buttons=true){
+    port={};
+    for(unsigned i=0;i<std::size(actions);++i)port.press(actions[i],controls::FnHeld(held,int(i)+1));
+    Stick stick;
+    if(pad){
+        stick.lx=std::max(-1.,SDL_GetGamepadAxis(pad,SDL_GAMEPAD_AXIS_LEFTX)/32767.);
+        stick.ly=std::max(-1.,SDL_GetGamepadAxis(pad,SDL_GAMEPAD_AXIS_LEFTY)/32767.);
+    }
+    const double axes[]={-stick.lx,stick.lx,-stick.ly,stick.ly};
+    for(int i=0;i<4;++i){
+        const bool digital=(pad && SDL_GetGamepadButton(pad,directions[i])) || (keyboard && controls::DirHeld(i));
+        if(i<2 && digital)stick.digital=true;
+        port.press(arrows[i],digital || (stick_buttons && axes[i]>16000./32767.));
+    }
+    if(keyboard)for(unsigned i=0;i<std::size(digits);++i)port.press(keypad[i],controls::KeyDown(digits[i]));
+    return stick;
+}
+
+struct Collection : Window {
+    Input input,second_input;
+    unsigned monitor_millihz=0;
+    Clock::time_point last_picture{};
+    bool repaint_requested=true;
+    void use_monitor_clock(){
+        auto* mode=SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
+        double hz=60;
+        if(mode && mode->refresh_rate_numerator>0 && mode->refresh_rate_denominator>0)
+            hz=double(mode->refresh_rate_numerator)/mode->refresh_rate_denominator;
+        else if(mode && mode->refresh_rate>0)hz=mode->refresh_rate;
+        monitor_millihz=unsigned(std::lround(std::clamp(hz,1.,1000.)*1000));
+    }
+    bool enhanced_graphics()const override{return settings::Num("t2k_enhanced",1)!=0;}
+    unsigned viewport_width(unsigned base)const override{return enhanced_graphics()?Window::viewport_width(base):base;}
+    FeedbackShader* menu_shader() override{return enhanced_graphics()?Window::menu_shader():nullptr;}
+    FeedbackShader* feedback_shader() override{
+        return enhanced_graphics() && settings::Num("t2k_bicubic_feedback",1)!=0?Window::feedback_shader():nullptr;
+    }
+    bool enhanced_models() const override{return enhanced_graphics() && settings::Num("t2k_solid_models",1)!=0;}
+    bool enhanced_web() const override{return enhanced_graphics() && settings::Num("t2k_vector_web",1)!=0;}
+    bool enhanced_stars() const override{return enhanced_graphics() && settings::Num("t2k_photon_stars",1)!=0;}
+    unsigned display_rate() const override{const auto cap=settings::Num("t2k_frame_cap",0);
+        return cap==30 || cap==60 || cap==120 ? std::min(monitor_millihz,unsigned(cap*1000)) : monitor_millihz;}
+    Clock::time_point wall_deadline(uint64_t cycle,unsigned hz) const{
+        return start+std::chrono::seconds(cycle/hz)+std::chrono::nanoseconds((cycle%hz)*1000000000/hz);
+    }
+    void logic_refresh(uint64_t cycle,unsigned hz) override{
+        flush_audio();++refreshes;
+        std::this_thread::sleep_until(wall_deadline(cycle,hz));
+    }
+    bool present_at(uint64_t cycle,unsigned hz) override{
+        auto deadline=wall_deadline(cycle,hz);
+        const auto now=Clock::now();
+        const auto period=std::chrono::nanoseconds(1000000000000ull/display_rate());
+        // Don't accumulate a backlog of obsolete display deadlines after the
+        // window was suspended. Short stalls may drop frames, never indefinitely.
+        if(now-deadline>std::chrono::milliseconds(100)){
+            start+=now-deadline;deadline=now;
+        }
+        if(!repaint_requested && now>deadline+period && now-last_picture<std::chrono::milliseconds(50))return false;
+        std::this_thread::sleep_until(deadline);
+        repaint_requested=false;last_picture=Clock::now();return true;
+    }
+    std::vector<int16_t> interleaved;
+    uint32_t previous=0,blocked=0,blocked_mouse=0;
+    SDL_JoystickID multiplayer_primary=0;
+    bool last_back=false,last_bksp=false,confirm=false;
+    uint64_t last_menu_frame=~uint64_t(0);
+    void queue_audio() override {
+        interleaved.clear();
+        interleaved.reserve(samples.size()*2);
+        for(const auto sample:samples){
+            interleaved.push_back(sample.left);
+            interleaved.push_back(sample.right);
+        }
+        volume::Put(stream,interleaved.data(),interleaved.size());
+    }
+    void overlay() override {
+        if(menu::Shown())menu::Draw(renderer,960,720);
+        menu::DrawToast(renderer,960,720,SDL_GetTicksNS());
+    }
+    void fullscreen(){
+        const bool on=!(SDL_GetWindowFlags(window)&SDL_WINDOW_FULLSCREEN);
+        require(SDL_SetWindowFullscreen(window,on));
+        settings::Save("fullscreen",on?"1":"0");
+    }
+    void pump(){
+        SDL_Event e;
+        while(SDL_PollEvent(&e)){
+            pads::HandleEvent(e);
+            if(e.type==SDL_EVENT_WINDOW_EXPOSED || e.type==SDL_EVENT_WINDOW_RESTORED ||
+               e.type==SDL_EVENT_WINDOW_FOCUS_GAINED || e.type==SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED)
+                repaint_requested=true;
+            if(monitor_millihz && (e.type==SDL_EVENT_WINDOW_DISPLAY_CHANGED ||
+               e.type==SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED || e.type==SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED))
+                use_monitor_clock();
+            if(e.type==SDL_EVENT_QUIT)quit=true;
+            if(menu::IsOpen() && menu::HandleEvent(e))continue;
+            if(e.type!=SDL_EVENT_KEY_DOWN || e.key.repeat)continue;
+            if(e.key.scancode==SDL_SCANCODE_ESCAPE && !menu::IsOpen())menu::Open();
+            if(e.key.scancode==SDL_SCANCODE_F11)fullscreen();
+            if(e.key.scancode==SDL_SCANCODE_F5)settings::Reload();
+            if(e.key.scancode==SDL_SCANCODE_F2){
+                const auto mode=settings::Str("stick_mode","lr");
+                settings::Save("stick_mode",mode=="lr"?"direct":mode=="direct"?"aim":"lr");
+            }
+        }
+    }
+    void pause_menu(GameMemory& memory){
+        const auto paused=Clock::now();
+        const auto controller=settings::Str("controller","auto");
+        require(SDL_PauseAudioStreamDevice(stream));
+        SDL_SetWindowRelativeMouseMode(window,false);
+        input.reset_motion();second_input.reset_motion();
+        while(!quit && menu::IsOpen()){
+            auto* pad=pads::Current();
+            auto nav=menu::ReadNav(pad,SDL_GetKeyboardState(nullptr));
+            const auto held=controls::Held(pad);
+            const auto pressed=held&~previous;
+            previous=held;
+            for(int i=0;i<controls::kButtonCount;++i)if(pressed&(1u<<i)){nav.new_button=i;break;}
+            switch(menu::Update(nav,SDL_GetTicksNS())){
+            case menu::kQuit:quit=true;break;
+            case menu::kReturnToTitle:memory.write_word(0xe9b0,1);memory.write_word(0xe9b6,0);break;
+            case menu::kToggleFullscreen:fullscreen();break;
+            }
+            present();
+            if(!quit && menu::IsOpen()){SDL_Delay(8);pump();}
+        }
+        auto* pad=pads::Current();
+        if(controller!=settings::Str("controller","auto"))multiplayer_primary=0;
+        previous=blocked=controls::Held(pad);
+        last_back=pad && SDL_GetGamepadButton(pad,SDL_GAMEPAD_BUTTON_BACK);
+        last_bksp=controls::KeyDown(SDL_SCANCODE_BACKSPACE);
+        blocked_mouse=SDL_GetMouseState(nullptr,nullptr);
+        start+=Clock::now()-paused;
+        require(SDL_ResumeAudioStreamDevice(stream));
+    }
+    void sample_input(GameMemory& memory,ControllerMatrix& ports) override {
+        pump();
+        auto* pad=pads::Current();
+        const bool back=pad && SDL_GetGamepadButton(pad,SDL_GAMEPAD_BUTTON_BACK);
+        if(back && !last_back && !menu::IsOpen())menu::Open();
+        last_back=back;
+        if(menu::IsOpen()){pause_menu(memory);pad=pads::Current();}
+        if(quit)return;
+        memory.effects.spatial=settings::Num("t2k_spatial_audio",1)!=0;
+        memory.effects.limit_effects(settings::Num("t2k_two_effects",0)!=0);
+        const bool duel=memory.read_word(0xe99e)!=0;
+        if(memory.read_word(0xe384)==2 || duel){
+            auto* locked=multiplayer_primary?SDL_GetGamepadFromID(multiplayer_primary):nullptr;
+            if(locked)pad=locked;
+            else multiplayer_primary=pad?SDL_GetGamepadID(pad):0;
+        }else multiplayer_primary=0;
+        const auto raw=controls::Held(pad);
+        blocked&=raw;
+        const auto held=raw&~blocked;
+        const auto pressed=held&~previous;
+        previous=held;
+        const bool bksp=controls::KeyDown(SDL_SCANCODE_BACKSPACE);
+        const bool in_menu=input.MenuScreen(memory);
+        if(in_menu && ((pressed&2) || (bksp && !last_bksp)))input.MenuBack(memory);
+        last_bksp=bksp;
+        if(memory.read_word(0xe854) && controls::FnHeld(pressed,t2k_menu::kOption)){
+            memory.write_word(0xe9b0,1);
+            memory.write_word(0xe9b6,0);
+        }
+        if(controls::FnHeld(pressed,t2k_menu::kCamera)){
+            const int next=(std::clamp(int(settings::Num("camera_view",0)),0,2)+1)%3;
+            settings::Save("camera_view",std::to_string(next));
+            menu::Toast(std::array{"Camera: standard","Camera: whole web","Camera: close-up"}[next],SDL_GetTicksNS());
+        }
+        const bool bonus=bonus_motion_picture(memory) && !memory.read_word(0xe9b6);
+        input.stick=read_pad(ports.pads[0],pad,in_menu?held&~2u:held,true,!bonus);
+        auto* other=pads::Other(pad);
+        second_input.stick=read_pad(ports.pads[1],other,other?controls::Held(other)&0xffff:0,false);
+        if(duel)second_input.stick.lx=-second_input.stick.lx;
+        if(!duel || !other)second_input.reset_motion();
+        if(last_menu_frame!=refreshes){
+            last_menu_frame=refreshes;
+            confirm=input.MenuTick(memory);
+        }
+        if(confirm)ports.pads[0].press(B::B,true);
+        const bool gameplay=memory.read_long(0xe374)==0x80f05e && !memory.read_word(0xe9b6);
+        const bool mouse=settings::Num("t2k_mouse",1)>0 && SDL_GetKeyboardFocus()==window;
+        if(SDL_GetWindowRelativeMouseMode(window)!=(mouse && (gameplay || bonus)))
+            SDL_SetWindowRelativeMouseMode(window,mouse && gameplay);
+        float dx=0;
+        auto buttons=SDL_GetRelativeMouseState(&dx,nullptr);
+        blocked_mouse&=buttons;buttons&=~blocked_mouse;
+        if(mouse){
+            if(buttons&SDL_BUTTON_LMASK)ports.pads[0].press(B::B,true);
+            if(buttons&SDL_BUTTON_RMASK)ports.pads[0].press(B::A,true);
+            if(buttons&SDL_BUTTON_MMASK)ports.pads[0].press(B::C,true);
+        }
+        if(gameplay || (bonus && !memory.read_word(0xe854) && !memory.read_word(0xe382)))input.mouse(mouse?dx:0);
+        else input.reset_motion();
+        if(gameplay){
+            memory.write_word(0xe350,uint16_t(std::clamp(int(settings::Num("camera_view",0)),0,2)));
+        }
+    }
+};
+
+}

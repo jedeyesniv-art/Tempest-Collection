@@ -76,3 +76,5 @@ add_custom_target(t81_runtime ALL
   COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/third_party/mame-libretro/tempest_libretro.dll"
           "${CMAKE_BINARY_DIR}"
   DEPENDS t81)
+
+include(cmake/Tempest2kNative.cmake)

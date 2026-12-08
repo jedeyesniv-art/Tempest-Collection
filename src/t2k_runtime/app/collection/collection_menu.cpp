@@ -1,0 +1,74 @@
+// t2k_menu.cpp - see t2k_menu.h.
+#include "t2k_menu.h"
+
+#include "controls.h"
+
+#include "pads.h"
+#include "settings.h"
+
+namespace t2k_menu {
+
+void Install(bool from_launcher) {
+  // Owner's defaults: A fire, B / RB Superzapper, X / LT / RT jump, Y Option, LB camera, Start pause.
+  //                                  a      b     x      y        lb       rb    lt     rt     start   ls     rs
+  const int defaults[controls::kButtonCount] = {kFire, kZap, kJump, kOption, kCamera, kZap, kJump, kJump, kPause, kNone, kNone};
+  controls::Setup({{"fire", "Fire"}, {"jump", "Jump"}, {"zap", "Superzapper"}, {"option", "Option"},
+                   {"pause", "Pause"}, {"camera", "Camera view"}},
+                  defaults);
+  // Keys: as the fixed keyboard was before they could be bound (Z fire, X jump, C Superzapper, O Option, P / Enter
+  // Pause); V camera is new.
+  controls::SetupKeys({"Z", "X", "C", "O", "P, Return", "V"});
+
+  auto aim = [] { return settings::Str("stick_mode", "lr") == "aim"; };
+  auto lr = [] { return settings::Str("stick_mode","lr")=="lr"; };
+  auto direct = [] { return settings::Str("stick_mode","lr")=="direct"; };
+
+  menu::SetAccent(1.f, 200 / 255.f, 40 / 255.f);   // the launcher's colour for this game (launcher_view.cpp kStyles)
+  menu::Page p;
+  p.Button("Resume", menu::kClose, true);
+  p.Header("GAME");
+  p.Choice("Volume", "volume", {"0", "0.25", "0.5", "0.75", "1", "1.25", "1.5"},
+           {"Off", "25%", "50%", "75%", "100%", "125%", "150%"})->def_value = "1";
+  p.Button("Return to title", menu::kReturnToTitle, true);
+  p.Choice("Camera view", "camera_view", {"0", "1", "2"}, {"Standard", "Whole web", "Close-up"});
+  p.Header("CONTROLS");
+  p.Choice("Controller", "controller", {"auto"}, {"Any (last used)"})->refresh = pads::FillChoice;
+  p.Choice("Stick mode", "stick_mode", {"lr", "direct", "aim"}, {"Left / right", "Direct analog", "Aim (point at lane)"});
+  p.Sub("Fine-tune stick");
+  p.Number("Top speed", "lr_max_speed", 0.20, 0.80, 0.01, "%.2f", 0.20)->when = lr;
+  p.Number("Ramp to top speed (frames)", "lr_ramp_frames", 1, 40, 1, "%.0f", 1)->when = lr;
+  p.Number("First-frame speed", "lr_ramp_start", 0, 1, 0.05, "%.2f", 0)->when = lr;
+  p.Number("Deflection curve", "lr_curve", 1, 3, 0.1, "%.1f", 1)->when = lr;
+  p.Number("Deadzone", "lr_deadzone", 0.05, 0.5, 0.01, "%.2f", 0.05)->when = lr;
+  p.Number("Ease-off (frames)", "lr_release_frames", 0, 8, 1, "%.0f", 0)->when = lr;
+  p.Number("Deflection curve", "direct_curve", 1, 3, 0.1, "%.1f", 1)->when = direct;
+  p.Number("Deadzone", "direct_deadzone", 0.05, 0.5, 0.01, "%.2f", 0.05)->when = direct;
+  p.Number("Top speed", "aim_max_speed", 0.2, 1.2, 0.05, "%.2f", 0.2)->when = aim;
+  p.Number("Closing speed", "aim_gain", 0.1, 1.0, 0.05, "%.2f", 0.1)->when = aim;
+  p.Number("Push needed to aim", "aim_threshold", 0.3, 0.9, 0.05, "%.2f", 0.3)->when = aim;
+  p.Sub("");
+  // A USB spinner / trackball / mouse (or a Deck trackpad as mouse) turns the claw, with the pad (t2k.cpp g_mouse).
+  // Mouse buttons: left fire, right jump, middle Superzapper.
+  p.Number("Spinner / mouse (0 = off)", "t2k_mouse", 0, 5, 0.05, "%.2fx", 1);
+  auto mouse_on = [] { return settings::Num("t2k_mouse", 1) > 0; };
+  p.Choice("  Spinner direction", "t2k_mouse_reverse", {"0", "1"}, {"Normal", "Reversed"})->when = mouse_on;
+  p.Binds();
+  p.Header("AUDIO");
+  p.Choice("3D sound", "t2k_spatial_audio", {"1","0"}, {"On","Off"});
+  p.Choice("Two-effect limit", "t2k_two_effects", {"0","1"}, {"Off","On"});
+  p.Header("PICTURE");
+  p.Choice("Graphics", "t2k_enhanced", {"1","0"}, {"Enhanced","Original"});
+  p.Choice("Frame cap", "t2k_frame_cap", {"0","30","60","120"}, {"Native refresh","30","60","120"});
+  auto enhanced = [] { return settings::Num("t2k_enhanced",1)!=0; };
+  p.Choice("Solid models", "t2k_solid_models", {"1", "0"}, {"Antialiased triangles", "Original pixels"})->when = enhanced;
+  p.Choice("Wireframes and webs", "t2k_vector_web", {"1", "0"}, {"Vector beams", "Original pixels"})->when = enhanced;
+  p.Choice("Stars and particles", "t2k_photon_stars", {"1", "0"}, {"Glowing photons", "Original pixels"})->when = enhanced;
+  p.Choice("Title and Melt-O-Vision", "t2k_bicubic_feedback", {"1", "0"}, {"Smooth bicubic", "Original steps"})->when = enhanced;
+  p.Button("Fullscreen", menu::kToggleFullscreen);
+  p.Header("");
+  p.ResetAll();
+  p.Button(from_launcher ? "Return to launcher" : "Quit", menu::kQuit, true);
+  menu::SetPage("TEMPEST 2000 - SETTINGS", std::move(p));
+}
+
+}  // namespace t2k_menu

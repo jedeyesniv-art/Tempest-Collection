@@ -1,0 +1,20 @@
+# Native Tempest 2000 (t2k_native.exe): Frogacuda's reconstruction of the Jaguar game in C++ (src/t2k_runtime/game,
+# received 2026-12-08), with his collection front end (src/t2k_runtime/app) on the collection's shared menu /
+# settings / controls (src/). The cartridge image supplies the game's data; no emulator is involved.
+# Its own Direct3D 11 renderer (Enhanced graphics) is Windows-only; elsewhere SDL's renderer shows Original.
+file(GLOB T2KN_GAME_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/t2k_runtime/game/*.cpp")
+add_library(t2kn_game STATIC ${T2KN_GAME_SOURCES})
+target_include_directories(t2kn_game PUBLIC "${CMAKE_SOURCE_DIR}/src/t2k_runtime/game")
+target_compile_definitions(t2kn_game PRIVATE _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES)
+
+add_executable(t2k_native WIN32 src/t2k_runtime/app/collection/main.cpp src/t2k_runtime/app/collection/collection_menu.cpp
+  src/settings.cpp src/volume.cpp src/runlog.cpp src/menu.cpp src/pixfont.cpp src/controls.cpp src/pads.cpp
+  res/t2k.rc)
+# app/collection first: its t2k_menu.h-free headers; src/ supplies menu.h, settings.h, t2k_menu.h (identical to his).
+target_include_directories(t2k_native PRIVATE "${CMAKE_SOURCE_DIR}/src/t2k_runtime/app/collection"
+  "${CMAKE_SOURCE_DIR}/src/t2k_runtime/app" "${CMAKE_SOURCE_DIR}/src")
+target_compile_definitions(t2k_native PRIVATE _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES)
+target_link_libraries(t2k_native PRIVATE t2kn_game SDL3::SDL3-static)
+if(WIN32)
+  target_link_libraries(t2k_native PRIVATE d3d11 d3dcompiler winmm)
+endif()
