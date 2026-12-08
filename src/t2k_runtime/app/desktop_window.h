@@ -32,6 +32,9 @@ struct Window : CartridgeOutput {
 #endif
     SDL_Window* window=nullptr;
     SDL_Renderer* renderer=nullptr;
+    // (collection) set before open(): make the renderer with this instead of Direct3D 11 (null = not made).
+    SDL_Renderer* (*make_renderer)(SDL_Window*)=nullptr;
+    bool made_renderer=false;   // make_renderer made it
     SDL_Texture* texture=nullptr;
     SDL_Texture* native_texture=nullptr;
     bool showing_native=false;
@@ -96,9 +99,11 @@ struct Window : CartridgeOutput {
         require(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_AUDIO|SDL_INIT_GAMEPAD));
         window=SDL_CreateWindow("Tempest 2000",960,720,SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY);
         require(window!=nullptr);
+        if(make_renderer)renderer=make_renderer(window);
+        made_renderer=renderer!=nullptr;
 #ifdef _WIN32
-        renderer=SDL_CreateRenderer(window,"direct3d11");
-        if(renderer){
+        if(!renderer)renderer=SDL_CreateRenderer(window,"direct3d11");
+        if(renderer && !made_renderer){
             auto* device=static_cast<ID3D11Device*>(SDL_GetPointerProperty(SDL_GetRendererProperties(renderer),SDL_PROP_RENDERER_D3D11_DEVICE_POINTER,nullptr));
             shared_renderer=triangles.use_display_device(device);
             if(shared_renderer)feedback.use_display_device(device);

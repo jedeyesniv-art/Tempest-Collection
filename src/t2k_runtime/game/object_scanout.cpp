@@ -41,6 +41,7 @@ void bitmap(GameMemory& m,GameAddress object,uint32_t high,uint32_t low,
             // The OP's reflected span stops before column zero, even when
             // that column would hold the last pixel of a complete phrase.
             const auto source=address+2*i;
+            if(m.scan_skip[0].second && m.skipped_in_scan(source))continue;   // (collection: see-through)
             const auto cell=(source-GameMemory::hud_sheet)/2;
             const int dest_x=hud && cell<m.hud_anchors.size()?x+m.hud_anchors[cell]*horizontal_offset:x;
             if(dest_x<0 || dest_x>=int(line.size()) || (reflected && x==horizontal_offset))continue;

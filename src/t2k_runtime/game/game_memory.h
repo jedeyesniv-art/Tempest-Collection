@@ -6,6 +6,7 @@
 #include <span>
 #include <optional>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace tempest2000 {
@@ -114,6 +115,25 @@ public:
     GameAddress timed_player=no_object;
     ClawInput* claw_input=nullptr;
     ClawInput* second_claw_input=nullptr;
+    // The collection's remaster renderer (2026-12-08). gpu_capture: called by submit_gpu_draw before each GPU
+    // program (in_buf etc. set); true = the capture draws it, the program is not run (site: an id of the C++ call
+    // site). The draw context it reads: the object being drawn and its draw table entry (draw_vex / solids index,
+    // -1 = none), and an explicit original caller (the jsr gpurun's address) where the capture needs the exact one.
+    // scan_skip: Jaguar address ranges [first, second) whose bitmap pixels the scanout leaves out (see-through).
+    bool (*gpu_capture)(GameMemory&,GameAddress program,uint32_t site)=nullptr;
+    GameAddress draw_object=no_object,draw_caller=0;
+    int draw_vex=-1,draw_solid=-1;
+    std::array<std::pair<GameAddress,GameAddress>,2> scan_skip{};
+    bool skipped_in_scan(GameAddress a)const{
+        for(auto [lo,hi]:scan_skip)if(a>=lo && a<hi)return true;
+        return false;
+    }
+    // Sets draw_caller for its scope (the original jsr gpurun of the routine this C++ stands for).
+    struct CallerScope{
+        GameMemory& m;GameAddress was;
+        CallerScope(GameMemory& memory,GameAddress caller):m(memory),was(memory.draw_caller){m.draw_caller=caller;}
+        ~CallerScope(){m.draw_caller=was;}
+    };
     bool tracks_gpu_time() const {return gpu_wait_!=nullptr;}
     void set_gpu_wait(GpuWait* wait) {gpu_wait_=wait;}
     void prepare_submission(GameAddress program,uint32_t selector) {if(gpu_wait_)gpu_wait_->submitting(*this,program,selector);}

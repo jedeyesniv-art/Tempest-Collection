@@ -91,7 +91,11 @@ void CartridgeRuntime::display_refresh(){
             std::copy(list.begin(),list.end(),feedback_list_.begin());
         }
         scan(memory_,devices_.palette,devices_.background_colour,screen_,displayed_);
-    }else scan_jaguar_frame(memory_,list,first_line,devices_.palette,devices_.background_colour,width_,screen_,int((width_-original_width_)/2));
+    }else{
+        output_.before_scan(memory_);
+        scan_jaguar_frame(memory_,list,first_line,devices_.palette,devices_.background_colour,width_,screen_,int((width_-original_width_)/2));
+        output_.after_scan(memory_);
+    }
     if(!rate){output_.video(screen_,devices_.controllers);return;}
     capture_history();
     output_.logic_refresh(now(),master_hz_);
@@ -235,7 +239,7 @@ void CartridgeRuntime::game_updated(){
         if(buffers_)scene_buffers_=buffers_;
         scene_=memory_;
         scene_->native_buffers=nullptr;scene_->photons=nullptr;
-        scene_->set_gpu_wait(nullptr);scene_->claw_input=nullptr;scene_->second_claw_input=nullptr;scene_->motion=nullptr;scene_motion_=motion_;
+        scene_->set_gpu_wait(nullptr);scene_->gpu_capture=nullptr;scene_->claw_input=nullptr;scene_->second_claw_input=nullptr;scene_->motion=nullptr;scene_motion_=motion_;
         scene_palette_=devices_.palette;scene_background_=devices_.background_colour;
     }else scene_.reset();
 }
@@ -441,7 +445,7 @@ bool CartridgeRuntime::present_history(uint64_t deadline){
     }
     drawing_=memory_;drawing_buffers_=buffers_;
     auto& m=*drawing_;
-    m.set_gpu_wait(nullptr);m.native_buffers=&*drawing_buffers_;
+    m.set_gpu_wait(nullptr);m.gpu_capture=nullptr;m.native_buffers=&*drawing_buffers_;
     drawing_buffers_->store_picture(feedback_page_,step.source.height/scale,preview_picture_);
     m.restore_ram(0xeb20,feedback_list_);
     modern_screen_.resize(screen_.size());

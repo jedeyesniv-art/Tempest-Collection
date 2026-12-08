@@ -79,9 +79,9 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
 ## Where we are (2026-12-08)
 - 2026-12-08: **Native T2K** - Frogacuda sent his native Tempest 2000 (source; no repo of his yet). In as
   t2k_native.exe beside the emulated t2k.exe (owner: alongside, a launcher option: UP / DOWN = JAGUAR / NATIVE).
-  **Save states** added (exact replay, ctest t2kn_state). Next (owner's order): our remaster renderer as a third
-  Graphics choice (Original / Enhanced / ours; attach at submit_gpu_draw), then our T2K settings (bonus height, spawn
-  dots, CRT ...). Also 2026-12-08: T3K "Spinner / mouse direction" setting (a player: backwards). Not released.
+  **Save states** added (exact replay, ctest t2kn_state). **Graphics: Remaster** (ours) added beside Enhanced /
+  Original (NOTES.md "Native T2K: our remaster renderer"; CRT included). Next (owner's order): our T2K settings
+  (bonus height, ...); compare Remaster with t2k.exe screen by screen (bonus rounds, effects). Also 2026-12-08: T3K "Spinner / mouse direction" setting (a player: backwards). Not released.
 - 2026-12-07 (late night, after v1.7.2): **Vulkan (SPIR-V) shaders** for every shader (T3K, T2K / T81 CRT): Direct3D
   12 first, Vulkan when it can't start (TEMPEST_GPU=vulkan: Vulkan first); for the Flip 2 player (begin_boot_worker =
   no Direct3D 12) and Linux / ARM generally. Frogacuda's Android T3K showed the way. NOTES.md "Vulkan (SPIR-V)

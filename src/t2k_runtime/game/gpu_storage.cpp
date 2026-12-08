@@ -9,7 +9,8 @@
 #include <stdexcept>
 #include <sstream>
 namespace tempest2000 {
-void submit_gpu_draw(GameMemory& m,GameAddress program,bool particle_pixels,bool feedback_history,GameAddress claw) {
+void submit_gpu_draw(GameMemory& m,GameAddress program,bool particle_pixels,bool feedback_history,GameAddress claw,
+                     std::source_location where) {
     m.prepare_submission(program,m.read_long(0xf03ffc));
     // gpuload retains the resident program between consecutive text draws.
     constexpr GameAddress resident=0xefa0;
@@ -22,6 +23,13 @@ void submit_gpu_draw(GameMemory& m,GameAddress program,bool particle_pixels,bool
     }
     const auto selector=m.read_long(0xf03ffc);
     m.begin_gpu_work(program,selector);
+    if(m.gpu_capture){
+        // (collection) the remaster renderer: a site id from the file and line, never a ROM address
+        uint32_t site=2166136261u;
+        for(const char* c=where.file_name();*c;++c)site=(site^uint8_t(*c))*16777619u;
+        site=0x01000000u|((site^(where.line()*2654435761u))&0xffffffu);
+        if(m.gpu_capture(m,program,site)){m.finish_gpu_work(program,selector);return;}
+    }
     const auto dst=m.read_long(0xf03ff8);
     auto* previous=m.photons;
     if(m.native_buffers)m.photons=m.native_buffers->select(dst,(program==0x81eb52 && selector==0) || ((program==0x81ca4a || program==0x81d0da) && selector==2));

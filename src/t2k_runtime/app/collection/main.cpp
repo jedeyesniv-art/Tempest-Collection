@@ -85,7 +85,23 @@ int main(int argc,char** argv){
         volume::Init(userdata,"t2k");
         t2k_menu::Install(launcher);
         const auto region=VideoRegion::Ntsc;
-        Collection host;host.open(region);
+        Collection host;
+        // Remaster graphics: SDL's GPU renderer (our shaders: the remaster's mode7, the CRT looks), else his D3D11
+        crt::SetModeDefault(2,2);crt::LoadSettings();
+        if(settings::Num("t2k_enhanced",1)==2)host.make_renderer=crt::CreateRenderer;
+        host.open(region);
+        host.gpu_renderer=host.made_renderer;
+        if(const char* s=std::getenv("T2KN_WINDOW")){   // tests: WxH, the window's size
+            int w=0,h=0;if(std::sscanf(s,"%dx%d",&w,&h)==2)SDL_SetWindowSize(host.window,w,h);
+        }
+        if(const char* s=std::getenv("T2KN_WINSHOT"))
+            for(const char* p=s;*p;){
+                const char* colon=std::strchr(p,':');if(!colon)break;
+                const char* comma=std::strchr(colon,',');
+                host.winshots.push_back({std::strtoull(p,nullptr,10),comma?std::string(colon+1,comma):std::string(colon+1)});
+                if(!comma)break;p=comma+1;
+            }
+        if(host.made_renderer && !crt::Init(host.renderer))std::fprintf(stderr,"crt: unavailable on renderer %s\n",SDL_GetRendererName(host.renderer));
         if(settings::Num("fullscreen",0))require(SDL_SetWindowFullscreen(host.window,true));
         host.use_monitor_clock();
         SDL_SetRenderVSync(host.renderer,1);
@@ -110,6 +126,7 @@ int main(int argc,char** argv){
             if(quit_after>0 && t>=quit_after)break;
         }
         menu::SetSlotInfo({});
+        crt::Shutdown();
         return 0;
     }catch(const std::exception& e){
         std::fprintf(stderr,"t2k_native: %s\n",e.what());

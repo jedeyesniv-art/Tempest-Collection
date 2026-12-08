@@ -1667,6 +1667,38 @@ classifier (downloaded code) - ask the owner before trying again.
   bonus rounds, two players / Duel. Real exe: T2KN_STATE_TEST=5:load,12:save,20:load,30:load + --quit-after=36
   (game seconds) -> messages in the log / stderr; 62 s of game time played in 62.6 s wall (pacing right after loads).
 
+### Native T2K: our remaster renderer (Graphics: Remaster, 2026-12-08)
+- Setting t2k_enhanced: 1 Enhanced (his), 0 Original, 2 Remaster (ours). Remaster = his ORIGINAL pipeline (one
+  picture per vertical blank) + our capture + the emulated t2k.exe's window (our layer, picture over it with black
+  see-through, HUD strip at the top corners on non-4:3 windows, scar feedback / melts, CRT). Remaster options +
+  CRT section in his menu (as t2k.exe's; xBR not ported: Sharp / Soft only).
+- RENDERER chosen at start: Remaster -> crt::CreateRenderer (SDL GPU: D3D12 / Vulkan; our mode7 + CRT shaders),
+  else his Direct3D 11 (Enhanced shares its device). Switching across needs a restart (toasts say so): Enhanced on
+  the GPU renderer shows Original; Remaster on D3D11 works without the CRT (Window::make_renderer / made_renderer).
+- CAPTURE: remaster.cpp reads the game through remaster::Bus (commit 522db45; t2k.exe unchanged, --rmshot shots
+  byte-identical). Native: src/t2kn_remaster.cpp (bus on GameMemory, CRY16ToRGB32 from decode_jaguar_colour; built
+  with REMASTER_NATIVE) + GameMemory::gpu_capture, called by submit_gpu_draw before each GPU program (true = ours,
+  not run; finish_gpu_work keeps the timing). Identity: caller = a hash of the C++ call site (std::source_location,
+  0x01xxxxxx, never a ROM address) unless remaster needs the exact one: GameMemory::CallerScope at title logo
+  ($807294), credits yak ($807104), "Excellent" ($807152), Game Over ($803CAA), psycho sphere wwear ($806276),
+  power-up rings opupring ($80768C / $8076EA) and prloo ($807624); rex sprites from the object's draw_vex entry
+  (5 draw_pixex $807538, 6 mpixex $807900, 7 doneup $807344, 15 dmup $80787C; solids 9 = draw_pixex). Object =
+  GameMemory::draw_object (set in draw_object_list and draw_solid); draw_vex / draw_solid = the table index.
+- PUBLISH: CartridgeOutput::before_scan / after_scan around the vertical blank's scan (Original only): before sets
+  GameMemory::scan_skip (screen3 HUD rows when the HUD layer shows; play buffers $100000-$169000 while our feedback
+  shows - as vjOPSkip in t2k.exe), after = remaster::AfterFrame with SetPictureOfThisFrame(true). Blend t = wall
+  time since the last scan / the gap between scans. Window: src/t2kn_view.cpp (ported from main.cpp's present -
+  keep the two alike).
+- Drawing copies (scene_ / drawing_ for Enhanced pictures, present_history) get gpu_capture = nullptr; Enhanced
+  never calls the scan hooks, so sample_input detaches the capture when Graphics isn't Remaster.
+- CHECKS: attract + demo + a state in play (16:9 window): web, claw, shots, particles, HUD at the corner, Top Guns
+  web, credits yak + ring all drawn by ours. CPU over 50 s of game (attract): Original 7.0 s, Enhanced 16.5 s,
+  Remaster 6.0 s. ctest 6/6. NOT yet compared side by side with t2k.exe frame for frame; not checked: bonus rounds,
+  every screen effect, two players.
+- TEST SWITCHES: T2KN_WINSHOT=N:f.bmp,... (the window after N vertical blanks; any Graphics), T2KN_WINDOW=WxH;
+  t2kn_state_test with T2KN_STATE_WRITE=dir keeps its states (dir/at<S>.state; scene 7 = play) - copy one to
+  <userdata>\states\t2kn_slot1.state and start with T2KN_STATE_TEST=0.5:load to look at play.
+
 ## Recipes and lessons
 
 ### Porting recipe (learned on Tempest 2000, 2026-11-09; for Defender 2000 and later)

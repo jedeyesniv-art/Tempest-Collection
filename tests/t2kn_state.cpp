@@ -87,6 +87,10 @@ int main(int argc,char** argv){
     for(double point:points){
         while(a.rt.now()<uint64_t(point*hz)){a.step();++steps;}
         std::vector<uint8_t> state;a.rt.save_state(state);
+        if(const char* dir=std::getenv("T2KN_STATE_WRITE")){   // tests: keep each state (DIR/at<S>.state)
+            std::ofstream(std::string(dir)+"/at"+std::to_string(int(point))+".state",std::ios::binary)
+                .write(reinterpret_cast<const char*>(state.data()),std::streamsize(state.size()));
+        }
         const auto eeprom_at_save=a.eeprom.words;
         const auto scene=int(a.rt.session().scene);
         std::vector<uint64_t> want;

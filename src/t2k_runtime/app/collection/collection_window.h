@@ -7,6 +7,10 @@
 #include "pads.h"
 #include "t2k_menu.h"
 #include "volume.h"
+#include "crt.h"
+#include "remaster.h"
+#include "t2kn_remaster.h"
+#include "t2kn_view.h"
 
 namespace fs=std::filesystem;
 using namespace t2k_desktop;
@@ -53,7 +57,81 @@ struct Collection : Window {
         else if(mode && mode->refresh_rate>0)hz=mode->refresh_rate;
         monitor_millihz=unsigned(std::lround(std::clamp(hz,1.,1000.)*1000));
     }
-    bool enhanced_graphics()const override{return settings::Num("t2k_enhanced",1)!=0;}
+    // Graphics: 1 Enhanced (his), 0 Original, 2 Remaster (ours: the Original pipeline + our capture and window).
+    // The renderer is chosen at start: GPU (ours + CRT) for Remaster, Direct3D 11 (his Enhanced) otherwise;
+    // Enhanced chosen on the GPU renderer shows Original until the next start.
+    bool gpu_renderer=false;
+    bool remaster_graphics()const{return settings::Num("t2k_enhanced",1)==2;}
+    bool enhanced_graphics()const override{return settings::Num("t2k_enhanced",1)==1 && !gpu_renderer;}
+    bool hud_layer=false;              // this frame's HUD rows left out of the picture (drawn at the corners)
+    int hud_rows=48;
+    uint64_t scanned_at=0,scan_gap=0;  // when the last vertical blank's scan was (ns), and the gap before it
+    std::vector<uint32_t> remaster_argb;
+    std::vector<uint16_t> remaster_cry;   // the last picture (repaints)
+    int graphics_seen=-1;
+    void before_scan(GameMemory& m) override{
+        const int graphics=int(settings::Num("t2k_enhanced",1));
+        if(graphics_seen>=0 && graphics!=graphics_seen){
+            // the renderer was chosen at start (Enhanced: Direct3D 11; Remaster + CRT: the GPU renderer)
+            if(graphics==1 && gpu_renderer)menu::Toast("Enhanced graphics: restart Tempest 2000 to use them",SDL_GetTicksNS());
+            if(graphics==2 && !gpu_renderer)menu::Toast("Remaster: restart Tempest 2000 for the CRT looks",SDL_GetTicksNS());
+        }
+        graphics_seen=graphics;
+        const bool on=remaster_graphics();
+        if(on!=t2kn_remaster::Attached()){if(on)t2kn_remaster::Attach(m);else t2kn_remaster::Detach(m);}
+        if(!on)return;
+        int ow=0,oh=0;SDL_GetRenderOutputSize(renderer,&ow,&oh);
+        hud_layer=settings::Num("hud_corners",1)!=0 && t2kn_remaster::HudShown(m) && !t2kn_remaster::Demo(m) &&
+                  ow*3!=oh*4;
+        hud_rows=t2kn_remaster::HudRows(m);
+        t2kn_remaster::BeforeScan(m,hud_layer);
+    }
+    void after_scan(GameMemory& m) override{
+        if(!t2kn_remaster::Attached())return;
+        t2kn_remaster::AfterScan(m);
+        const uint64_t t=SDL_GetTicksNS();
+        scan_gap=scanned_at?std::clamp<uint64_t>(t-scanned_at,8000000,50000000):16683333;
+        scanned_at=t;
+    }
+    // Remaster: the window as the emulated t2k.exe draws it (t2kn_view), the menu at the window's own size.
+    bool present_remaster(std::span<const uint16_t> cry){
+        if(!t2kn_remaster::Attached() || !remaster_graphics())return false;
+        if(cry.data()!=remaster_cry.data())remaster_cry.assign(cry.begin(),cry.end());
+        begin_frame_upload();
+        const unsigned h=pal?280:240,w=unsigned(cry.size()/h);
+        remaster_argb.resize(cry.size());
+        for(size_t i=0;i<cry.size();++i){const auto p=colours[cry[i]];remaster_argb[i]=p?(p|0xff000000u):0;}
+        require(SDL_SetRenderLogicalPresentation(renderer,0,0,SDL_LOGICAL_PRESENTATION_DISABLED));
+        t2kn_view::Frame f;
+        f.argb=&remaster_argb;f.width=w;f.height=h;
+        f.t=settings::Num("remaster_interpolate",1)!=0 && scan_gap?
+            std::clamp(double(SDL_GetTicksNS()-scanned_at)/double(scan_gap),0.,1.):1.;
+        f.hud_layer=hud_layer;f.hud_rows=hud_rows;f.paused=menu::IsOpen();
+        t2kn_view::Draw(renderer,f);
+        int ww=0,wh=0;SDL_GetRenderOutputSize(renderer,&ww,&wh);
+        if(menu::Shown())menu::Draw(renderer,ww,wh);
+        menu::DrawToast(renderer,ww,wh,SDL_GetTicksNS());
+        take_winshot();
+        require(SDL_RenderPresent(renderer));
+        return true;
+    }
+    void display_picture(std::span<const uint16_t> cry) override{
+        if(!present_remaster(cry))Window::display_picture(cry);
+    }
+    // T2KN_WINSHOT=N:file.bmp,... (tests): the window as presented after N vertical blanks (any Graphics).
+    std::vector<std::pair<uint64_t,std::string>> winshots;
+    void take_winshot(){
+        if(winshots.empty() || refreshes<winshots.front().first)return;
+        SDL_SetRenderViewport(renderer,nullptr);
+        if(SDL_Surface* s=SDL_RenderReadPixels(renderer,nullptr)){
+            SDL_SaveBMP(s,winshots.front().second.c_str());SDL_DestroySurface(s);
+            std::fprintf(stderr,"winshot %llu: %s\n",(unsigned long long)refreshes,winshots.front().second.c_str());
+        }
+        winshots.erase(winshots.begin());
+    }
+    void repaint(){
+        if(remaster_cry.empty() || !present_remaster(remaster_cry))present();
+    }
     unsigned viewport_width(unsigned base)const override{return enhanced_graphics()?Window::viewport_width(base):base;}
     FeedbackShader* menu_shader() override{return enhanced_graphics()?Window::menu_shader():nullptr;}
     FeedbackShader* feedback_shader() override{
@@ -114,6 +192,7 @@ struct Collection : Window {
     void overlay() override {
         if(menu::Shown())menu::Draw(renderer,960,720);
         menu::DrawToast(renderer,960,720,SDL_GetTicksNS());
+        take_winshot();
     }
     void fullscreen(){
         const bool on=!(SDL_GetWindowFlags(window)&SDL_WINDOW_FULLSCREEN);
@@ -161,7 +240,7 @@ struct Collection : Window {
             case menu::kToggleFullscreen:fullscreen();break;
             case menu::kSaveState:case menu::kLoadState:state_request=menu::Action(action);break;
             }
-            present();
+            repaint();
             if(!quit && menu::IsOpen()){SDL_Delay(8);pump();}
         }
         auto* pad=pads::Current();
@@ -175,6 +254,7 @@ struct Collection : Window {
     }
     void sample_input(GameMemory& memory,ControllerMatrix& ports) override {
         pump();
+        if(t2kn_remaster::Attached() && !remaster_graphics())t2kn_remaster::Detach(memory);   // (Enhanced: no scan hooks)
         auto* pad=pads::Current();
         const bool back=pad && SDL_GetGamepadButton(pad,SDL_GAMEPAD_BUTTON_BACK);
         if(back && !last_back && !menu::IsOpen())menu::Open();

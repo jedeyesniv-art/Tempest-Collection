@@ -35,6 +35,10 @@ public:
     virtual void logic_refresh(uint64_t,unsigned) {}
     virtual bool present_at(uint64_t,unsigned) {return true;}
     virtual void display_picture(std::span<const uint16_t>) {}
+    // (collection) around the vertical blank's scan of the displayed buffer (Original graphics): the remaster
+    // renderer sets the scan's skipped ranges before and takes this frame's captured draws after.
+    virtual void before_scan(GameMemory&) {}
+    virtual void after_scan(GameMemory&) {}
 };
 
 class CartridgeRuntime final : private GpuWait,private CartridgeDeviceObserver {

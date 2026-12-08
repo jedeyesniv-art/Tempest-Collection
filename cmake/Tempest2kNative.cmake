@@ -9,11 +9,13 @@ target_compile_definitions(t2kn_game PRIVATE _CRT_SECURE_NO_WARNINGS _USE_MATH_D
 
 add_executable(t2k_native WIN32 src/t2k_runtime/app/collection/main.cpp src/t2k_runtime/app/collection/collection_menu.cpp
   src/settings.cpp src/volume.cpp src/runlog.cpp src/menu.cpp src/pixfont.cpp src/controls.cpp src/pads.cpp
+  src/remaster.cpp src/perf.cpp src/crt.cpp src/crt_menu.cpp src/t2kn_remaster.cpp src/t2kn_view.cpp
   res/t2k.rc)
+# Graphics: Remaster = our renderer (remaster.cpp, built without the emulator: REMASTER_NATIVE; t2kn_remaster.h).
 # app/collection first: its t2k_menu.h-free headers; src/ supplies menu.h, settings.h, t2k_menu.h (identical to his).
 target_include_directories(t2k_native PRIVATE "${CMAKE_SOURCE_DIR}/src/t2k_runtime/app/collection"
   "${CMAKE_SOURCE_DIR}/src/t2k_runtime/app" "${CMAKE_SOURCE_DIR}/src")
-target_compile_definitions(t2k_native PRIVATE _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES)
+target_compile_definitions(t2k_native PRIVATE _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES REMASTER_NATIVE)
 target_link_libraries(t2k_native PRIVATE t2kn_game SDL3::SDL3-static)
 if(WIN32)
   target_link_libraries(t2k_native PRIVATE d3d11 d3dcompiler winmm)

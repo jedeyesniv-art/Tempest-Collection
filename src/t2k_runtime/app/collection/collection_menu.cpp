@@ -1,5 +1,6 @@
 // t2k_menu.cpp - see t2k_menu.h.
 #include "t2k_menu.h"
+#include "crt_menu.h"
 
 #include "controls.h"
 
@@ -62,14 +63,31 @@ void Install(bool from_launcher) {
   p.Choice("3D sound", "t2k_spatial_audio", {"1","0"}, {"On","Off"});
   p.Choice("Two-effect limit", "t2k_two_effects", {"0","1"}, {"Off","On"});
   p.Header("PICTURE");
-  p.Choice("Graphics", "t2k_enhanced", {"1","0"}, {"Enhanced","Original"});
+  // Graphics: Frogacuda's Enhanced, the Jaguar's Original, or our Remaster (the emulated t2k.exe's renderer)
+  p.Choice("Graphics", "t2k_enhanced", {"1","0","2"}, {"Enhanced","Original","Remaster"});
   p.Choice("Frame cap", "t2k_frame_cap", {"0","30","60","120"}, {"Native refresh","30","60","120"});
-  auto enhanced = [] { return settings::Num("t2k_enhanced",1)!=0; };
+  auto enhanced = [] { return settings::Num("t2k_enhanced",1)==1; };
+  auto rem = [] { return settings::Num("t2k_enhanced",1)==2; };
+  p.Choice("  Smooth motion", "remaster_interpolate", {"1", "0"}, {"On", "Off"})->when = rem;
+  p.Choice("  Native screen effects (melts, title, menus)", "remaster_feedback", {"1", "0"}, {"On", "Off"})->when = rem;
+  p.Choice("  Pixel art (text, HUD, menus)", "picture_filter", {"sharp", "smooth"},
+           {"Sharp pixels", "Soft (bilinear)"})->when = rem;
+  p.Sub("Fine-tune remaster");
+  p.Number("Particle size (x original)", "remaster_particle_size", 0.5, 3.0, 0.1, "%.1f", 1.4)->when = rem;
+  p.Number("Enemy spawn dots (x size)", "remaster_spawn_size", 0.5, 3.0, 0.1, "%.1f", 2.5)->when = rem;
+  p.Number("Lightning width (0 = original)", "remaster_bolt_width", 0.0, 5.0, 0.25, "%.2f", 2.0)->when = rem;
+  p.Choice("Lightning glow", "remaster_bolt_glow", {"1", "0"}, {"On", "Off"})->when = rem;
+  p.Number("Enemy bullet glow (0 = off)", "remaster_shot_glow", 0.0, 3.0, 0.1, "%.1f", 0.5)->when = rem;
+  p.Number("Enemy bullet size (0 = exact)", "remaster_shot_size", 0.0, 2.0, 0.1, "%.1f", 0.5)->when = rem;
+  p.Number("Power-up min brightness (0 = original)", "remaster_pup_floor", 0.0, 1.0, 0.05, "%.2f", 0.7)->when = rem;
+  p.Number("Power-up glow (0 = off)", "remaster_pup_glow", 0.0, 3.0, 0.1, "%.1f", 1.0)->when = rem;
+  p.Sub("");
   p.Choice("Solid models", "t2k_solid_models", {"1", "0"}, {"Antialiased triangles", "Original pixels"})->when = enhanced;
   p.Choice("Wireframes and webs", "t2k_vector_web", {"1", "0"}, {"Vector beams", "Original pixels"})->when = enhanced;
   p.Choice("Stars and particles", "t2k_photon_stars", {"1", "0"}, {"Glowing photons", "Original pixels"})->when = enhanced;
   p.Choice("Title and Melt-O-Vision", "t2k_bicubic_feedback", {"1", "0"}, {"Smooth bicubic", "Original steps"})->when = enhanced;
   p.Button("Fullscreen", menu::kToggleFullscreen);
+  crt_menu::Add(p, 2, 2);   // as t2k.exe (CRT++ by default); with the Remaster graphics only (the GPU renderer)
   p.Header("");
   p.ResetAll();
   p.Button(from_launcher ? "Return to launcher" : "Quit", menu::kQuit, true);
