@@ -18,3 +18,11 @@ target_link_libraries(t2k_native PRIVATE t2kn_game SDL3::SDL3-static)
 if(WIN32)
   target_link_libraries(t2k_native PRIVATE d3d11 d3dcompiler winmm)
 endif()
+
+# Save states replay exactly (skips without the cartridge beside the sources).
+add_executable(t2kn_state_test tests/t2kn_state.cpp)
+target_link_libraries(t2kn_state_test PRIVATE t2kn_game)
+target_compile_definitions(t2kn_state_test PRIVATE _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES)
+if(BUILD_TESTING)
+  add_test(NAME t2kn_state COMMAND t2kn_state_test "${CMAKE_SOURCE_DIR}/Tempest 2000 (1994).jag")
+endif()

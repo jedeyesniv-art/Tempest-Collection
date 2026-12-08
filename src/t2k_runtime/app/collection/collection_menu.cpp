@@ -30,6 +30,11 @@ void Install(bool from_launcher) {
   p.Choice("Volume", "volume", {"0", "0.25", "0.5", "0.75", "1", "1.25", "1.5"},
            {"Off", "25%", "50%", "75%", "100%", "125%", "150%"})->def_value = "1";
   p.Button("Return to title", menu::kReturnToTitle, true);
+  // Save states (collection, 2026-12-08: userdata\states\t2kn_slotN.state). Both close the menu: the game saves /
+  // loads at its next foreground step (the menu opens in the middle of one), at most a frame or two later.
+  p.Choice("Save slot", "state_slot", {"1", "2", "3", "4", "5"}, {"1", "2", "3", "4", "5"});
+  p.Button("  Save state", menu::kSaveState, true)->slot_info = true;
+  p.Button("  Load state", menu::kLoadState, true)->slot_info = true;
   p.Choice("Camera view", "camera_view", {"0", "1", "2"}, {"Standard", "Whole web", "Close-up"});
   p.Header("CONTROLS");
   p.Choice("Controller", "controller", {"auto"}, {"Any (last used)"})->refresh = pads::FillChoice;

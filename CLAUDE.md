@@ -50,6 +50,8 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
 - src/main.cpp + host.cpp + t2k*.cpp: t2k.exe (libretro host for Virtual Jaguar, remaster renderer, stick hook).
 - src/t3k_main.cpp + src/t3k_runtime/ (game/ = T3K's code reconstructed, original addresses in comments;
   native_live_host.h = the frame loop, input, nudge assist) + t3k_native.cpp (GPU renderer) + t3k_menu.cpp: t3k.exe.
+- src/t2k_runtime/ (game/ = Frogacuda's native T2K, app/ = its collection front end, docs/): t2k_native.exe, the
+  launcher's T2K "NATIVE" variant (NOTES.md "Native T2K: Frogacuda's reconstruction").
 - src/lr_host.cpp: libretro host for DLL cores (t81.exe = MAME tempest_libretro.dll, txk.exe = vita3k_libretro.dll).
 - src/sg/d3d9_proxy.cpp, src/t4k/xinput_proxy.cpp: the Space Giraffe / Tempest 4000 helpers (32-bit DLLs).
 - Shared: src/menu.cpp (every program's settings menu; a game registers its page), pixfont, crt, controls (remapping),
@@ -69,10 +71,17 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   --userdata=logs\ud` (--set=remaster=0 for full pictures). T3K: no headless mode - `t3k.exe --check
   --fine-check-limit=N` plays a scripted game in a small window (~35 s per 600); --menu=all, --winshot=N:f.bmp.
   Launcher: --select=N --press-start --shot=f.bmp, LAUNCHER_DRY_URL=1 (prints what it would start).
+  Native T2K: `t2k_native.exe "Tempest 2000 (1994).jag" --userdata=logs\... --quit-after=S` (a window; game seconds),
+  T2KN_STATE_TEST=S:save,S:load; ctest t2kn_state (states replay step for step).
 - Packaging: tools\package_collection.ps1 [-SkipBuild] -> dist\TempestCollection (the full play folder, never publish);
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
-## Where we are (2026-12-07)
+## Where we are (2026-12-08)
+- 2026-12-08: **Native T2K** - Frogacuda sent his native Tempest 2000 (source; no repo of his yet). In as
+  t2k_native.exe beside the emulated t2k.exe (owner: alongside, a launcher option: UP / DOWN = JAGUAR / NATIVE).
+  **Save states** added (exact replay, ctest t2kn_state). Next (owner's order): our remaster renderer as a third
+  Graphics choice (Original / Enhanced / ours; attach at submit_gpu_draw), then our T2K settings (bonus height, spawn
+  dots, CRT ...). Also 2026-12-08: T3K "Spinner / mouse direction" setting (a player: backwards). Not released.
 - 2026-12-07 (late night, after v1.7.2): **Vulkan (SPIR-V) shaders** for every shader (T3K, T2K / T81 CRT): Direct3D
   12 first, Vulkan when it can't start (TEMPEST_GPU=vulkan: Vulkan first); for the Flip 2 player (begin_boot_worker =
   no Direct3D 12) and Linux / ARM generally. Frogacuda's Android T3K showed the way. NOTES.md "Vulkan (SPIR-V)

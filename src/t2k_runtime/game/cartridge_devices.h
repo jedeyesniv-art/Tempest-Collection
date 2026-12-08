@@ -53,6 +53,17 @@ public:
     void write_background(uint32_t) override;
     void write_palette(unsigned,uint16_t) override;
     void write_interrupt_register(GameAddress,uint16_t) override;
+    // Save states (state_archive.h). The pads are archived too (a loaded state replays exactly; live input
+    // replaces them at the next controller sample).
+    template<class A> void state(A& a){
+        a.pod(controllers.pads);a.pod(palette);a.pod(border_colour);a.pod(background_colour);
+        a.same(region_,"video region");
+        bool mixer=bool(host_mixer_);a.same(mixer,"sound setup");if(host_mixer_)host_mixer_->state(a);
+        clocks_.state(a);
+        a.pod(prescaler_);a.pod(divider_);a.pod(enabled_);a.pod(pending_);
+        a.same(native_timing_,"timing mode");a.pod(game_pending_);a.pod(last_game_update_);
+        a.pod(dsp_running_);a.pod(in_interrupt_);
+    }
 private:
     std::optional<HostAudioMixer> host_mixer_;
     JaguarClocks clocks_;

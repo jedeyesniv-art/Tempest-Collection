@@ -12,6 +12,8 @@
 #include "hud_drawing.h"
 #include "bonus_gate.h"
 #include "player_collision.h"
+#include "state_archive.h"
+#include <type_traits>
 
 namespace tempest2000 {
 namespace {
@@ -580,6 +582,58 @@ void CartridgeRuntime::configure_graphics(){
     }
 }
 
+// ---- save states (collection, 2026-12-08) ----
+namespace {
+constexpr uint32_t state_magic=0x4e4b3254; // "T2KN"
+constexpr uint32_t state_version=1;
+static_assert(std::is_trivially_copyable_v<CartridgeSession>);
+static_assert(std::is_trivially_copyable_v<NativePlayer>);
+}
+template<class A> void CartridgeRuntime::state(A& a){
+    a.same(state_magic,"program (not a native Tempest 2000 state)");
+    a.same(state_version,"version of the native game");
+    a.same(master_hz_,"video region");a.same(native_timing_,"timing mode");
+    memory_.state(a);devices_.state(a);
+    a.pod(session_);a.pod(booted_);motion_.state(a);a.pod(player_);
+    a.pod(next_picture_);a.pod(display_remainder_);a.pod(last_refresh_);
+    a.pod(cpu_ready_);a.pod(blitter_ready_);a.pod(next_command_);a.pod(program_);
+    a.pod(contact_time_);a.pod(contact_object_);
+    a.pod(menu_picture_);a.pod(credits_phase_);a.pod(credits_origin_);a.pod(credits_period_);
+    a.pod(bonus_picture_);a.pod(last_ring_);a.pod(ring_origin_);a.pod(ring_period_);
+    a.pod(feedback_list_);
+}
+void CartridgeRuntime::save_state(std::vector<uint8_t>& out){
+    // Enhanced graphics keep the framebuffers' detail in native buffers: bring the RAM copies up to date first
+    // (as switching to Original does), so a load (which rebuilds the buffers from RAM) starts from this picture.
+    if(buffers_){
+        buffers_->finish_queued(memory_);
+        for(auto page:{0x100000u,0x134800u,0x50000u})buffers_->readable(memory_,page,384*280*2);
+    }
+    StateWriter w;w.out.swap(out);
+    state(w);
+    out.swap(w.out);
+}
+void CartridgeRuntime::load_state(std::span<const uint8_t> data){
+    std::vector<uint8_t> backup;save_state(backup);
+    try{
+        StateReader r(data.data(),data.size());
+        state(r);
+        if(r.at!=r.end)throw std::runtime_error("the state file has extra data");
+    }catch(...){
+        StateReader undo(backup.data(),backup.size());state(undo);
+        throw;
+    }
+    reset_graphics();
+    next_picture_=now();display_remainder_=0;   // show the loaded game at once
+}
+void CartridgeRuntime::reset_graphics(){
+    memory_.photons=nullptr;memory_.native_buffers=nullptr;
+    scene_.reset();drawing_.reset();drawing_buffers_.reset();scene_buffers_.reset();
+    published_history_.clear();pending_history_={};displayed_={};sampled_={};
+    feedback_page_=0;feedback_callback_=0;last_logo_={};last_publication_=now();
+    buffers_.reset();
+    configure_graphics();
+}
 void CartridgeRuntime::step_foreground() {
     if(native_timing_ && bool(buffers_)!=output_.enhanced_graphics())configure_graphics();
     if(!booted_){boot_cartridge_session(memory_,devices_,save_,session_);booted_=true;return;}

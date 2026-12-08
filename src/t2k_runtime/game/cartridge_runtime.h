@@ -1,6 +1,8 @@
 #pragma once
 #include "native_buffers.h"
 #include <deque>
+#include <span>
+#include <vector>
 #include "feedback_pass.h"
 #include "cartridge_devices.h"
 #include "elapsed_motion.h"
@@ -43,7 +45,14 @@ public:
     const GameMemory& memory() const {return memory_;}
     const CartridgeSession& session() const {return session_;}
     uint64_t now() const {return devices_.now();}
+    // Save states (collection, 2026-12-08): only between step_foreground calls (the foreground then holds no C++
+    // stack). save_state appends the archive; load_state throws std::runtime_error on a foreign or damaged one
+    // (the running game is unchanged then). The cartridge EEPROM (scores, progress) is not part of a state.
+    void save_state(std::vector<uint8_t>& out);
+    void load_state(std::span<const uint8_t> data);
 private:
+    template<class A> void state(A&);
+    void reset_graphics();
     void host_audio(StereoSample sample) override{output_.audio(sample);}
     void clock_edge(const CartridgeClockStep&) override;
     void display_refresh() override;

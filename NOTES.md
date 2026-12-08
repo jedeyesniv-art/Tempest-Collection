@@ -1627,6 +1627,46 @@ classifier (downloaded code) - ask the owner before trying again.
 - Owner's test states: logs/owner_star.state (warp starfield between levels), logs/play.state (in play, level 1),
   logs/demo6400.state (attract demo, pixel explosion at +104..+170).
 
+### Native T2K: Frogacuda's reconstruction (received 2026-12-08)
+- WHAT: Frogacuda sent his native Tempest 2000 (zip in Downloads; no public repo yet - credit him by name only):
+  ~16,700 lines of C++, function by function from mwenge's source, checked against BigPEmu (his docs: src/t2k_runtime/
+  docs, NATIVE-COVERAGE.md). Owner played his build: "very good". It sits ALONGSIDE our emulated t2k.exe for now
+  (owner): t2k_native.exe, launcher UP / DOWN on Tempest 2000 = JAGUAR / NATIVE (launcher setting t2k_version).
+  Supersedes our own native T2K study above (his object motion is sampled per displayed picture = smooth at any
+  refresh: the 120 Hz goal).
+- LAYOUT: src/t2k_runtime/game = his src/ (all of it, t2kn_game library, cmake/Tempest2kNative.cmake); app = his
+  front end (app/collection main.cpp, collection_window.h = host: clock, input, presentation; collection_menu.cpp =
+  its page; collection_input.h = stick modes / spinner); docs = his write-ups. NOT taken: his tests/ tools/ (BigPEmu
+  captures) and docs JSON inventories. His shared/ UI files were identical to ours (only pads::Other added to ours +
+  his settings defaults: direct_deadzone / curve, t2k_enhanced, t2k_frame_cap, t2k_spatial_audio, t2k_two_effects).
+  It shares userdata\settings.txt with t2k.exe (same keys for bindings / stick / camera); its own
+  tempest2000-native.eeprom; log userdata\logs\t2k_native.log. Finds the cartridge by CONTENT (FNV hash of the 2 MiB
+  1994 image) in game\ then beside the exe.
+- HOW IT RUNS: game data at the Jaguar addresses in GameMemory (2 MiB RAM + DSP / GPU RAM); the foreground is a scene
+  state machine (CartridgeSession) advanced by CartridgeRuntime::step_foreground (about 30 returns a game second);
+  device time = the Jaguar master clock (26,590,906 Hz NTSC). Every GPU draw goes through submit_gpu_draw
+  (gpu_storage.cpp), in_buf / mode $F03FFC / screen $F03FF8 at the original addresses (where our remaster capture
+  can attach: next step). Enhanced graphics: after each game update the runtime copies memory (scene_) and REDRAWS
+  the world for every displayed picture from the copy, motion sampled at the picture's time (service_presentation);
+  native buffers = hi-res framebuffer pages (Direct3D 11 triangles, CPU fallback). Original: the cartridge picture.
+- SAVE STATES (2026-12-08): menu GAME > Save slot / Save state / Load state (BOTH close the menu: the menu opens
+  inside a foreground step, the save / load runs right after that step returns). Files userdata\states\
+  t2kn_slotN.state (~2.1 MB; t2k.exe's are slotN.state). game/state_archive.h: StateWriter / StateReader + a
+  state(archive) member per class (GameMemory, CartridgeDevices + JaguarClocks + HostAudioMixer, ElapsedMotion,
+  CartridgeRuntime: session, player, ~25 timing fields), the field list written once for both directions; header
+  checks (magic, version, region, timing mode); a refused load restores the game from a backup taken first.
+  Not in a state: the EEPROM (scores / options stay the file's), settings, graphics caches (reset_graphics rebuilds
+  the native buffers; before saving, Enhanced pages are made readable in RAM). Host after a load
+  (Collection::loaded_state): clock start rebased to the loaded game time, queued sound and stick motion dropped.
+  No mutable statics in his code (checked).
+- TEST: ctest t2kn_state (tests/t2kn_state.cpp; ~9 s): scripted pad play, save at points, play on recording RAM +
+  scene + time per step, load into the same runtime and a fresh one, both must repeat step for step; a cut state is
+  refused and changes nothing. Sweep run: points every 10 s to 300 s (play, menus, web choice, Game Over), 60 / 60
+  identical in Original AND with T2KN_STATE_ENHANCED=2 (CPU native buffers). Lesson: hash structs FIELD BY FIELD -
+  padding bytes differ between runtimes (3 false failures in menu scenes until fixed). Not covered by the script:
+  bonus rounds, two players / Duel. Real exe: T2KN_STATE_TEST=5:load,12:save,20:load,30:load + --quit-after=36
+  (game seconds) -> messages in the log / stderr; 62 s of game time played in 62.6 s wall (pacing right after loads).
+
 ## Recipes and lessons
 
 ### Porting recipe (learned on Tempest 2000, 2026-11-09; for Defender 2000 and later)

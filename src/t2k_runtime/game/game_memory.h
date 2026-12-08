@@ -144,6 +144,16 @@ public:
     std::span<const uint8_t> ram_bytes(GameAddress address, uint32_t size) const;
     void restore_region(GameAddress address, std::span<const uint8_t> bytes);
     std::span<const uint8_t> region_bytes(GameAddress address,uint32_t size) const;
+    // Save states (state_archive.h): the three RAMs, the sound effect voices and the plain fields. Settings
+    // (effects.enabled / spatial / limit) and pointers stay as the running program has them.
+    template<class A> void state(A& a){
+        a.same(uint32_t(ram_.size()),"RAM size");a.same(uint32_t(dsp_ram_.size()),"DSP RAM size");
+        a.same(uint32_t(gpu_ram_.size()),"GPU RAM size");
+        a.bytes(ram_.data(),ram_.size());a.bytes(dsp_ram_.data(),dsp_ram_.size());a.bytes(gpu_ram_.data(),gpu_ram_.size());
+        a.pod(effects.voices);a.pod(effects.serial);
+        a.pod(hud_anchors);a.pod(picture_tick_fraction);a.pod(solid_angle_fraction);
+        a.pod(bonus_steering_time);a.pod(bonus_accel_remainder);a.pod(timed_player);
+    }
 
 private:
     std::span<const uint8_t> readable(GameAddress address, uint32_t size) const;

@@ -67,7 +67,20 @@ struct Collection : Window {
     Clock::time_point wall_deadline(uint64_t cycle,unsigned hz) const{
         return start+std::chrono::seconds(cycle/hz)+std::chrono::nanoseconds((cycle%hz)*1000000000/hz);
     }
+    // Save states: the menu's request, done by main() between foreground steps.
+    menu::Action state_request=menu::kNone;
+    unsigned clock_hz=0;   // the game's master clock (logic_refresh's hz)
+    // After a load: the game's clock is now at `cycle`; pace from here (wall_deadline counts from start), with no
+    // old sound queued and no stick motion carried over.
+    void loaded_state(uint64_t cycle){
+        if(clock_hz)start=Clock::now()-std::chrono::seconds(cycle/clock_hz)-
+                              std::chrono::nanoseconds((cycle%clock_hz)*1000000000/clock_hz);
+        samples.clear();SDL_ClearAudioStream(stream);
+        input.reset_motion();second_input.reset_motion();
+        repaint_requested=true;
+    }
     void logic_refresh(uint64_t cycle,unsigned hz) override{
+        clock_hz=hz;
         flush_audio();++refreshes;
         std::this_thread::sleep_until(wall_deadline(cycle,hz));
     }
@@ -142,10 +155,11 @@ struct Collection : Window {
             const auto pressed=held&~previous;
             previous=held;
             for(int i=0;i<controls::kButtonCount;++i)if(pressed&(1u<<i)){nav.new_button=i;break;}
-            switch(menu::Update(nav,SDL_GetTicksNS())){
+            switch(const int action=menu::Update(nav,SDL_GetTicksNS())){
             case menu::kQuit:quit=true;break;
             case menu::kReturnToTitle:memory.write_word(0xe9b0,1);memory.write_word(0xe9b6,0);break;
             case menu::kToggleFullscreen:fullscreen();break;
+            case menu::kSaveState:case menu::kLoadState:state_request=menu::Action(action);break;
             }
             present();
             if(!quit && menu::IsOpen()){SDL_Delay(8);pump();}

@@ -26,6 +26,12 @@ public:
     uint64_t next_deadline() const;
     void advance_between_events(uint64_t cycle);
     ClockEvent next_event();
+    template<class A> void state(A& a){   // save states (state_archive.h)
+        a.same(master_hz_,"video region");
+        a.pod(game_);a.pod(contact_);a.pod(game_hz_);a.pod(game_remainder_);a.pod(video_numerator_);
+        a.pod(video_denominator_);a.pod(video_remainder_);a.pod(now_);a.pod(video_);a.pod(serial_);a.pod(timer_);
+        a.pod(serial_period_);a.pod(timer_period_);
+    }
 private:
     void schedule_video();
     void schedule_game();
