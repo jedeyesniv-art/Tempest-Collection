@@ -30,7 +30,26 @@ struct Dot {
   float size = 1.f;   // game pixels
 };
 
-bool Install();                       // after t2k::Install
+bool Install();                       // after t2k::Install (the emulator: a trap at gpurun)
+
+// Where the capture reads the game (native T2K, 2026-12-08: Frogacuda's runtime instead of the emulator). Memory at
+// Jaguar addresses; module = the GPU program (a0), caller = the original jsr gpurun's address, object = a6; note =
+// told of every GPU call (may be null).
+struct Bus {
+  uint8_t (*r8)(uint32_t);
+  uint16_t (*r16)(uint32_t);
+  uint32_t (*r32)(uint32_t);
+  uint32_t (*module)();
+  uint32_t (*caller)();
+  uint32_t (*object)();
+  void (*note)(uint32_t caller, uint32_t module, uint32_t mode);
+};
+void SetBus(const Bus& b);   // (also reads the sine table)
+// Native T2K: the game is about to run a GPU program (in_buf etc. set): capture it; true = we draw it (skip it).
+bool Capture();
+// The picture shown for a frame is the displayed buffer at the frame's END (native T2K scans at the vertical blank)
+// rather than at its start (the emulator's scanout during the frame).
+void SetPictureOfThisFrame(bool on);
 // The HUD overlay strip (screen3, 384 x 48) as of the shown frame: 0xFFRRGGBB, 0 where see-through.
 const host::Frame& Hud();
 // Native scar feedback (the melts, the title, Game Over; setting remaster_feedback, default on).

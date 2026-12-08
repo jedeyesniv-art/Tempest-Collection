@@ -25,12 +25,39 @@
 #include <type_traits>
 
 #include "crt.h"
+#ifndef REMASTER_NATIVE
 #include "t2k.h"
 #include "traps.h"
+#endif
 
 extern "C" uint32_t CRY16ToRGB32[0x10000];
 
 namespace remaster {
+
+// The game's state as the capture reads it: the emulator (traps: 68K registers, its RAM) by default, or the native
+// T2K's memory and draw context (SetBus).
+namespace bus {
+#ifndef REMASTER_NATIVE
+uint8_t EmuR8(uint32_t a) { return traps::Read8(a); }
+uint16_t EmuR16(uint32_t a) { return traps::Read16(a); }
+uint32_t EmuR32(uint32_t a) { return traps::Read32(a); }
+uint32_t EmuModule() { return traps::Reg(8); }                      // a0: the GPU module
+uint32_t EmuCaller() { return traps::Read32(traps::Reg(15)) - 6; }  // the jsr gpurun: its return address - 6
+uint32_t EmuObject() { return traps::Reg(14); }                     // a6: the object being drawn
+void EmuNote(uint32_t caller, uint32_t mod, uint32_t mode) { t2k::OnGpurun(caller, mod, mode); }
+Bus g_bus{EmuR8, EmuR16, EmuR32, EmuModule, EmuCaller, EmuObject, EmuNote};
+#else
+Bus g_bus{};
+#endif
+uint8_t R8(uint32_t a) { return g_bus.r8(a); }
+uint16_t R16(uint32_t a) { return g_bus.r16(a); }
+uint32_t R32(uint32_t a) { return g_bus.r32(a); }
+uint32_t Module() { return g_bus.module(); }
+uint32_t Caller() { return g_bus.caller(); }
+uint32_t Object() { return g_bus.object(); }
+void Note(uint32_t caller, uint32_t mod, uint32_t mode) { if (g_bus.note) g_bus.note(caller, mod, mode); }
+}  // namespace bus
+
 namespace {
 
 constexpr uint32_t kGpurun = 0x81A4F0;
@@ -225,6 +252,7 @@ int g_web_colour = 0;                               // donky's colour register c
 std::vector<Line> g_lines;                          // the displayed frame
 float g_ox = -23.75f, g_oy = 5.25f;   // GPU screen -> emulated picture (fit_origin.py, 2026-11-08)
 uint64_t g_calls = 0, g_frames = 0;
+bool g_this_frame = false;   // SetPictureOfThisFrame
 // Frames since the game last cleared a buffer with the GPU (llama mode 0). The title / option / game select screens
 // are drawn without it, so the lists left from the last GPU-drawn screen go stale: after kStale frames, show nothing.
 int g_since_clear = 1000;
@@ -232,10 +260,10 @@ constexpr int kStale = 8;
 
 int g_sines[256];
 
-int32_t S32(uint32_t a) { return int32_t(traps::Read32(a)); }
+int32_t S32(uint32_t a) { return int32_t(bus::R32(a)); }
 int32_t In(int i) { return S32(kInBuf + 4 * i); }
 int32_t Low16(int32_t v) { return int16_t(uint16_t(v)); }
-uint32_t Caller() { return traps::Read32(traps::Reg(15)) - 6; }
+uint32_t Caller() { return bus::Caller(); }
 
 // The signed sine table at a fractional angle (0-255 a turn), linear between entries.
 double SinT(double a) {
@@ -256,9 +284,9 @@ void Capture(bool goat = false) {
     c.xcent = S32(kXcent);
     c.ycent = S32(kYcent);
   }
-  c.caller = traps::Read32(traps::Reg(15)) - 6;
-  c.obj = traps::Reg(14);   // a6
-  c.shot = c.obj < 0x200000 && traps::Read32(c.obj) == traps::Read32(kShotObj);
+  c.caller = bus::Caller();
+  c.obj = bus::Object();   // a6
+  c.shot = c.obj < 0x200000 && bus::R32(c.obj) == bus::R32(kShotObj);
   for (int i = 0; i < 3; ++i) c.pos[i] = In(1 + i);
   c.rmode = In(4);
   c.hscale = In(5);
@@ -277,12 +305,12 @@ void Capture(bool goat = false) {
   // and ends the vertex's list when the vertex byte is 0 ($0200 = colour 2, end), so a following 0 ends the object
   // even if more data follows (the web's second, colourless section is never drawn). Bounded in case of junk.
   for (int guard = 0; guard < 8192; ++guard) {
-    uint16_t v = traps::Read16(cb);
+    uint16_t v = bus::R16(cb);
     cb += 2;
     c.conns.push_back(v);
     if (v == 0) break;
     for (int g2 = 0; g2 < 8192; ++g2) {
-      uint16_t w = traps::Read16(cb);
+      uint16_t w = bus::R16(cb);
       cb += 2;
       c.conns.push_back(w);
       if ((w & 0xFF) == 0) break;
@@ -290,7 +318,7 @@ void Capture(bool goat = false) {
   }
   g_pending = c;
   g_has_pending = true;
-  g_lists[traps::Read32(kGpuScreen)].push_back(std::move(c));
+  g_lists[bus::R32(kGpuScreen)].push_back(std::move(c));
   ++g_calls;
 }
 
@@ -333,44 +361,44 @@ void CheckPending() {
 void CaptureWeb() {
   WebCall w;
   w.caller = Caller();
-  w.obj = traps::Reg(14);
-  uint32_t p = traps::Read32(kInBuf) & 0xFFFFFF;
+  w.obj = bus::Object();
+  uint32_t p = bus::R32(kInBuf) & 0xFFFFFF;
   for (int i = 0; i < 3; ++i) w.pos[i] = In(1 + i);
   w.glint = In(4);
   w.rot = In(6);
   w.angl = In(7) + 0x40;
   w.ycent = S32(kYcent);
-  int faces = int16_t(traps::Read16(p));
+  int faces = int16_t(bus::R16(p));
   p += 4;
   uint32_t ctptr = p + uint32_t((faces + 2) * 4 + 2);
-  bool conn = traps::Read16(ctptr - 2) != 0;
+  bool conn = bus::R16(ctptr - 2) != 0;
   uint32_t r14 = uint32_t(faces * 2 + (conn ? 2 : 0));
   int f = faces;
   for (int guard = 0; guard < 256; ++guard) {
     WebFace fc;
-    fc.x0 = int16_t(traps::Read16(p)) * 8;
-    fc.y0 = int16_t(traps::Read16(p + 2)) * 8;
-    fc.x1 = int16_t(traps::Read16(p + 4)) * 8;
-    fc.y1 = int16_t(traps::Read16(p + 6)) * 8;
+    fc.x0 = int16_t(bus::R16(p)) * 8;
+    fc.y0 = int16_t(bus::R16(p + 2)) * 8;
+    fc.x1 = int16_t(bus::R16(p + 4)) * 8;
+    fc.y1 = int16_t(bus::R16(p + 6)) * 8;
     p += 4;
     fc.phase = g_web_colour;                       // (the GPU reads the phase, then overwrites it with this)
-    g_web_colour = traps::Read16(ctptr + r14);
+    g_web_colour = bus::R16(ctptr + r14);
     ctptr += 2;
     fc.colour = g_web_colour & 0xFF;
     w.faces.push_back(fc);
     --f;
     if (f < 0) break;
-    if (f == 0 && traps::Read16(p + 8) == 0) break;
+    if (f == 0 && bus::R16(p + 8) == 0) break;
   }
-  g_webs[traps::Read32(kGpuScreen)].push_back(std::move(w));
+  g_webs[bus::R32(kGpuScreen)].push_back(std::move(w));
 }
 
 void CaptureSolid() {
   SolidCall c;
   c.caller = Caller();
-  c.obj = traps::Reg(14);
-  c.shot = c.obj < 0x200000 && traps::Read32(c.obj) == 0xFFFFFFFDu;   // solids index -3: s_shot
-  uint32_t p = traps::Read32(kInBuf) & 0xFFFFFF;
+  c.obj = bus::Object();
+  c.shot = c.obj < 0x200000 && bus::R32(c.obj) == 0xFFFFFFFDu;   // solids index -3: s_shot
+  uint32_t p = bus::R32(kInBuf) & 0xFFFFFF;
   for (int i = 0; i < 3; ++i) c.pos[i] = In(1 + i);
   c.xcen = In(4);
   c.ycen = In(5);
@@ -382,29 +410,29 @@ void CaptureSolid() {
   uint32_t vt = p + uint32_t(faces) * 16;
   for (int f = 0; f < faces; ++f, p += 16) {
     SolidFace fc;
-    fc.colour = traps::Read16(p) & 0xFF;
+    fc.colour = bus::R16(p) & 0xFF;
     for (int k = 0; k < 3; ++k) {
-      uint32_t v = vt + uint32_t(traps::Read16(p + 2 + 4 * k)) * 4;
-      fc.x[k] = int16_t(traps::Read16(v));
-      fc.y[k] = int16_t(traps::Read16(v + 2));
-      fc.inten[k] = traps::Read16(p + 4 + 4 * k) >> 8;   // $FF00 = full: the blitter takes word << 16
+      uint32_t v = vt + uint32_t(bus::R16(p + 2 + 4 * k)) * 4;
+      fc.x[k] = int16_t(bus::R16(v));
+      fc.y[k] = int16_t(bus::R16(v + 2));
+      fc.inten[k] = bus::R16(p + 4 + 4 * k) >> 8;   // $FF00 = full: the blitter takes word << 16
     }
     c.faces.push_back(fc);
   }
-  g_solids[traps::Read32(kGpuScreen)].push_back(std::move(c));
+  g_solids[bus::R32(kGpuScreen)].push_back(std::move(c));
 }
 
 void CapturePix(int mode) {
   PixCall c;
   c.caller = Caller();
-  c.obj = traps::Reg(14);
+  c.obj = bus::Object();
   c.mode = mode;
   for (int i = 0; i < 7; ++i) c.in[i] = In(i);
   c.phase = c.in[6];
   c.zmax = S32(0xF03FD8);
   c.ztop = S32(0xF03FDC);
   c.sysflags = S32(0xF03FD0);
-  g_pix[traps::Read32(kGpuScreen)].push_back(c);
+  g_pix[bus::R32(kGpuScreen)].push_back(c);
 }
 
 // The GPU's 16.16 helpers (camel.gas macros): fmult = signed (a * b) >> 16, sdiv = sign(n) * (|n| / d).
@@ -432,7 +460,7 @@ bool CaptureRex() {
   r.caller = Caller();
   if (!RexCaller(r.caller)) return false;
   if (r.caller == 0x807152 && !settings_feedback()) return false;   // GPU feedback (effects off): the GPU's own, as before
-  r.obj = traps::Reg(14);
+  r.obj = bus::Object();
   for (int i = 0; i < 11; ++i) r.in[i] = In(i);
   r.cy = (S32(0xF03FD0) >> 5) & 1 ? 0x8C0000 : 0x780000;
   uint32_t base = uint32_t(r.in[0]) & 0xFFFFFF;
@@ -443,15 +471,15 @@ bool CaptureRex() {
   r.px.resize(size_t(r.w) * r.h);
   for (int j = 0; j < r.h; ++j)
     for (int i = 0; i < r.w; ++i)
-      r.px[size_t(j) * r.w + i] = traps::Read16(base + uint32_t(((syp + j) * 320 + sxp + i) * 2));
-  g_rex[traps::Read32(kGpuScreen)].push_back(std::move(r));
+      r.px[size_t(j) * r.w + i] = bus::R16(base + uint32_t(((syp + j) * 320 + sxp + i) * 2));
+  g_rex[bus::R32(kGpuScreen)].push_back(std::move(r));
   return true;
 }
 
 void CaptureFline() {
   FlineCall c;
   c.caller = Caller();
-  c.obj = traps::Reg(14);
+  c.obj = bus::Object();
   for (int i = 0; i < 6; ++i) c.p[i] = In(i);
   c.col = In(6) & 0xFF;
   c.segs = std::clamp(In(7), 0, 256);
@@ -460,7 +488,7 @@ void CaptureFline() {
   c.ycent = S32(kYcent);
   c.zmax = S32(0xF03FD8);
   c.ztop = S32(0xF03FDC);
-  g_flines[traps::Read32(kGpuScreen)].push_back(c);
+  g_flines[bus::R32(kGpuScreen)].push_back(c);
 }
 
 constexpr uint32_t kMsgCaller1 = 0x80DC2E, kMsgCaller2 = 0x80DC98;
@@ -469,41 +497,41 @@ bool CaptureText() {
   TextCall t;
   t.caller = Caller();
   // drawmsg always; other text where the buffer's background is ours (after a clear / scar / ripple).
-  uint32_t scr0 = traps::Read32(kGpuScreen);
+  uint32_t scr0 = bus::R32(kGpuScreen);
   bool ours = g_ours_bg[scr0];
   if (t.caller != kMsgCaller1 && t.caller != kMsgCaller2 && !ours) return false;
-  t.obj = traps::Reg(14);
+  t.obj = bus::Object();
   for (int i = 0; i < 10; ++i) t.in[i] = In(i);
   if (t.in[9] == 1) return false;                  // drop shadow: not ours
-  uint32_t font = uint32_t(t.in[1]) & 0xFFFFFF, base = traps::Read32(font) & 0xFFFFFF;
-  uint32_t size = traps::Read32(font + 4);
+  uint32_t font = uint32_t(t.in[1]) & 0xFFFFFF, base = bus::R32(font) & 0xFFFFFF;
+  uint32_t size = bus::R32(font + 4);
   t.w = int(size & 0xFFFF);
   t.h = int(size >> 16);
   if (t.w <= 0 || t.h <= 0 || t.w > 64 || t.h > 64) return false;
   uint32_t p = uint32_t(t.in[0]) & 0xFFFFFF;
   for (int k = 0; k < 64; ++k) {
-    uint8_t ch = traps::Read8(p + uint32_t(k));
+    uint8_t ch = bus::R8(p + uint32_t(k));
     if (!ch) break;
     t.text.push_back(char(ch));
     std::vector<uint16_t> g(size_t(t.w) * t.h, 0);
     if (ch >= 32) {
-      uint32_t sp = traps::Read32(font + 8 + uint32_t(ch - 32) * 4);
+      uint32_t sp = bus::R32(font + 8 + uint32_t(ch - 32) * 4);
       int sx = int(sp & 0xFFFF), sy = int(sp >> 16);
       for (int j = 0; j < t.h; ++j)
-        for (int i = 0; i < t.w; ++i) g[size_t(j) * t.w + i] = traps::Read16(base + uint32_t(((sy + j) * 320 + sx + i) * 2));
+        for (int i = 0; i < t.w; ++i) g[size_t(j) * t.w + i] = bus::R16(base + uint32_t(((sy + j) * 320 + sx + i) * 2));
     }
     t.glyphs.push_back(std::move(g));
   }
-  g_texts[traps::Read32(kGpuScreen)].push_back(std::move(t));
+  g_texts[bus::R32(kGpuScreen)].push_back(std::move(t));
   return true;
 }
 
 void CaptureStars() {
   StarCall c;
   c.caller = Caller();
-  c.obj = traps::Reg(14);
+  c.obj = bus::Object();
   for (int i = 0; i < 3; ++i) c.vp[i] = In(1 + i);
-  uint32_t p = traps::Read32(kInBuf + 16) & 0xFFFFFF;
+  uint32_t p = bus::R32(kInBuf + 16) & 0xFFFFFF;
   c.warp_count = std::clamp(In(5), 0, 64);
   c.warp_add = In(6);
   c.sysflags = S32(0xF03FD0);
@@ -511,8 +539,8 @@ void CaptureStars() {
   p += 4;
   c.stars.resize(n);
   for (int i = 0; i < n; ++i, p += 32)
-    c.stars[i] = {S32(p), S32(p + 4), S32(p + 8), traps::Read16(p + 12)};
-  g_stars[traps::Read32(kGpuScreen)].push_back(std::move(c));
+    c.stars[i] = {S32(p), S32(p + 4), S32(p + 8), bus::R16(p + 12)};
+  g_stars[bus::R32(kGpuScreen)].push_back(std::move(c));
 }
 
 // What is culled: the original screen (the GPU's bounds, as the verification tools expect) unless a wider view
@@ -536,7 +564,7 @@ bool g_bolt_glow = true;
 // The game's two play buffers (cscreen / dscreen): only draws into these are taken over.
 bool PlayBuffer(uint32_t scr) {
   static const bool noskip = std::getenv("RM_NOSKIP") != nullptr;   // debug: capture, but let the GPU draw too
-  return !noskip && (scr == traps::Read32(kCscreen) || scr == traps::Read32(kDscreen));
+  return !noskip && (scr == bus::R32(kCscreen) || scr == bus::R32(kDscreen));
 }
 
 // Everything captured for a buffer, except its full overwrites (scar, ripple): call when the buffer is overwritten
@@ -548,6 +576,7 @@ void ClearDraws(uint32_t scr) {
   g_m7s[scr].clear(); g_voos[scr].clear(); g_segs[scr].clear(); g_spheres[scr].clear();
 }
 
+#ifndef REMASTER_NATIVE
 // Audit (RM_AUDIT=<file>, 2026-12-01): every distinct GPU call (caller, module, mode, target, taken over or left to
 // the GPU, and whether that play buffer was hidden from the window by our feedback at the time), and every 68K blit
 // into a play buffer. A GPU draw / 68K blit left in a hidden buffer is never seen in the window (the bonus round's
@@ -600,7 +629,7 @@ void AuditBlit(uint32_t, uint32_t who) {
   uint32_t buf = AuditBuf(a1);
   if (buf != 1 && buf != 2) return;
   // caller: the return address on the stack (the PC is in WaitBlit, called right after the blit starts)
-  AuditNote({'B', traps::Read32(traps::Reg(15)) & 0xFFFFFF, 0, M68KHostGetPC() & 0xFFFFFF, buf, false, AuditPlayHidden(buf)});
+  AuditNote({'B', bus::R32(traps::Reg(15)) & 0xFFFFFF, 0, M68KHostGetPC() & 0xFFFFFF, buf, false, AuditPlayHidden(buf)});
 }
 void AuditInit() {
   static bool done = false;
@@ -612,28 +641,33 @@ void AuditInit() {
   std::atexit(AuditWrite);
   if (!vjHostBlit) vjHostBlit = AuditBlit;
 }
+#else
+using AuditKey = int;
+std::map<int, int>* g_audit = nullptr;
+void AuditInit() {}
+#endif
 
 bool OnGpurunInner() {
   CheckPending();
-  uint32_t mod = traps::Reg(8);
-  uint32_t mode = traps::Read32(kGpuMode);
-  uint32_t scr = traps::Read32(kGpuScreen);
-  t2k::OnGpurun(Caller(), mod, mode);
+  uint32_t mod = bus::Module();
+  uint32_t mode = bus::R32(kGpuMode);
+  uint32_t scr = bus::R32(kGpuScreen);
+  bus::Note(Caller(), mod, mode);
   if (mod == kAntelope && mode == 1 && PlayBuffer(scr) && g_enabled && settings_feedback()) {
     ClearDraws(scr);
     g_scars[scr].clear();
     RippleCall c;
     c.caller = Caller();
-    c.obj = traps::Reg(14);
+    c.obj = bus::Object();
     for (int i = 0; i < 7; ++i) c.in[i] = In(i);
     c.src = uint32_t(c.in[0]) & 0xFFFFFF;
     static std::shared_ptr<const std::vector<uint32_t>> cache;
     static uint32_t cache_src = 0, cache_sum = 0;
     uint32_t sum = 0;   // (a cheap check that the image is the same as last time)
-    for (uint32_t k = 0; k < 320 * 240; k += 997) sum = sum * 31 + traps::Read16(c.src + k * 2);
+    for (uint32_t k = 0; k < 320 * 240; k += 997) sum = sum * 31 + bus::R16(c.src + k * 2);
     if (!cache || cache_src != c.src || cache_sum != sum) {
       auto v = std::make_shared<std::vector<uint32_t>>(320 * 240);
-      for (uint32_t k = 0; k < 320 * 240; ++k) (*v)[k] = CRY16ToRGB32[traps::Read16(c.src + k * 2)] | 0xFF000000u;
+      for (uint32_t k = 0; k < 320 * 240; ++k) (*v)[k] = CRY16ToRGB32[bus::R16(c.src + k * 2)] | 0xFF000000u;
       cache = v;
       cache_src = c.src;
       cache_sum = sum;
@@ -648,13 +682,13 @@ bool OnGpurunInner() {
   if (mod == kCamel && mode == 2 && g_taken.count(scr) && g_taken[scr] != uint64_t(-1) && PlayBuffer(scr)) {
     PolyCall c;
     c.caller = Caller();
-    c.obj = traps::Reg(14);
-    uint32_t p = traps::Read32(kInBuf) & 0xFFFFFF;
+    c.obj = bus::Object();
+    uint32_t p = bus::R32(kInBuf) & 0xFFFFFF;
     for (int k = 0; k < 3; ++k, p += 8) {
-      c.x[k] = int16_t(traps::Read16(p));
-      c.y[k] = int16_t(traps::Read16(p + 2));
-      c.i[k] = traps::Read16(p + 4);
-      c.c[k] = traps::Read16(p + 6);
+      c.x[k] = int16_t(bus::R16(p));
+      c.y[k] = int16_t(bus::R16(p + 2));
+      c.i[k] = bus::R16(p + 4);
+      c.c[k] = bus::R16(p + 6);
     }
     g_polys[scr].push_back(c);
     return g_enabled;
@@ -662,7 +696,7 @@ bool OnGpurunInner() {
   if (mod == kDonky && mode == 1) {
     PlaneCall c;
     c.caller = Caller();
-    c.obj = traps::Reg(14);
+    c.obj = bus::Object();
     for (int i = 0; i < 6; ++i) c.in[i] = In(i);
     g_planes[scr].push_back(c);
     return g_enabled && PlayBuffer(scr);
@@ -684,7 +718,7 @@ bool OnGpurunInner() {
     ClearDraws(scr);
     ScarCall c;
     c.caller = Caller();
-    c.obj = traps::Reg(14);
+    c.obj = bus::Object();
     for (int i = 0; i < 10; ++i) c.in[i] = In(i);
     c.id = ++g_scar_ids;
     c.frame = g_frames;
@@ -709,7 +743,7 @@ bool OnGpurunInner() {
   if (mod == kXcamel && mode == 4 && PlayBuffer(scr) && g_ours_bg[scr]) {
     TextCall t;
     t.caller = Caller();
-    t.obj = traps::Reg(14);
+    t.obj = bus::Object();
     uint32_t base = uint32_t(In(0)) & 0xFFFFFF, sp = uint32_t(In(1)), size = uint32_t(In(2));
     t.w = int(size & 0xFFFF);
     t.h = int(size >> 16);
@@ -720,7 +754,7 @@ bool OnGpurunInner() {
     int sx = int(sp & 0xFFFF), sy = int(sp >> 16);
     std::vector<uint16_t> g(size_t(t.w) * t.h);
     for (int j = 0; j < t.h; ++j)
-      for (int i = 0; i < t.w; ++i) g[size_t(j) * t.w + i] = traps::Read16(base + uint32_t(((sy + j) * 320 + sx + i) * 2));
+      for (int i = 0; i < t.w; ++i) g[size_t(j) * t.w + i] = bus::R16(base + uint32_t(((sy + j) * 320 + sx + i) * 2));
     t.text = "x";
     t.glyphs.push_back(std::move(g));
     g_texts[scr].push_back(std::move(t));
@@ -732,7 +766,7 @@ bool OnGpurunInner() {
     // which draws into the hidden stale buffer: the original's look.)
     SphereCall c;
     c.caller = Caller();
-    c.obj = traps::Reg(14);
+    c.obj = bus::Object();
     for (int i = 0; i < 12; ++i) c.in[i] = In(i);
     g_spheres[scr].push_back(c);
     return g_enabled && PlayBuffer(scr);
@@ -740,43 +774,43 @@ bool OnGpurunInner() {
   if (mod == kOx && mode == 2) {
     SegCall c;
     c.caller = Caller();
-    c.obj = traps::Reg(14);
+    c.obj = bus::Object();
     for (int i = 0; i < 5; ++i) c.in[i] = In(i);
     uint32_t b = uint32_t(c.in[0]) & 0xFFFFFF;
     c.buf.resize(64 * 16);
-    for (uint32_t k = 0; k < 64 * 16; ++k) c.buf[k] = traps::Read8(b + k);
+    for (uint32_t k = 0; k < 64 * 16; ++k) c.buf[k] = bus::R8(b + k);
     g_segs[scr].push_back(std::move(c));
     return g_enabled && PlayBuffer(scr);
   }
   if (mod == kOx && mode == 3) {
     VooCall c;
     c.caller = Caller();
-    c.obj = traps::Reg(14);
+    c.obj = bus::Object();
     for (int i = 0; i < 9; ++i) c.in[i] = In(i);
     uint32_t p = uint32_t(c.in[0]) & 0xFFFFFF;
-    int n = std::clamp(int(traps::Read16(p)), 0, 4096);
+    int n = std::clamp(int(bus::R16(p)), 0, 4096);
     p += 2;
     c.pts.resize(size_t(n));
     for (int k = 0; k < n; ++k, p += 6)
-      c.pts[size_t(k)] = {int16_t(traps::Read16(p)), int16_t(traps::Read16(p + 2)), int16_t(traps::Read16(p + 4))};
+      c.pts[size_t(k)] = {int16_t(bus::R16(p)), int16_t(bus::R16(p + 2)), int16_t(bus::R16(p + 4))};
     g_voos[scr].push_back(std::move(c));
     return g_enabled && PlayBuffer(scr);
   }
   if (mod == kOx && mode == 1) {
     M7Call c;
     c.caller = Caller();
-    c.obj = traps::Reg(14);
+    c.obj = bus::Object();
     for (int i = 0; i < 7; ++i) c.in[i] = In(i);
     c.src = uint32_t(c.in[0]) & 0xFFFFFF;
     static std::shared_ptr<const std::vector<uint32_t>> cache;
     static uint32_t cache_src = 0, cache_sum = 0;
     uint32_t sum = 0;
-    for (uint32_t k = 0; k < 320 * 256; k += 997) sum = sum * 31 + traps::Read16(c.src + k * 2);
+    for (uint32_t k = 0; k < 320 * 256; k += 997) sum = sum * 31 + bus::R16(c.src + k * 2);
     if (!cache || cache_src != c.src || cache_sum != sum) {
       auto v = std::make_shared<std::vector<uint32_t>>(640 * 256);
       for (uint32_t y = 0; y < 256; ++y)
         for (uint32_t x = 0; x < 320; ++x) {
-          uint32_t p = CRY16ToRGB32[traps::Read16(c.src + (y * 320 + x) * 2)] | 0xFF000000u;
+          uint32_t p = CRY16ToRGB32[bus::R16(c.src + (y * 320 + x) * 2)] | 0xFF000000u;
           (*v)[y * 640 + x] = p;
           (*v)[y * 640 + 639 - x] = p;
         }
@@ -821,13 +855,17 @@ bool OnGpurunInner() {
 
 bool OnGpurun() {
   AuditInit();
+#ifdef REMASTER_NATIVE
+  return OnGpurunInner();
+#else
   if (!g_audit) return OnGpurunInner();
-  uint32_t mod = traps::Reg(8), mode = traps::Read32(kGpuMode), scr = traps::Read32(kGpuScreen), caller = Caller();
+  uint32_t mod = bus::Module(), mode = bus::R32(kGpuMode), scr = bus::R32(kGpuScreen), caller = Caller();
   uint32_t buf = AuditBuf(scr);
   bool hidden = AuditPlayHidden(buf);   // (before the call: a takeover in it decides the next frames)
   bool taken = OnGpurunInner();
   AuditNote({'G', caller, mod, mode, buf, taken, hidden});
   return taken;
+#endif
 }
 
 // goat vect3d with the matrix unit (mmult: a row of 16-bit elements . the vector packed as 16-bit x, y, z):
@@ -918,7 +956,7 @@ void BuildWeb(const WebCall& w, std::vector<Tri>& out) {
     *sy = float(w.ycent + y / z / 128.0);
   };
   for (auto& f : w.faces) {
-    int r0 = ((int(traps::Read8(kSines + ((f.phase + w.angl) & 0xFF))) >> 1) + 64) * w.glint >> 8;
+    int r0 = ((int(bus::R8(kSines + ((f.phase + w.angl) & 0xFF))) >> 1) + 64) * w.glint >> 8;
     uint32_t bright = CRY16ToRGB32[(f.colour << 8) | std::clamp(r0, 0, 255)] & 0xFFFFFF;
     uint32_t dim = CRY16ToRGB32[(f.colour << 8) | std::clamp(r0 >> 2, 0, 255)] & 0xFFFFFF;
     Tri a, b;
@@ -1459,10 +1497,19 @@ void Each(const std::vector<T>& a, const std::vector<T>& b, double t, L lerp, B 
 
 }  // namespace
 
+#ifndef REMASTER_NATIVE
 bool Install() {
-  for (int i = 0; i < 256; ++i) g_sines[i] = int(traps::Read8(kSines + i)) - 0x80;
+  for (int i = 0; i < 256; ++i) g_sines[i] = int(bus::R8(kSines + i)) - 0x80;
   return traps::Install(kGpurun, 0x6100, OnGpurun);
 }
+#endif
+
+void SetBus(const Bus& b) {
+  bus::g_bus = b;
+  for (int i = 0; i < 256; ++i) g_sines[i] = int(bus::R8(kSines + i)) - 0x80;
+}
+bool Capture() { return OnGpurun(); }
+void SetPictureOfThisFrame(bool on) { g_this_frame = on; }
 
 Scene g_prev_scene;   // the lists captured for the then-cscreen at the end of the frame before
 host::Frame g_hud;    // screen3 (the HUD overlay strip) as of the published frame, 0 = see-through
@@ -1521,12 +1568,13 @@ void Rewind() {
 void AfterFrame(bool publish) {
   // The sine table is built by the game at boot: refresh it until it looks set.
   if (g_sines[0x40] <= 0)
-    for (int i = 0; i < 256; ++i) g_sines[i] = int(traps::Read8(kSines + i)) - 0x80;
+    for (int i = 0; i < 256; ++i) g_sines[i] = int(bus::R8(kSines + i)) - 0x80;
   // The picture the core hands us for a frame is scanned out during that frame, so it shows the buffer that was
   // displayed when the frame began: the scene is the lists captured for cscreen at the end of the frame before.
   Scene& prev = g_prev_scene;
-  static const bool same = std::getenv("RM_SAME") != nullptr;   // debug: the end-of-frame cscreen instead
-  uint32_t cs = traps::Read32(kCscreen);
+  static const bool same_env = std::getenv("RM_SAME") != nullptr;   // debug: the end-of-frame cscreen instead
+  const bool same = same_env || g_this_frame;   // (native T2K: its picture is scanned at the frame's end)
+  uint32_t cs = bus::R32(kCscreen);
   auto get = [&](auto& m) {
     auto it = m.find(cs);
     return it != m.end() ? it->second : std::decay_t<decltype(it->second)>{};
@@ -1541,16 +1589,16 @@ void AfterFrame(bool publish) {
     g_hud.height = 48;
     g_hud.pixels.resize(384 * 48);
     for (uint32_t i = 0; i < 384 * 48; ++i) {
-      uint16_t p = traps::Read16(0x50000 + i * 2);
+      uint16_t p = bus::R16(0x50000 + i * 2);
       g_hud.pixels[i] = p ? (CRY16ToRGB32[p] & 0xFFFFFF) | 0xFF000000u : 0;
     }
     g_scene_a = std::move(g_scene_b);
     g_scene_b = same ? now : prev;
     static const bool trace = std::getenv("RM_TRACE") != nullptr;   // debug: the published scene's calls
     if (trace) {
-      std::fprintf(stderr, "rmtrace f%llu cs %06X ml %06X vec %zu webs %zu hud %04X %04X scar %zu since %d\n", (unsigned long long)g_frames, cs, traps::Read32(0xE374),
-                  g_scene_b.vec.size(), g_scene_b.webs.size(), traps::Read16(0xDB7A + 64 + 12),
-                   traps::Read16(0xDB7A + 64 + 14), g_scene_b.scar.size(), g_since_scar);
+      std::fprintf(stderr, "rmtrace f%llu cs %06X ml %06X vec %zu webs %zu hud %04X %04X scar %zu since %d\n", (unsigned long long)g_frames, cs, bus::R32(0xE374),
+                  g_scene_b.vec.size(), g_scene_b.webs.size(), bus::R16(0xDB7A + 64 + 12),
+                   bus::R16(0xDB7A + 64 + 14), g_scene_b.scar.size(), g_since_scar);
       for (auto& c : g_scene_b.vec)
         std::fprintf(stderr, "  vec %06X %06X pos %d %d %d ang %.0f %.0f %.0f n %zu\n", c.caller, c.obj, c.pos[0] >> 16,
                     c.pos[1] >> 16, c.pos[2] >> 16, c.ang[0], c.ang[1], c.ang[2], c.verts.size());
@@ -1839,7 +1887,7 @@ const host::Frame& Hud() { return g_hud; }
 // keeps its old scar entry; paced scars come every few frames, run-ahead counts frames faster).
 bool FeedbackLately() {
   if (!g_enabled) return false;
-  auto it = g_taken.find(traps::Read32(kCscreen));
+  auto it = g_taken.find(bus::R32(kCscreen));
   return it != g_taken.end() && it->second != uint64_t(-1) && g_frames - it->second <= 30;
 }
 
