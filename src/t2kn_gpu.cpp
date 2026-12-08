@@ -315,6 +315,19 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
   bool draw_page(RasterPage& raw, const PhotonField& f, unsigned scale, float horizontal) override {
     auto& page = static_cast<Page&>(raw);
     ++g_stats.draws;
+    // the style can change mid-game (Enhanced <-> Remaster) while the game keeps its pages: a page gets its light
+    // layer (blank) when the layers are on, and gives it back when they are off
+    const bool layers = look.light_layer && style == Style::remaster;
+    if (layers && !page.light) {
+      if ((page.light = TakeTexture(page.scale))) {
+        TargetScope clear(ren, page.light);
+        SDL_SetRenderDrawColor(ren, 0, 0, 0, 0);
+        SDL_RenderClear(ren);
+      }
+    } else if (!layers && page.light) {
+      GiveBack(page.light, page.scale);
+      page.light = nullptr;
+    }
     TargetScope target(ren, page.tex);
     const float bottom = style == Style::remaster ? DrawOurs(f, float(scale), horizontal, page.tex, page.light)
                                                   : DrawField(f, float(scale), horizontal);

@@ -111,6 +111,14 @@ Gains: true per-picture motion at 120 Hz (no blend lag), no ROM addresses, nothi
    Remastered version gets the CRT++"): Enhanced is shown plain. Then (owner, same day): Original gets CRT+ / CRT++
    too, OFF by default - its own look setting t2k_original_crt (crt::LoadSettings(key, def), crt_menu::Add(..., key));
    the sliders are shared with Remaster's. Each CRT section shows with its own Graphics choice only.
+   Switching mid-game (owner's report: "strange combinations"): Enhanced and Remaster are both the game's enhanced
+   pages, set up once with one look and copied forward (the web, the stars), and the window's before_scan runs for
+   the Original picture only - so a switch kept the old drawing with the new CRT choice. Now watch_graphics (each
+   picture, any Graphics) sees the change and main.cpp calls reset_graphics() after that step (ours, from the save
+   states; made public) - the pages rebuilt in the new look, as after a load; pages also gain / drop their light
+   layer with the style. Checked with T2KN_SET=S:key=value (a setting changed at S s of game time): Remaster ->
+   Enhanced, Enhanced -> Remaster and Remaster -> Original -> Remaster all equal a run started in the target mode
+   (0.00 - 0.01/255). The bridge's capture no longer runs alongside the new engine (it did in Remaster).
 
 ## Tempest Collection (owner's plan 2026-11-13)
 The project is now a Tempest collection: one launcher, each game the best version of itself.

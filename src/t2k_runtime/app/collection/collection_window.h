@@ -119,6 +119,7 @@ struct Collection : Window {
         require(SDL_RenderPresent(renderer));
     }
     void display_frame(const FrameImage& frame) override{
+        watch_graphics();
         if(new_engine() && frame.gpu && t2kn_gpu::PictureTexture(*frame.gpu)){last_frame=frame;present_frame();return;}
         Window::display_frame(frame);
     }
@@ -128,15 +129,25 @@ struct Collection : Window {
     std::vector<uint32_t> remaster_argb;
     std::vector<uint16_t> remaster_cry;   // the last picture (repaints)
     int graphics_seen=-1;
-    void before_scan(GameMemory& m) override{
+    bool graphics_reset=false;   // main.cpp: rebuild the game's enhanced pages after this step
+    // Each picture (any Graphics): a Graphics change seen. Enhanced <-> Remaster are both the game's enhanced pages,
+    // which it keeps and copies forward (the web, the stars), set up with one look: they are rebuilt in the new look
+    // after this step (main.cpp: reset_graphics); the Remaster fine-tuning is given again each picture (cheap).
+    void watch_graphics(){
         const int graphics=int(settings::Num("t2k_enhanced",1));
         if(graphics_seen>=0 && graphics!=graphics_seen){
             // the renderer is chosen at start: SDL's GPU renderer (all three), or his Direct3D 11 (hidden setting)
             if(graphics==1 && gpu_renderer && !sdl_raster)menu::Toast("Enhanced graphics: restart Tempest 2000 to use them",SDL_GetTicksNS());
             if(graphics==2 && !gpu_renderer)menu::Toast("Remaster: restart Tempest 2000 for the CRT looks",SDL_GetTicksNS());
+            if(graphics_seen>=1 && graphics>=1 && sdl_raster)graphics_reset=true;
         }
         graphics_seen=graphics;
-        const bool on=remaster_graphics();
+        if(new_engine())triangle_renderer();
+    }
+    void before_scan(GameMemory& m) override{
+        watch_graphics();
+        // the bridge (hidden: t2k_remaster_engine = 0) only when it draws
+        const bool on=remaster_graphics() && !remaster_engine();
         if(on!=t2kn_remaster::Attached()){if(on)t2kn_remaster::Attach(m);else t2kn_remaster::Detach(m);}
         if(!on)return;
         int ow=0,oh=0;SDL_GetRenderOutputSize(renderer,&ow,&oh);

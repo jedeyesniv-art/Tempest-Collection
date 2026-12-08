@@ -119,12 +119,32 @@ int main(int argc,char** argv){
                 scripted.push_back({at,std::strncmp(colon+1,"save",4)==0?menu::kSaveState:menu::kLoadState});
                 p=std::strchr(colon,',');if(!p)break;++p;
             }
+        // T2KN_SET=S:key=value,... (tests): a setting changed at S seconds of game time, as the menu would mid-game
+        // (a state loaded moves the game's time to the state's own)
+        struct SetAt{double at;std::string key,value;};
+        std::vector<SetAt> set_at;
+        if(const char* s=std::getenv("T2KN_SET"))
+            for(std::string rest=s;!rest.empty();){
+                const auto comma=rest.find(',');
+                const std::string one=rest.substr(0,comma);
+                const auto colon=one.find(':'),eq=one.find('=');
+                if(colon!=std::string::npos && eq!=std::string::npos && eq>colon)
+                    set_at.push_back({std::atof(one.c_str()),one.substr(colon+1,eq-colon-1),one.substr(eq+1)});
+                if(comma==std::string::npos)break;
+                rest=rest.substr(comma+1);
+            }
         constexpr double master_hz=26590906;   // NTSC (the collection's region)
         while(!host.quit){
             game.step_foreground();
             const double t=double(game.now())/master_hz;
             if(!scripted.empty() && t>=scripted.front().first){host.state_request=scripted.front().second;scripted.erase(scripted.begin());}
+            if(!set_at.empty() && t>=set_at.front().at){
+                settings::Set(set_at.front().key,set_at.front().value);
+                std::fprintf(stderr,"t2k_native: set %s=%s at %.1f s\n",set_at.front().key.c_str(),set_at.front().value.c_str(),t);
+                set_at.erase(set_at.begin());
+            }
             if(host.state_request!=menu::kNone){do_state(host.state_request,game,host,userdata);host.state_request=menu::kNone;}
+            if(host.graphics_reset){game.reset_graphics();host.graphics_reset=false;}
             if(quit_after>0 && t>=quit_after)break;
         }
         menu::SetSlotInfo({});
