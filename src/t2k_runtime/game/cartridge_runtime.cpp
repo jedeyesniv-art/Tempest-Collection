@@ -632,7 +632,40 @@ void CartridgeRuntime::load_state(std::span<const uint8_t> data){
         throw;
     }
     reset_graphics();
+    restore_hud_pyramids();
     next_picture_=now();display_remainder_=0;   // show the loaded game at once
+}
+// (collection) The HUD's earned warp pyramids are drawn once, when earned, as smooth triangles on the overlay's
+// GPU page. A state keeps only RAM, so after a load they showed as the original pixels beside a newly earned
+// smooth one (owner, 2026-12-08). Redrawn here as the game draws them (draw_score_overlay) on a scratch copy of
+// the memory (no game state or timing changes); their RAM pixels cleared so no stair edges show under them.
+void CartridgeRuntime::restore_hud_pyramids(){
+    if(!buffers_ || !buffers_->gpu_pages || !buffers_->triangle_renderer || !buffers_->solid_models)return;
+    const auto remaining=memory_.read_word(0xe8c4);
+    if(remaining>1 && remaining!=0xffff)return;   // none earned this level
+    constexpr GameAddress overlay=0x50000;
+    constexpr unsigned top=5,rows=26,cols=35,pitch=384*2;
+    const auto drawn=[&](unsigned cx){
+        for(unsigned y=top;y<top+rows;++y)
+            for(auto b:memory_.ram_bytes(overlay+y*pitch+(cx-17)*2,cols*2))if(b)return true;
+        return false;
+    };
+    std::vector<unsigned> centres;
+    for(unsigned cx:{320u,352u})if(drawn(cx))centres.push_back(cx);   // the two places (352-(2-remaining)*32)
+    if(centres.empty())return;
+    const std::vector<uint8_t> blank(cols*2);
+    for(auto cx:centres){
+        for(unsigned y=top;y<top+rows;++y)memory_.restore_ram(overlay+y*pitch+(cx-17)*2,blank);
+        memory_.anchor_hud(cx-17,top,cols,rows,1);
+    }
+    GameMemory scratch=memory_;
+    scratch.set_gpu_wait(nullptr);scratch.photons=nullptr;scratch.native_buffers=&*buffers_;
+    for(auto cx:centres){
+        scratch.write_long(0xf03ff8,overlay);
+        scratch.write_long(0xe844,0x40000);scratch.write_long(0xe848,0x560100);
+        draw_pyramid(scratch,31,20,uint16_t(cx),20);
+    }
+    buffers_->finish_queued(scratch);
 }
 void CartridgeRuntime::reset_graphics(){
     memory_.photons=nullptr;memory_.native_buffers=nullptr;

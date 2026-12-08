@@ -186,9 +186,25 @@ struct Collection : Window {
         if(!ft_on)return;
         const uint64_t now=SDL_GetTicksNS();
         ++ft_frames;
-        if(ft_last && now-ft_last>ft_limit){++ft_slow;std::fprintf(stderr,"frametime: %.1f ms at %.2f s\n",(now-ft_last)/1e6,now/1e9);}
+        namespace pf=tempest2000::profile;
+        if(!pf::active){pf::active=true;pf::since=pf::Clock::now();pf::current=pf::Work::other;}
+        pf::charge(pf::Clock::now());
+        if(ft_last && now-ft_last>ft_limit){
+            ++ft_slow;std::fprintf(stderr,"frametime: %.1f ms at %.2f s\n",(now-ft_last)/1e6,now/1e9);
+            // where the frame's time went (the game thread's work kinds, ms; stages, ms)
+            static const char* work[]={"other","session","device_step","presentation","snapshot","world","objects","web","effects","raster","measured"};
+            static const char* stage[]={"logic_wait","picture_wait","photons","worker_join","object_scan","expand","upload","present","text","worker_a","worker_b"};
+            std::fprintf(stderr,"  work:");
+            for(unsigned i=0;i<unsigned(pf::Work::count);++i){const double ms=(pf::counters.exclusive_ns[i]-ft_work[i])/1e6;if(ms>=1)std::fprintf(stderr," %s %.1f",work[i],ms);}
+            std::fprintf(stderr,"\n  stage:");
+            for(unsigned i=0;i<pf::count;++i){const double ms=(pf::counters.us[i]-ft_stage[i])/1e3;if(ms>=1)std::fprintf(stderr," %s %.1f",stage[i],ms);}
+            std::fprintf(stderr,"\n");
+        }
+        ft_work=pf::counters.exclusive_ns;ft_stage=pf::counters.us;
         ft_last=now;
     }
+    std::array<int64_t,unsigned(tempest2000::profile::Work::count)> ft_work{};
+    std::array<int64_t,tempest2000::profile::count> ft_stage{};
     void fullscreen(){
         const bool on=!(SDL_GetWindowFlags(window)&SDL_WINDOW_FULLSCREEN);
         require(SDL_SetWindowFullscreen(window,on));

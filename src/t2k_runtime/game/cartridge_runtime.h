@@ -78,6 +78,7 @@ private:
     void resume_cpu();
     template<class A> void state(A&);
     void reset_graphics();
+    void restore_hud_pyramids();   // (collection)
     void ram_up_to_date();
     void configure_graphics();
     void input_updated() override;

@@ -120,13 +120,19 @@ P photon(Photon instance,uint id:SV_VertexID){
     float2 corner=float2(id&1,id>>1);
     float2 radius=4*abs(instance.weight)*float2(horizontal,1);
     P o;o.p=float4((instance.centre+(2*corner-1)*radius)*extent+origin,0,1);
-    o.uv=corner*255.999+float2(0,instance.weight<0?256:0);o.region=0;
+    o.uv=corner*255.999+float2(0,instance.weight<0?256:0);o.region=instance.weight<0?3:0;
     uint c=instance.tint;o.colour=float4(c>>24,(c>>16)&255,(c>>8)&255,c&255);
     return o;
 }
 float4 materialPixel(P p){
     float light;
-    if(p.region==0)light=profile.Load(int3(int2(p.uv),0));
+    // (collection) kept inside the star's own 256 x 256 block (3 = the starfield's, below it): with MSAA a pixel
+    // the quad only partly covers takes its value at its centre, outside the quad, and its right edge read the
+    // beam column next door - a thin line beside every star (owner, 2026-12-08).
+    if(p.region==0 || p.region==3){
+        const int base=p.region==3?256:0;
+        light=profile.Load(int3(clamp(int2(p.uv),int2(0,base),int2(255,base+255)),0));
+    }
     else {
         // Clamp the half-cap inside its own atlas region at the body join.
         float x=p.region==2?768.5:clamp(p.uv.x,256.5,767.5);
@@ -471,6 +477,7 @@ public:
     }
     bool groups_adjacent_faces()const override{return true;}
     bool layered_crt()const override{return materials.enhanced_crt;}
+    bool nested_layers()const override{return true;}   // (collection) scan_pages' loop over layered cells
     bool draw_page(tempest2000::RasterPage& raw,const tempest2000::PhotonField& f,unsigned scale,float horizontal)override{
         auto& page=static_cast<Page&>(raw);page.flatten_text();page.dirty=true;
         if(materials.enhanced_crt){
@@ -532,7 +539,9 @@ float4 pixel(float4 p:SV_Position):SV_Target{
     uint2 info=mapping.Load(int3(0,h-1,0));
     uint2 pos=uint2(p.xy),sub=pos%info.x;
     uint2 m=mapping.Load(int3(pos/info.x,0));
-    if(m.y&0x20000000u){
+    // (collection) a layered cell's lower record may itself be layered ("Excellent" over "1 MORE FOR WARP"):
+    // walked here, so the CPU never reads the pages back (two ~30 ms stalls at 4K). At most 4 deep (composite).
+    [loop]for(uint d=0;d<5 && (m.y&0x20000000u);++d){
         uint index=m.y&0x1fffffff;
         float4 top=layer(recordAt(index+1,w),sub,info.x,info.y,w);
         if(any(top.rgb>0))return top;
