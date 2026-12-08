@@ -1,6 +1,7 @@
 #include "framebuffer_colour.h"
 #include "render_profile.h"
 #include <thread>
+#include <algorithm>
 #include "native_buffers.h"
 #include "object_scanout.h"
 #include <cmath>
@@ -85,7 +86,7 @@ void NativeBuffers::clear(GameAddress a,unsigned rows){
         }
         for(auto& side:p->sides){
             if(!side || rows*scale_>=side->drawn_rows()){side.reset();continue;}
-            if(side.use_count()>1)side=side->clone();
+            if(side.use_count()>1){side=side->clone_without(0,rows*scale_);continue;}   // (collection)
             const PageRect rect{0,0,width*scale_,rows*scale_};
             side->erase(std::span(&rect,1));
         }
@@ -297,7 +298,32 @@ void NativeBuffers::end_text(GameAddress dest){
 void NativeBuffers::prepare_page(Page& p,bool writing){
     if(!p.gpu)return;
     if(p.text){p.gpu->finish_text(*p.text);p.text.reset();}
-    if((writing || !p.erased.empty()) && p.gpu.use_count()>1)p.gpu=p.gpu->clone();
+    if((writing || !p.erased.empty()) && p.gpu.use_count()>1){
+        // (collection) a shared page is copied without the widest band of rows about to be erased whole (that band
+        // starts blank; the erases inside it are dropped). Most copies were mostly erased at once: the copies and the
+        // clears were ~2.7 ms of the Steam Deck's ~10.5 a picture (DXVK runs a copy when the page is next touched,
+        // so the erases carried it).
+        unsigned band_top=0,band_rows=0;
+        if(!p.erased.empty()){
+            std::array<uint8_t,384*280> covered{};
+            for(const auto& r:p.erased){
+                if(r.left%scale_ || r.top%scale_ || r.right%scale_ || r.bottom%scale_)continue;   // whole cells only
+                const unsigned top=std::min(280u,r.top/scale_),bottom=std::min(280u,r.bottom/scale_);
+                const unsigned left=std::min(384u,r.left/scale_),right=std::min(384u,r.right/scale_);
+                for(unsigned y=top;y<bottom;++y)std::fill(covered.begin()+y*384+left,covered.begin()+y*384+right,uint8_t(1));
+            }
+            for(unsigned y=0,run=0;y<280;++y){
+                const bool full=std::all_of(covered.begin()+y*384,covered.begin()+(y+1)*384,[](uint8_t c){return c!=0;});
+                run=full?run+1:0;
+                if(run>band_rows){band_rows=run;band_top=y+1-run;}
+            }
+        }
+        if(band_rows){
+            const unsigned top=band_top*scale_,below=(band_top+band_rows)*scale_;
+            p.gpu=p.gpu->clone_without(top,below);
+            std::erase_if(p.erased,[&](const PageRect& r){return r.top>=top && r.bottom<=below;});
+        }else p.gpu=p.gpu->clone();
+    }
     if(!p.erased.empty()){p.gpu->erase(p.erased);p.erased.clear();}
 }
 void NativeBuffers::resolve(const GameMemory& m,unsigned n){

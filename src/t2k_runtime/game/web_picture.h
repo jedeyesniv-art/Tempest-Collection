@@ -67,6 +67,13 @@ struct RasterText {
 struct RasterPage {
     virtual ~RasterPage()=default;
     virtual std::shared_ptr<RasterPage> clone()=0;
+    // (collection) a copy whose sample rows [top, bottom) are blank: only the rest is copied (most copies are mostly
+    // erased at once - the Steam Deck's GPU time went to them).
+    virtual std::shared_ptr<RasterPage> clone_without(unsigned top,unsigned bottom){
+        auto copy=clone();
+        if(top<bottom){const PageRect band{0,top,0xffffu,bottom};copy->erase(std::span(&band,1));}
+        return copy;
+    }
     virtual unsigned drawn_rows() const=0;
     virtual std::shared_ptr<RasterText> begin_text(unsigned,unsigned){return {};}
     virtual void finish_text(RasterText&){}
