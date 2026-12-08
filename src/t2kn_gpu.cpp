@@ -39,6 +39,10 @@ struct TargetScope {
 
 class Gpu;
 
+// Counts of the costly calls (T2KN_GPU_STATS=1: logged when the rasterizer goes).
+struct Stats { uint64_t pages = 0, clones = 0, draws = 0, texts = 0, erases = 0, reads = 0, downloads = 0, scans = 0; };
+Stats g_stats;
+
 struct Picture final : RasterPicture {
   SDL_Renderer* ren = nullptr;
   SDL_Texture* tex = nullptr;
@@ -47,6 +51,7 @@ struct Picture final : RasterPicture {
     if (tex) SDL_DestroyTexture(tex);
   }
   void download(std::vector<uint32_t>& rgb) const override {
+    ++g_stats.downloads;
     rgb.assign(size_t(width) * height, 0);
     TargetScope target(ren, tex);
     SDL_Surface* s = SDL_RenderReadPixels(ren, nullptr);
@@ -94,6 +99,8 @@ class Gpu final : public TriangleRasterizer {
   SDL_Renderer* ren;
   SDL_GPUDevice* device;
   Style style = Style::frogacuda;
+  Look look;
+  std::array<SDL_Texture*, 7> soft{};   // dot shapes: 0 a cone (stars), 1..6 a solid disc with a soft rim (0.3 .. 0.9 solid)
   SDL_GPURenderState* glow = nullptr;
   SDL_GPUShader* glow_shader = nullptr;
   SDL_GPUShader* scan_shader = nullptr;
@@ -112,6 +119,11 @@ class Gpu final : public TriangleRasterizer {
 
   Gpu(SDL_Renderer* r, SDL_GPUDevice* d) : ren(r), device(d) {}
   ~Gpu() override {
+    if (SDL_getenv("T2KN_GPU_STATS"))
+      SDL_Log("t2kn_gpu: pages %llu clones %llu draws %llu texts %llu erases %llu reads %llu downloads %llu scans %llu",
+              (unsigned long long)g_stats.pages, (unsigned long long)g_stats.clones, (unsigned long long)g_stats.draws,
+              (unsigned long long)g_stats.texts, (unsigned long long)g_stats.erases, (unsigned long long)g_stats.reads,
+              (unsigned long long)g_stats.downloads, (unsigned long long)g_stats.scans);
     for (auto& [key, state] : scan_states) SDL_DestroyGPURenderState(state);
     if (glow) SDL_DestroyGPURenderState(glow);
     if (scan_shader) SDL_ReleaseGPUShader(device, scan_shader);
@@ -119,6 +131,8 @@ class Gpu final : public TriangleRasterizer {
     if (point) SDL_ReleaseGPUSampler(device, point);
     for (auto& [s, t] : free_pages) SDL_DestroyTexture(t);
     for (SDL_Texture* t : {white, blank, map, ink})
+      if (t) SDL_DestroyTexture(t);
+    for (SDL_Texture* t : soft)
       if (t) SDL_DestroyTexture(t);
   }
 
@@ -151,6 +165,23 @@ class Gpu final : public TriangleRasterizer {
     SDL_UpdateTexture(white, nullptr, &one, 4);
     SDL_UpdateTexture(blank, nullptr, &none, 4);
     SDL_SetTextureScaleMode(white, SDL_SCALEMODE_NEAREST);
+    // our dot shapes (remaster.cpp DrawDots)
+    constexpr int kN = 64;
+    std::vector<uint32_t> px(kN * kN);
+    for (int t = 0; t < int(soft.size()); ++t) {
+      const float solid = t == 0 ? 0.f : 0.3f + 0.6f * float(t - 1) / float(soft.size() - 2);
+      for (int y = 0; y < kN; ++y)
+        for (int x = 0; x < kN; ++x) {
+          const float dx = (x + 0.5f) / kN * 2 - 1, dy = (y + 0.5f) / kN * 2 - 1, d = std::sqrt(dx * dx + dy * dy);
+          const float al = std::clamp(t == 0 ? 1 - d : (1 - d) / (1 - solid), 0.f, 1.f);
+          px[size_t(y) * kN + x] = uint32_t(al * 255.f + 0.5f) << 24 | 0xFFFFFFu;
+        }
+      soft[t] = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, kN, kN);
+      if (!soft[t]) return false;
+      SDL_UpdateTexture(soft[t], nullptr, px.data(), kN * 4);
+      SDL_SetTextureScaleMode(soft[t], SDL_SCALEMODE_LINEAR);
+      SDL_SetTextureBlendMode(soft[t], SDL_BLENDMODE_BLEND);
+    }
     additive = SDL_ComposeCustomBlendMode(SDL_BLENDFACTOR_ONE, SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_ADD,
                                           SDL_BLENDFACTOR_ONE, SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_ADD);
     return true;
@@ -187,6 +218,7 @@ class Gpu final : public TriangleRasterizer {
   std::shared_ptr<Page> NewPage(unsigned scale, SDL_Texture* copy_of = nullptr) {
     SDL_Texture* t = TakeTexture(scale);
     if (!t) return {};
+    ++(copy_of ? g_stats.clones : g_stats.pages);
     TargetScope target(ren, t);
     if (copy_of) {
       SDL_SetTextureBlendMode(copy_of, SDL_BLENDMODE_NONE);
@@ -203,8 +235,9 @@ class Gpu final : public TriangleRasterizer {
 
   bool draw_page(RasterPage& raw, const PhotonField& f, unsigned scale, float horizontal) override {
     auto& page = static_cast<Page&>(raw);
+    ++g_stats.draws;
     TargetScope target(ren, page.tex);
-    const float bottom = DrawField(f, float(scale), horizontal);
+    const float bottom = style == Style::remaster ? DrawOurs(f, float(scale), horizontal) : DrawField(f, float(scale), horizontal);
     page.bottom = std::max(page.bottom, unsigned(std::clamp(bottom, 0.f, float(kHeight * scale))));
     return true;
   }
@@ -212,6 +245,7 @@ class Gpu final : public TriangleRasterizer {
   std::shared_ptr<RasterPicture> scan_pages(const std::array<RasterPage*, 3>& layers,
                                             const std::array<RasterPage*, 6>& sides, std::span<const uint32_t> records,
                                             unsigned w, unsigned h, unsigned scale) override {
+    ++g_stats.scans;
     // the map: `w` records a row, two texels a record
     const size_t count = records.size() / 2;
     const int rows = int((count + w - 1) / w);
@@ -272,7 +306,208 @@ class Gpu final : public TriangleRasterizer {
   // CPU tiles: not offered (his CPU path draws them).
   bool rasterize(std::span<const WebTriangle>, unsigned, TriangleTile&) override { return false; }
 
-  // ---- drawing a field
+  // ---- Style::remaster: our renderer's look (remaster.cpp: DrawDots, DrawTris, DrawLineList, GlowDisc ...), by role.
+  // Our order: stars (soft cones), the web's panels, lines (feathered), solids, enemy bullet halos, lightning (glow
+  // + hot core), particles (solid discs, soft rim) with the power-ups' halos. Page pixels: `scale` a cell; `horizontal`
+  // = the cell's display width over its height, so round things are drawn wider by it to look round.
+  static SDL_FColor Cry(unsigned chroma, float shade) {
+    const auto c = decode_jaguar_colour(uint16_t((chroma << 8) | unsigned(std::clamp(shade, 0.f, 255.f) + .5f)));
+    return {c.red / 255.f, c.green / 255.f, c.blue / 255.f, 1};
+  }
+  struct Ours {
+    Gpu& g;
+    float scale, horizontal, lowest = 0;
+    std::vector<SDL_Vertex> v;
+    float X(float x) const { return (x + .5f) * scale; }
+    float Y(float y) const { return (y + .5f) * scale; }
+    void Put(float x, float y, SDL_FColor c, float u = 0, float w = 0) {
+      v.push_back({{x, y}, c, {u, w}});
+      lowest = std::max(lowest, y);
+    }
+    void Flush(SDL_BlendMode mode, SDL_Texture* tex = nullptr) {
+      if (v.empty()) return;
+      if (tex) SDL_SetTextureBlendMode(tex, mode);
+      else SDL_SetRenderDrawBlendMode(g.ren, mode);
+      SDL_RenderGeometry(g.ren, tex, v.data(), int(v.size()), nullptr, 0);
+      v.clear();
+    }
+    // A line: a solid core `core` page px each side of the centre, a `feather` px fade each side (DrawLineList),
+    // ends extended by the core so joined segments meet. Additive lines fade by colour (premultiplied).
+    void Line(float x0, float y0, float x1, float y1, SDL_FColor c0, SDL_FColor c1, float core, float feather, float alpha,
+              bool add, float whiten = 0) {
+      x0 = X(x0) / horizontal, y0 = Y(y0), x1 = X(x1) / horizontal, y1 = Y(y1);   // in round space
+      const float dx = x1 - x0, dy = y1 - y0, len = std::sqrt(dx * dx + dy * dy);
+      if (len < 0.01f) return;
+      auto col = [&](SDL_FColor c, float a) {
+        auto ch = [&](float x) { return x + (1 - x) * whiten; };
+        c = {ch(c.r), ch(c.g), ch(c.b), a * alpha};
+        return add ? SDL_FColor{c.r * c.a, c.g * c.a, c.b * c.a, 1} : c;
+      };
+      const float ux = -dy / len, uy = dx / len, ex = dx / len * core, ey = dy / len * core, o = core + feather;
+      x0 -= ex, y0 -= ey, x1 += ex, y1 += ey;
+      const SDL_FColor a_in = col(c0, 1), a_out = col(c0, 0), b_in = col(c1, 1), b_out = col(c1, 0);
+      const float offs[4] = {o, core, -core, -o};
+      const SDL_FColor ac[4] = {a_out, a_in, a_in, a_out}, bc[4] = {b_out, b_in, b_in, b_out};
+      for (int k = 0; k < 3; ++k) {
+        const float p = offs[k], q = offs[k + 1];
+        auto A = [&](float d, SDL_FColor c) { Put((x0 + ux * d) * horizontal, y0 + uy * d, c); };
+        auto B = [&](float d, SDL_FColor c) { Put((x1 + ux * d) * horizontal, y1 + uy * d, c); };
+        A(p, ac[k]), A(q, ac[k + 1]), B(p, bc[k]);
+        A(q, ac[k + 1]), B(q, bc[k + 1]), B(p, bc[k]);
+      }
+    }
+    // A textured dot (our soft shapes), radius r page px.
+    void Dot(float x, float y, float r, SDL_FColor c) {
+      const float cx = X(x), cy = Y(y), rx = r * horizontal;
+      Put(cx - rx, cy - r, c, 0, 0), Put(cx + rx, cy - r, c, 1, 0), Put(cx - rx, cy + r, c, 0, 1);
+      Put(cx + rx, cy - r, c, 1, 0), Put(cx + rx, cy + r, c, 1, 1), Put(cx - rx, cy + r, c, 0, 1);
+    }
+    // An additive radial glow (GlowDisc): colour x a at the centre, 45% at 0.4 of the radius, 0 at the rim.
+    void Glow(float x, float y, float r, SDL_FColor c, float a) {
+      constexpr int kSeg = 20;
+      const float cx = X(x), cy = Y(y), rm = r * .4f;
+      const SDL_FColor in{c.r * a, c.g * a, c.b * a, 1}, mid{in.r * .45f, in.g * .45f, in.b * .45f, 1}, out{0, 0, 0, 1};
+      for (int k = 0; k < kSeg; ++k) {
+        const float a0 = k * 2 * float(M_PI) / kSeg, a1 = (k + 1) * 2 * float(M_PI) / kSeg;
+        const float c0 = std::cos(a0) * horizontal, s0 = std::sin(a0), c1 = std::cos(a1) * horizontal, s1 = std::sin(a1);
+        Put(cx, cy, in), Put(cx + c0 * rm, cy + s0 * rm, mid), Put(cx + c1 * rm, cy + s1 * rm, mid);
+        Put(cx + c0 * rm, cy + s0 * rm, mid), Put(cx + c0 * r, cy + s0 * r, out), Put(cx + c1 * rm, cy + s1 * rm, mid);
+        Put(cx + c1 * rm, cy + s1 * rm, mid), Put(cx + c0 * r, cy + s0 * r, out), Put(cx + c1 * r, cy + s1 * r, out);
+      }
+    }
+    SDL_FColor Colour(const WebTriangle& t, unsigned i) const {
+      return Cry(t.multicolour ? t.vertex_chroma[i] : t.chroma, t.points[i].shade);
+    }
+    void Triangle(const WebTriangle& t) {
+      for (unsigned i = 0; i < 3; ++i) Put(X(t.points[i].x), Y(t.points[i].y), Colour(t, i));
+    }
+    // FattenShot: a band `r` cells wide each side of every edge (ends extended by r), like a stroked polygon, so
+    // the bullets' hair-thin slivers read as the solid blobs the Jaguar's coarse pixels made of them.
+    void Fatten(const WebTriangle& t, float r) {
+      for (unsigned k = 0; k < 3; ++k) {
+        const unsigned j = (k + 1) % 3;
+        const auto &a = t.points[k], &b = t.points[j];
+        float dx = (b.x - a.x) / horizontal, dy = b.y - a.y;   // round space
+        const float len = std::sqrt(dx * dx + dy * dy);
+        if (len < 1e-4f) continue;
+        dx /= len, dy /= len;
+        const float nx = -dy * r * horizontal, ny = dx * r, ex = dx * r * horizontal, ey = dy * r;
+        const float ax = a.x - ex, ay = a.y - ey, bx = b.x + ex, by = b.y + ey;
+        const SDL_FColor ca = Colour(t, k), cb = Colour(t, j);
+        Put(X(ax + nx), Y(ay + ny), ca), Put(X(bx + nx), Y(by + ny), cb), Put(X(bx - nx), Y(by - ny), cb);
+        Put(X(ax + nx), Y(ay + ny), ca), Put(X(bx - nx), Y(by - ny), cb), Put(X(ax - nx), Y(ay - ny), ca);
+      }
+    }
+  };
+
+  float DrawOurs(const PhotonField& f, float scale, float horizontal) {
+    Ours o{*this, scale, horizontal};
+    const Look& k = look;
+    auto is_dot = [](DrawRole r) { return r != DrawRole::starfield && r != DrawRole::other && r != DrawRole::sprite; };
+    // stars: a soft cone, full colour in the middle
+    for (const auto& p : f.stars)
+      if (!is_dot(p.role) && p.role != DrawRole::sprite)
+        o.Dot(p.x, p.y, std::max(1.2f, scale * .7f * p.weight), Cry(p.colour >> 8, float(p.colour & 255)));
+    o.Flush(SDL_BLENDMODE_BLEND, soft[0]);
+    // the web's panels
+    for (const auto& t : f.web.triangles)
+      if (t.role == DrawRole::web) o.Triangle(t);
+    o.Flush(SDL_BLENDMODE_NONE);
+    // lines: the web and wireframes (the game's thin vectors 0.6 of the width)
+    for (const auto& b : f.web.beams) {
+      if (b.role == DrawRole::bolt) continue;
+      const float core = std::max(.5f, k.line_width * (b.weight >= 1.5f ? 1.f : .6f) * scale * .5f - .5f);
+      o.Line(b.first.x, b.first.y, b.last.x, b.last.y, Cry(b.chroma, b.first.shade), Cry(b.chroma, b.last.shade), core, 1, 1, false);
+    }
+    o.Flush(SDL_BLENDMODE_BLEND);
+    // solids: enemies, the claw, bullets (grown so they read)
+    for (const auto& t : f.web.triangles)
+      if (t.role != DrawRole::web) {
+        o.Triangle(t);
+        if (t.role == DrawRole::enemy_shot && k.shot_size > 0) o.Fatten(t, k.shot_size);
+      }
+    o.Flush(SDL_BLENDMODE_NONE);
+    // enemy bullet halos (AddShotGlow, DrawShotGlows): a bullet = its slivers' triangles in a row, close together; its halo is
+    // centred on it, sized by its extent, in its brightest colour lifted to full (a far bullet still shows), plus
+    // a tight hot core
+    if (k.shot_glow > 0) {
+      const float g = k.shot_glow;
+      const auto& tris = f.web.triangles;
+      for (size_t i = 0; i < tris.size();) {
+        if (tris[i].role != DrawRole::enemy_shot) { ++i; continue; }
+        float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+        SDL_FColor best{0, 0, 0, 1};
+        float most = 0;
+        size_t j = i;
+        for (; j < tris.size() && tris[j].role == DrawRole::enemy_shot; ++j) {
+          float a0 = 1e9f, b0 = 1e9f, a1 = -1e9f, b1 = -1e9f;
+          for (auto& p : tris[j].points) a0 = std::min(a0, p.x), a1 = std::max(a1, p.x), b0 = std::min(b0, p.y), b1 = std::max(b1, p.y);
+          if (j > i && (a0 > x1 + 24 || a1 < x0 - 24 || b0 > y1 + 24 || b1 < y0 - 24)) break;   // the next bullet
+          x0 = std::min(x0, a0), x1 = std::max(x1, a1), y0 = std::min(y0, b0), y1 = std::max(y1, b1);
+          for (unsigned v = 0; v < 3; ++v) {
+            const SDL_FColor c = o.Colour(tris[j], v);
+            const float m = std::max({c.r, c.g, c.b});
+            if (m > most) most = m, best = c;
+          }
+        }
+        if (most > 0) {
+          const SDL_FColor full{best.r / most, best.g / most, best.b / most, 1};
+          const float cx = (x0 + x1) * .5f, cy = (y0 + y1) * .5f, size = std::max(x1 - x0, y1 - y0) * .5f;
+          o.Glow(cx, cy, std::max(size, 2.5f) * (2 + 1.5f * g) * scale, full, std::min(1.f, .6f * g));
+          o.Glow(cx, cy, std::max(size, 1.5f) * 2 * scale, full, std::min(1.f, .8f * g));
+        }
+        i = j;
+      }
+      o.Flush(SDL_BLENDMODE_ADD);
+    }
+    // lightning: a wide additive glow, then a hot whitened core
+    auto bolts = [&](float width, float feather, float alpha, bool add, float whiten) {
+      for (const auto& b : f.web.beams)
+        if (b.role == DrawRole::bolt)
+          o.Line(b.first.x, b.first.y, b.last.x, b.last.y, Cry(b.chroma, b.first.shade), Cry(b.chroma, b.last.shade),
+                 std::max(.5f, width * scale * .5f - feather * .5f), feather, alpha, add, whiten);
+      o.Flush(add ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_BLEND);
+    };
+    if (k.bolt_glow) {
+      const float bw = std::max(k.bolt_width, 1.f);
+      bolts(bw * 2.5f, bw * 2.5f * scale, .35f, true, 0);
+      bolts(bw * 1.2f, bw * scale, .5f, true, 0);
+    }
+    bolts(k.bolt_width > 0 ? k.bolt_width : k.line_width * .6f, 1, 1, false, k.bolt_glow ? .35f : 0);
+    // sprites' pixels: solid squares
+    for (const auto& p : f.stars)
+      if (p.role == DrawRole::sprite) {
+        const SDL_FColor c = Cry(p.colour >> 8, float(p.colour & 255));
+        const float s = p.weight * scale * .5f, cx = o.X(p.x), cy = o.Y(p.y);
+        o.Put(cx - s, cy - s, c), o.Put(cx + s, cy - s, c), o.Put(cx - s, cy + s, c);
+        o.Put(cx + s, cy - s, c), o.Put(cx + s, cy + s, c), o.Put(cx - s, cy + s, c);
+      }
+    o.Flush(SDL_BLENDMODE_NONE);
+    // particles: solid discs with a 1 px soft rim (the rim's share picks the shape); power-ups kept bright
+    std::array<std::vector<SDL_Vertex>, 7> dots;
+    for (const auto& p : f.stars) {
+      if (!is_dot(p.role)) continue;
+      float shade = float(p.colour & 255);
+      if (p.role == DrawRole::power_up) shade = std::max(shade, k.pup_floor * 255);
+      float size = p.weight * k.particle;
+      if (p.role == DrawRole::spawn) size *= k.spawn * (2.f / 3.f);
+      const float ri = std::max(.7f, scale * .5f * size), r = ri + 1;
+      const int t = 1 + std::clamp(int(std::lround((ri / r - .3f) / .6f * 5)), 0, 5);
+      o.Dot(p.x, p.y, r, Cry(p.colour >> 8, shade));
+      dots[t].insert(dots[t].end(), o.v.end() - 6, o.v.end());
+      o.v.resize(o.v.size() - 6);
+    }
+    for (int t = 1; t < 7; ++t) std::swap(o.v, dots[t]), o.Flush(SDL_BLENDMODE_BLEND, soft[t]), std::swap(o.v, dots[t]);
+    if (k.pup_glow > 0) {
+      for (const auto& p : f.stars)
+        if (p.role == DrawRole::power_up)
+          o.Glow(p.x, p.y, (2.5f + 1.5f * k.pup_glow) * scale, Cry(p.colour >> 8, 255), std::min(1.f, .35f * k.pup_glow));
+      o.Flush(SDL_BLENDMODE_ADD);
+    }
+    return o.lowest + 4 * scale;
+  }
+
+  // ---- drawing a field (Frogacuda's style)
   // Frogacuda's style (TriangleGpu::draw): stars as additive glow, then the triangles (opaque), then the beams as
   // additive glow. Returns the lowest page row touched (page pixels).
   float DrawField(const PhotonField& f, float scale, float horizontal) {
@@ -353,6 +588,7 @@ void Page::finish_text(RasterText& raw) {
   auto& text = static_cast<Text&>(raw);
   const auto& b = text.bounds;
   if (b.right <= b.left || b.bottom <= b.top) return;
+  ++g_stats.texts;
   SDL_Renderer* ren = owner.ren;
   if (!owner.ink || owner.ink_w != int(text.w) || owner.ink_h != int(text.h)) {
     if (owner.ink) SDL_DestroyTexture(owner.ink);
@@ -374,6 +610,7 @@ void Page::finish_text(RasterText& raw) {
 
 void Page::erase(std::span<const PageRect> areas) {
   SDL_Renderer* ren = owner.ren;
+  ++g_stats.erases;
   TargetScope target(ren, tex);
   SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
   SDL_SetRenderDrawColor(ren, 0, 0, 0, 0);
@@ -386,6 +623,7 @@ void Page::erase(std::span<const PageRect> areas) {
 void Page::read(const std::function<void(const uint32_t*, size_t)>& consume) {
   SDL_Renderer* ren = owner.ren;
   TargetScope target(ren, tex);
+  ++g_stats.reads;
   SDL_Surface* s = SDL_RenderReadPixels(ren, nullptr);
   if (!s) throw std::runtime_error(std::string("GPU page read failed: ") + SDL_GetError());
   SDL_Surface* c = SDL_ConvertSurface(s, SDL_PIXELFORMAT_ARGB8888);
@@ -413,8 +651,8 @@ std::unique_ptr<TriangleRasterizer> Create(SDL_Renderer* renderer) {
   return gpu;
 }
 
-void SetStyle(TriangleRasterizer& r, Style s) {
-  if (auto* g = dynamic_cast<Gpu*>(&r)) g->style = s;
+void SetStyle(TriangleRasterizer& r, Style s, const Look& look) {
+  if (auto* g = dynamic_cast<Gpu*>(&r)) g->style = s, g->look = look;
 }
 
 SDL_Texture* PictureTexture(const RasterPicture& p) {

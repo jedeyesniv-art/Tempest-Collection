@@ -69,7 +69,23 @@ struct Collection : Window {
     bool new_engine()const{return sdl_raster && remaster_graphics() && settings::Num("t2k_remaster_engine",0)!=0;}
     bool enhanced_graphics()const override{return (settings::Num("t2k_enhanced",1)==1 && !gpu_renderer) || new_engine();}
     bool gpu_frames()const override{return new_engine() || Window::gpu_frames();}
-    TriangleRasterizer* triangle_renderer()override{return new_engine()?sdl_raster.get():Window::triangle_renderer();}
+    TriangleRasterizer* triangle_renderer()override{
+        if(!new_engine())return Window::triangle_renderer();
+        t2kn_gpu::Look look;   // the Remaster menu's fine-tuning
+        look.line_width=float(settings::Num("remaster_line_width",1.5));
+        look.particle=float(settings::Num("remaster_particle_size",1.4));
+        look.spawn=float(settings::Num("remaster_spawn_size",2.5));
+        look.bolt_width=float(settings::Num("remaster_bolt_width",2.0));
+        look.bolt_glow=settings::Num("remaster_bolt_glow",1)!=0;
+        look.shot_glow=float(settings::Num("remaster_shot_glow",0.5));
+        look.shot_size=float(settings::Num("remaster_shot_size",0.5));
+        look.pup_floor=float(settings::Num("remaster_pup_floor",0.7));
+        look.pup_glow=float(settings::Num("remaster_pup_glow",1.0));
+        // (T2KN_ENGINE_STYLE=frogacuda: his look on this back end, to compare with his Direct3D 11)
+        const char* s=SDL_getenv("T2KN_ENGINE_STYLE");
+        t2kn_gpu::SetStyle(*sdl_raster,s && !SDL_strcmp(s,"frogacuda")?t2kn_gpu::Style::frogacuda:t2kn_gpu::Style::remaster,look);
+        return sdl_raster.get();
+    }
     FrameImage last_frame;   // new engine: the picture shown last (repaints)
     void present_frame(){
         SDL_Texture* tex=last_frame.gpu?t2kn_gpu::PictureTexture(*last_frame.gpu):nullptr;

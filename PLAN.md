@@ -56,11 +56,20 @@ PLAN (each step leaves every Graphics choice working):
    roles): in play every primitive has a role - starfield / web beams + panels / enemy / enemy_shot / claw /
    power_up / spawn / particle. Not yet tagged: bonus-round and title starfields (title_screen, bonus_course),
    text, the expansion sprites. Pictures check: 18000 + 18000 identical.
-2. Our back end: "Remaster" as a second implementation of his TriangleRasterizer (draw_page / draw_shot / ...)
-   that draws each kind our way (reusing remaster.cpp's drawing: DrawTris, DrawDots, DrawLineList, glows), and our
-   melt as a FeedbackShader. Renderer question: his pages + scan_pages are Direct3D 11; ours + CRT are SDL GPU
-   (D3D12 / Vulkan). Either port our shaders to D3D11 or move his page / scan code to SDL GPU (portable: Vulkan,
-   Linux) - ask Frogacuda which he'd rather.
+2. Our back end - DONE 2026-12-08 (owner: SDL GPU, D3D12 / Vulkan; his D3D11 stays as it is). src/t2kn_gpu.{h,cpp}:
+   his TriangleRasterizer on the SDL_Renderer: pages = render targets (pooled), his photon glow (shader t2kn_glow:
+   his atlas profile computed), his cell-by-cell scanout (t2kn_scan: the map as ARGB texels, 3 pages + 6 side
+   pages bound per render state), text flattened into the page (his RasterText = the dancing purple text / yak:
+   a render to texture, Frogacuda). Style separate from drawing: Style::frogacuda (his look; vs his D3D11 Enhanced:
+   mean 0.3/255 on lit pixels, 0.2% differ > 8 = edge antialiasing) and Style::remaster (ours by role: soft-cone
+   stars, web panels, feathered lines at remaster_line_width, solids, bullets fattened + one halo a bullet,
+   lightning glow + whitened core, particle discs with soft rims, power-up floor + halos; the fine-tune settings
+   come in as a Look). Opt-in: setting t2k_remaster_engine=1 under Graphics Remaster (T2KN_ENGINE_STYLE=frogacuda:
+   his look on it). Same states vs the bridge: play, bullets, death zoom, warp, title all match closely. Not
+   drawn by it yet (his CPU fallbacks): draw_blade (heated claw), draw_shot, ground_plane (bonus); no melt
+   FeedbackShader yet. CPU 50 s attract 1080p: bridge 6.6 s, new 15.0 s (11.0 at 60 Hz cap), his D3D11 17.9 s -
+   the rest is his pipeline's own work (300 page clones / s ...; T2KN_GPU_STATS=1 counts). Not seen yet: power-
+   ups, superzapper lightning, bonus rounds (scripted play doesn't reach them).
 3. Layers: draw kinds to separate targets, composite them, then per-layer CRT effects.
 4. Our window extras (HUD corners, melt choices) on top; compare with t2k.exe's Remaster screen by screen.
 5. Remove the bridge: gpu_capture, CallerScope, draw_vex / draw_solid / draw_caller, scan_skip, the source_location
