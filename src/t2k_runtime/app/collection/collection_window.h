@@ -1,4 +1,5 @@
 #pragma once
+#include "t2kn_sampler.h"
 #include "desktop_window.h"
 #include "bonus_course.h"
 #include "collection_input.h"
@@ -99,8 +100,9 @@ struct Collection : Window {
     // outside present_frame (the game's steps, its drawing) and inside it (our scan-out, CRT, present + vsync).
     uint64_t ft_last=0,ft_frames=0,ft_slow=0;
     const bool ft_on=SDL_getenv("T2KN_FRAMETIMES")!=nullptr;
+    const uint64_t ft_limit=uint64_t((ft_on && SDL_atof(SDL_getenv("T2KN_FRAMETIMES"))>1?SDL_atof(SDL_getenv("T2KN_FRAMETIMES")):20)*1e6);   // =MS: the threshold (0 / 1: 20 ms)
     void present_frame(){
-        const uint64_t ft_in=SDL_GetTicksNS();
+        const uint64_t ft_in=SDL_GetTicksNS();ft_in_now=ft_in;ft_crt=ft_flip=ft_before=0;ft_path="hi-res";
         struct FtScope{Collection& c;uint64_t in;~FtScope(){c.frame_time(in);}} ft_scope{*this,ft_in};
         SDL_Texture* tex=last_frame.gpu?t2kn_gpu::PictureTexture(*last_frame.gpu):nullptr;
         if(!tex)return;
@@ -117,21 +119,26 @@ struct Collection : Window {
         crt::LoadSettings();
         SDL_Texture* feed=light_trails()?t2kn_gpu::LightTexture(*last_frame.gpu):nullptr;
         // the CRT is Remaster's (owner: his Enhanced is shown plain)
+        const uint64_t t0=SDL_GetTicksNS();
         if(remaster_engine() && crt::Mode()>0)crt::DrawPicture(renderer,tex,dst,float(cells),float(rows),feed);
         else SDL_RenderTexture(renderer,tex,nullptr,&dst);
+        const uint64_t t1=SDL_GetTicksNS();
         if(menu::Shown())menu::Draw(renderer,ww,wh);
         menu::DrawToast(renderer,ww,wh,SDL_GetTicksNS());
         take_winshot();
         require(SDL_RenderPresent(renderer));
+        ft_crt=(t1-t0)/1e6;ft_flip=(SDL_GetTicksNS()-t1)/1e6;ft_before=(t0-ft_in_now)/1e6;
     }
+    double ft_crt=0,ft_flip=0,ft_before=0;const char* ft_path="";uint64_t ft_in_now=0;
     void frame_time(uint64_t in){
+        t2kn_sampler::Mark();
         if(!ft_on)return;
         const uint64_t out=SDL_GetTicksNS();
         ++ft_frames;
-        if(ft_last && out-ft_last>20000000){
+        if(ft_last && out-ft_last>ft_limit){
             ++ft_slow;
-            std::fprintf(stderr,"frametime: %.1f ms (game %.1f, present %.1f) at %.2f s; back end:%s\n",(out-ft_last)/1e6,
-                         (in-ft_last)/1e6,(out-in)/1e6,out/1e9,t2kn_gpu::TakeTimes().c_str());
+            std::fprintf(stderr,"frametime: %.1f ms %s (game %.1f, present %.1f [setup %.1f crt %.1f flip %.1f]) at %.2f s; back end:%s\n",
+                         (out-ft_last)/1e6,ft_path,(in-ft_last)/1e6,(out-in)/1e6,ft_before,ft_crt,ft_flip,out/1e9,t2kn_gpu::TakeTimes().c_str());
         }else t2kn_gpu::TakeTimes();
         ft_last=out;
     }
@@ -245,7 +252,9 @@ struct Collection : Window {
         return true;
     }
     void display_picture(std::span<const uint16_t> cry) override{
+        const uint64_t ft_in=SDL_GetTicksNS();
         if(!present_remaster(cry) && !present_original(cry))Window::display_picture(cry);
+        if(enhanced_graphics()){ft_crt=ft_flip=ft_before=0;ft_path="plain";frame_time(ft_in);}   // the plain picture his engine shows when no hi-res page is on screen
     }
     // T2KN_WINSHOT=N:file.bmp,... (tests): the window as presented after N vertical blanks (any Graphics).
     std::vector<std::pair<uint64_t,std::string>> winshots;

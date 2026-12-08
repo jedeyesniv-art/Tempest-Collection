@@ -38,18 +38,21 @@ SDL_GPUTexture* GpuTexture(SDL_Texture* t) {
 }
 
 // Sets a render target for a scope and puts the previous one back.
+unsigned g_targets = 0;
+unsigned g_freed[5] = {};   // textures let go per picture: pages, map, upload, logo, ink (T2KN_FRAMETIMES)   // render target changes (T2KN_FRAMETIMES)
 struct TargetScope {
   SDL_Renderer* ren;
   SDL_Texture* was;
-  TargetScope(SDL_Renderer* r, SDL_Texture* t) : ren(r), was(SDL_GetRenderTarget(r)) { SDL_SetRenderTarget(r, t); }
+  TargetScope(SDL_Renderer* r, SDL_Texture* t) : ren(r), was(SDL_GetRenderTarget(r)) { SDL_SetRenderTarget(r, t); ++g_targets; }
   ~TargetScope() { SDL_SetRenderTarget(ren, was); }
 };
 
 class Gpu;
 
 // Time spent per kind of call (T2KN_FRAMETIMES: reported with each slow picture, then reset).
-enum TimeKind { kDraw, kScan, kText, kRead, kErase, kNew, kStore, kFeedback, kSpecial, kKinds };
+enum TimeKind { kDraw, kScan, kText, kRead, kErase, kNew, kStore, kFeedback, kSpecial, kUpload, kKinds };
 uint64_t g_time[kKinds] = {};
+unsigned g_new_states = 0, g_new_textures = 0;   // made since the last report
 struct Timed {
   TimeKind k;
   uint64_t t0 = SDL_GetTicksNS();
@@ -129,11 +132,21 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
   SDL_GPUSampler* point = nullptr;
   SDL_Texture* white = nullptr;   // the textured vertex path (uv passed through); triangles' colour x white
   SDL_Texture* blank = nullptr;   // an unused page binding
-  SDL_Texture* map = nullptr;     // the scan map (two texels a record)
+  // The scan maps (two texels a record), a few per width, used in turn: a picture scans at more than one width
+  // (pages, sides), and one shared map was re-made and re-filled between draws still queued (a driver stall).
+  struct ScanMap {
+    SDL_Texture* tex = nullptr;
+    int h = 0;
+  };
+  std::map<int, std::array<ScanMap, 4>> maps;
+  std::map<int, unsigned> map_turn;
   SDL_Texture* ink = nullptr;     // text upload
-  int map_w = 0, map_h = 0, ink_w = 0, ink_h = 0;
+  int ink_w = 0, ink_h = 0;
   std::vector<uint32_t> map_rows;
   std::map<std::array<SDL_GPUTexture*, 9>, SDL_GPURenderState*> scan_states;
+  std::map<std::array<SDL_GPUTexture*, 9>, uint64_t> scan_used;   // the scan that last used it
+  uint64_t scan_count = 0;
+  std::vector<SDL_GPURenderState*> warm_states;   // WarmPipelines' own (kept to the end: drawn with at start-up)
   std::vector<std::pair<unsigned, SDL_Texture*>> free_pages;   // (scale, texture)
   std::vector<std::shared_ptr<Picture>> pictures;
   // feedback: his pass's shader, its render states by prior picture, the inputs held for evaluate
@@ -172,6 +185,7 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
               (unsigned long long)g_stats.texts, (unsigned long long)g_stats.erases, (unsigned long long)g_stats.reads,
               (unsigned long long)g_stats.downloads, (unsigned long long)g_stats.scans);
     for (auto& [key, state] : scan_states) SDL_DestroyGPURenderState(state);
+    for (SDL_GPURenderState* state : warm_states) SDL_DestroyGPURenderState(state);
     for (auto& [key, state] : feedback_states) SDL_DestroyGPURenderState(state);
     if (feedback_shader) SDL_ReleaseGPUShader(device, feedback_shader);
     for (SDL_Texture* t : {fb_upload[0], fb_upload[1], logo, ground_art, menu_art, menu_lines, smooth})
@@ -186,7 +200,10 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
     if (glow_shader) SDL_ReleaseGPUShader(device, glow_shader);
     if (point) SDL_ReleaseGPUSampler(device, point);
     for (auto& [s, t] : free_pages) SDL_DestroyTexture(t);
-    for (SDL_Texture* t : {white, blank, map, ink})
+    for (auto& [w, ring] : maps)
+      for (auto& m : ring)
+        if (m.tex) SDL_DestroyTexture(m.tex);
+    for (SDL_Texture* t : {white, blank, ink})
       if (t) SDL_DestroyTexture(t);
     for (SDL_Texture* t : soft)
       if (t) SDL_DestroyTexture(t);
@@ -261,7 +278,73 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
     }
     additive = SDL_ComposeCustomBlendMode(SDL_BLENDFACTOR_ONE, SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_ADD,
                                           SDL_BLENDFACTOR_ONE, SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_ADD);
+    if (!std::getenv("T2KN_NO_WARMUP")) WarmPipelines();
     return true;
+  }
+
+  // The driver builds a pipeline the first time a shader is drawn with a blend mode into a kind of target: a few
+  // milliseconds each, mid-picture, the first time an effect shows (a powerup, a big message). One tiny draw of
+  // every shader we use with every blend mode, into a page-like texture and the window, builds them all now.
+  void WarmPipelines() {
+    SDL_Texture* to = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, 8, 8);
+    SDL_Texture* xrgb = SDL_CreateTexture(ren, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STATIC, 1, 1);
+    SDL_Texture* abgr = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, 1, 1);
+    // our custom shaders, each with its bindings pointing at the blank texture
+    std::vector<SDL_GPURenderState*> states = {glow, blade_state, ground_state};
+    auto make = [&](SDL_GPUShader* shader, int bindings) {
+      std::array<SDL_GPUTextureSamplerBinding, 9> bind{};
+      for (int i = 0; i < bindings; ++i) bind[size_t(i)] = {GpuTexture(blank), point};
+      SDL_GPURenderStateCreateInfo info{};
+      info.fragment_shader = shader;
+      info.num_sampler_bindings = bindings;
+      info.sampler_bindings = bind.data();
+      if (SDL_GPURenderState* st = SDL_CreateGPURenderState(ren, &info)) states.push_back(st), warm_states.push_back(st);
+    };
+    make(scan_shader, 9);
+    make(feedback_shader, 1);
+    make(menu_shader, 1);
+    const uint8_t zeros[256] = {};
+    for (SDL_GPURenderState* st : states) SDL_SetGPURenderStateFragmentUniforms(st, 0, zeros, sizeof zeros);
+    const SDL_BlendMode blends[] = {SDL_BLENDMODE_NONE, SDL_BLENDMODE_BLEND, SDL_BLENDMODE_BLEND_PREMULTIPLIED,
+                                    SDL_BLENDMODE_ADD, SDL_BLENDMODE_ADD_PREMULTIPLIED, SDL_BLENDMODE_MOD,
+                                    SDL_BLENDMODE_MUL, additive};
+    const SDL_FColor c{0, 0, 0, 0};
+    const SDL_Vertex quad[4] = {{{0, 0}, c, {0, 0}}, {{1, 0}, c, {1, 0}}, {{0, 1}, c, {0, 1}}, {{1, 1}, c, {1, 1}}};
+    const int index[6] = {0, 1, 2, 2, 1, 3};
+    const SDL_FRect rect{0, 0, 1, 1};
+    SDL_Texture* was = SDL_GetRenderTarget(ren);
+    for (SDL_Texture* target : {to, static_cast<SDL_Texture*>(nullptr)}) {
+      if (target == to && !to) continue;
+      SDL_SetRenderTarget(ren, target);
+      for (SDL_BlendMode b : blends) {
+        SDL_SetRenderDrawBlendMode(ren, b);
+        SDL_SetRenderDrawColor(ren, 0, 0, 0, 0);
+        SDL_RenderFillRect(ren, &rect);
+        SDL_RenderGeometry(ren, nullptr, quad, 4, index, 6);
+        for (SDL_Texture* t : {white, xrgb, abgr, soft[0]}) {
+          if (!t) continue;
+          SDL_BlendMode keep = SDL_BLENDMODE_NONE;
+          SDL_GetTextureBlendMode(t, &keep);
+          SDL_SetTextureBlendMode(t, b);
+          SDL_RenderGeometry(ren, t, quad, 4, index, 6);
+          SDL_SetTextureBlendMode(t, keep);
+        }
+        SDL_BlendMode keep = SDL_BLENDMODE_NONE;
+        SDL_GetTextureBlendMode(white, &keep);
+        SDL_SetTextureBlendMode(white, b);
+        for (SDL_GPURenderState* st : states) {
+          SDL_SetGPURenderState(ren, st);
+          SDL_RenderGeometry(ren, white, quad, 4, index, 6);
+          SDL_SetGPURenderState(ren, nullptr);
+        }
+        SDL_SetTextureBlendMode(white, keep);
+      }
+    }
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+    SDL_SetRenderTarget(ren, was);
+    SDL_FlushRenderer(ren);
+    for (SDL_Texture* t : {to, xrgb, abgr})
+      if (t) SDL_DestroyTexture(t);
   }
 
   // Pages: textures pooled by scale (a page is cloned for every picture drawn).
@@ -272,6 +355,7 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
         free_pages.erase(free_pages.begin() + i);
         return t;
       }
+    ++g_new_textures;
     SDL_Texture* t = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, int(kWidth * scale),
                                        int(kHeight * scale));
     if (t) SDL_SetTextureScaleMode(t, SDL_SCALEMODE_NEAREST);
@@ -285,17 +369,33 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
     if (same < 48) free_pages.push_back({scale, t});
     else Destroy(t);
   }
+  // Pages come from a pool, so a picture's set of pages is often new: without a limit the scan's states would
+  // grow all session. Past 256, the states no scan used in the last 512 go (pictures long since shown).
+  void SweepScanStates() {
+    if (scan_states.size() < 256) return;
+    for (auto it = scan_states.begin(); it != scan_states.end();) {
+      auto used = scan_used.find(it->first);
+      if (used == scan_used.end() || used->second + 512 < scan_count) {
+        if (it->second) SDL_DestroyGPURenderState(it->second);
+        if (used != scan_used.end()) scan_used.erase(used);
+        it = scan_states.erase(it);
+      } else {
+        ++it;
+      }
+    }
+  }
   // A texture going: the render states that bind it go too (a new texture may take its address).
   void Destroy(SDL_Texture* t) {
     if (!t) return;
     SDL_GPUTexture* gone = GpuTexture(t);
     for (auto it = scan_states.begin(); it != scan_states.end();)
       if (std::find(it->first.begin(), it->first.end(), gone) != it->first.end())
-        SDL_DestroyGPURenderState(it->second), it = scan_states.erase(it);
+        SDL_DestroyGPURenderState(it->second), scan_used.erase(it->first), it = scan_states.erase(it);
       else ++it;
     if (auto it = feedback_states.find(gone); it != feedback_states.end())
       SDL_DestroyGPURenderState(it->second), feedback_states.erase(it);
     SDL_DestroyTexture(t);
+    ++g_freed[0];
   }
   // A page (and its light layer when layers are on), blank or a copy of another's.
   std::shared_ptr<Page> NewPage(unsigned scale, const Page* copy_of = nullptr) {
@@ -354,18 +454,24 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
     // the map: `w` records a row, two texels a record
     const size_t count = records.size() / 2;
     const int rows = int((count + w - 1) / w);
-    if (!map || map_w != int(2 * w) || map_h < rows) {
-      if (map) SDL_DestroyTexture(map);
-      map = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, int(2 * w), rows);
-      if (!map) return {};
-      SDL_SetTextureScaleMode(map, SDL_SCALEMODE_NEAREST);
-      SDL_SetTextureBlendMode(map, SDL_BLENDMODE_NONE);
-      map_w = int(2 * w), map_h = rows;
+    const int map_w = int(2 * w);
+    ScanMap& slot = maps[map_w][map_turn[map_w]++ % 4];
+    if (!slot.tex || slot.h < rows) {
+      if (slot.tex) SDL_DestroyTexture(slot.tex), ++g_freed[1];
+      slot.h = std::max(rows, int(h));   // (a whole picture's rows: grown once)
+      slot.tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, map_w, slot.h);
+      if (!slot.tex) return {};
+      SDL_SetTextureScaleMode(slot.tex, SDL_SCALEMODE_NEAREST);
+      SDL_SetTextureBlendMode(slot.tex, SDL_BLENDMODE_NONE);
     }
+    SDL_Texture* map = slot.tex;
     map_rows.assign(size_t(map_w) * rows, 0);
     std::memcpy(map_rows.data(), records.data(), records.size() * 4);
     SDL_Rect area{0, 0, map_w, rows};
-    if (!SDL_UpdateTexture(map, &area, map_rows.data(), map_w * 4)) return {};
+    {
+      Timed upload(kUpload);
+      if (!SDL_UpdateTexture(map, &area, map_rows.data(), map_w * 4)) return {};
+    }
     // a render state a set of pages (cached: the pages come from a pool)
     auto state_for = [&](bool light) -> SDL_GPURenderState* {
       auto tex = [&](RasterPage* p) {
@@ -375,8 +481,10 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
       std::array<SDL_GPUTexture*, 9> key{};
       for (unsigned i = 0; i < 3; ++i) key[i] = tex(layers[i]);
       for (unsigned i = 0; i < 6; ++i) key[3 + i] = tex(sides[i]);
+      scan_used[key] = ++scan_count;
       SDL_GPURenderState*& state = scan_states[key];
       if (!state) {
+        SweepScanStates();
         std::array<SDL_GPUTextureSamplerBinding, 9> bind{};
         for (unsigned i = 0; i < 9; ++i) bind[i] = {key[i], point};
         SDL_GPURenderStateCreateInfo info{};
@@ -384,6 +492,7 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
         info.num_sampler_bindings = 9;
         info.sampler_bindings = bind.data();
         state = SDL_CreateGPURenderState(ren, &info);
+        ++g_new_states;
         if (!state) scan_states.erase(key);
       }
       return state;
@@ -419,9 +528,16 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
 
   // A picture from the pool (one nobody holds any more), sized w x h pixels.
   std::shared_ptr<Picture> TakePicture(unsigned w, unsigned h) {
-    std::shared_ptr<Picture> pic;
+    // a free one of this size (pictures of two sizes alternate on the title - the feedback's and the screen's:
+    // remaking textures the GPU may still be reading made the CPU wait); a new one when none fits (a free one of
+    // another size is remade only when the pool is large)
+    std::shared_ptr<Picture> pic, other;
     for (auto& p : pictures)
-      if (p.use_count() == 1) { pic = p; break; }
+      if (p.use_count() == 1) {
+        if (p->tex && p->width == w && p->height == h) { pic = p; break; }
+        if (!other) other = p;
+      }
+    if (!pic && other && pictures.size() >= 16) pic = other;
     if (!pic) pictures.push_back(pic = std::make_shared<Picture>());
     pic->ren = ren;
     pic->has_light = false;
@@ -469,7 +585,7 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
     float w = 0, h = 0;
     if (upload) SDL_GetTextureSize(upload, &w, &h);
     if (!upload || w != f.width || h != f.height) {
-      if (upload) SDL_DestroyTexture(upload);
+      if (upload) SDL_DestroyTexture(upload), ++g_freed[2];
       upload = SDL_CreateTexture(ren, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, int(f.width), int(f.height));
       if (!upload) return nullptr;
       SDL_SetTextureScaleMode(upload, SDL_SCALEMODE_NEAREST);
@@ -496,6 +612,7 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
       info.num_sampler_bindings = 1;
       info.sampler_bindings = &bind;
       state = SDL_CreateGPURenderState(ren, &info);
+      ++g_new_states;
       if (!state) {
         feedback_states.erase(key);
         return false;
@@ -534,7 +651,7 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
     auto* pic = dynamic_cast<Picture*>(image.gpu.get());
     if (!pic || !pic->tex || dx <= 0 || dy <= 0 || art.size() < size_t(w) * h) return false;
     if (!logo || logo_from != art.data()) {
-      if (logo) SDL_DestroyTexture(logo);
+      if (logo) SDL_DestroyTexture(logo), ++g_freed[3];
       logo = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, int(w), int(h));
       if (!logo) return false;
       SDL_UpdateTexture(logo, nullptr, art.data(), int(w * 4));   // (0 or opaque: already premultiplied)
@@ -1065,7 +1182,7 @@ void Page::finish_text(RasterText& raw) {
   ++g_stats.texts;
   SDL_Renderer* ren = owner.ren;
   if (!owner.ink || owner.ink_w != int(text.w) || owner.ink_h != int(text.h)) {
-    if (owner.ink) SDL_DestroyTexture(owner.ink);
+    if (owner.ink) SDL_DestroyTexture(owner.ink), ++g_freed[4];
     owner.ink = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, int(text.w), int(text.h));
     if (!owner.ink) return;
     SDL_SetTextureScaleMode(owner.ink, SDL_SCALEMODE_NEAREST);
@@ -1141,7 +1258,7 @@ void SetStyle(TriangleRasterizer& r, Style s, const Look& look) {
 }
 
 std::string TakeTimes() {
-  static const char* names[kKinds] = {"draw", "scan", "text", "read", "erase", "new", "store", "feedback", "special"};
+  static const char* names[kKinds] = {"draw", "scan", "text", "read", "erase", "new", "store", "feedback", "special", "(scan's map upload)"};
   std::string out;
   char buf[48];
   for (int k = 0; k < kKinds; ++k) {
@@ -1151,6 +1268,16 @@ std::string TakeTimes() {
     }
     g_time[k] = 0;
   }
+  std::snprintf(buf, sizeof buf, " targets %u freed %u/%u/%u/%u/%u", g_targets, g_freed[0], g_freed[1], g_freed[2],
+                g_freed[3], g_freed[4]);
+  out += buf;
+  g_targets = 0;
+  for (auto& f : g_freed) f = 0;
+  if (g_new_states || g_new_textures) {
+    std::snprintf(buf, sizeof buf, " (new states %u, pages %u)", g_new_states, g_new_textures);
+    out += buf;
+  }
+  g_new_states = g_new_textures = 0;
   return out;
 }
 

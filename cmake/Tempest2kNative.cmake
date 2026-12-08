@@ -10,7 +10,14 @@ target_compile_definitions(t2kn_game PRIVATE _CRT_SECURE_NO_WARNINGS _USE_MATH_D
 add_executable(t2k_native WIN32 src/t2k_runtime/app/collection/main.cpp src/t2k_runtime/app/collection/collection_menu.cpp
   src/settings.cpp src/volume.cpp src/runlog.cpp src/menu.cpp src/pixfont.cpp src/controls.cpp src/pads.cpp
   src/remaster.cpp src/perf.cpp src/crt.cpp src/crt_menu.cpp src/t2kn_remaster.cpp src/t2kn_view.cpp src/t2kn_gpu.cpp
-  res/t2k.rc)
+  src/t2kn_sampler.cpp res/t2k.rc)
+# Debug information in a .pdb beside the exe (no cost when running; the packaging copies the exe only): names for
+# the test sampler (T2KN_SAMPLE, src/t2kn_sampler.cpp) and for crash reports.
+if(WIN32)
+  target_compile_options(t2kn_game PRIVATE -g -gcodeview)
+  target_compile_options(t2k_native PRIVATE -g -gcodeview)
+  target_link_options(t2k_native PRIVATE -g)
+endif()
 # Graphics: Remaster = our renderer (remaster.cpp, built without the emulator: REMASTER_NATIVE; t2kn_remaster.h).
 # app/collection first: its t2k_menu.h-free headers; src/ supplies menu.h, settings.h, t2k_menu.h (identical to his).
 target_include_directories(t2k_native PRIVATE "${CMAKE_SOURCE_DIR}/src/t2k_runtime/app/collection"

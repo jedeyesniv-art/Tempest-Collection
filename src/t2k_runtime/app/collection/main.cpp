@@ -1,3 +1,4 @@
+#include "t2kn_sampler.h"
 #include "collection_window.h"
 #include "runlog.h"
 namespace {
@@ -106,7 +107,7 @@ int main(int argc,char** argv){
         if(host.made_renderer && !crt::Init(host.renderer))std::fprintf(stderr,"crt: unavailable on renderer %s\n",SDL_GetRendererName(host.renderer));
         if(settings::Num("fullscreen",0))require(SDL_SetWindowFullscreen(host.window,true));
         host.use_monitor_clock();
-        SDL_SetRenderVSync(host.renderer,1);
+        SDL_SetRenderVSync(host.renderer,std::getenv("T2KN_NO_VSYNC_TEST")?0:1);
         FileEeprom save(userdata/"tempest2000-native.eeprom");
         CartridgeRuntime game(rom,region,save,host);
         game.set_claw_input(&host.input,&host.second_input);
@@ -133,6 +134,7 @@ int main(int argc,char** argv){
                 if(comma==std::string::npos)break;
                 rest=rest.substr(comma+1);
             }
+        t2kn_sampler::Start();   // T2KN_SAMPLE=from:to (tests): where the main thread's time goes
         constexpr double master_hz=26590906;   // NTSC (the collection's region)
         while(!host.quit){
             game.step_foreground();
@@ -147,6 +149,7 @@ int main(int argc,char** argv){
             if(host.graphics_reset){game.rebuild_graphics();host.graphics_reset=false;}
             if(quit_after>0 && t>=quit_after)break;
         }
+        t2kn_sampler::Report();
         menu::SetSlotInfo({});
         crt::Shutdown();
         return 0;

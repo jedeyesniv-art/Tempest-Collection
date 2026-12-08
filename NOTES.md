@@ -1699,6 +1699,30 @@ classifier (downloaded code) - ask the owner before trying again.
   t2kn_state_test with T2KN_STATE_WRITE=dir keeps its states (dir/at<S>.state; scene 7 = play) - copy one to
   <userdata>\states\t2kn_slot1.state and start with T2KN_STATE_TEST=0.5:load to look at play.
 
+### Native T2K: frame-time spikes (2026-12-08)
+- OWNER: big frame-time spikes "when there's a big text effect with lots of particles" (Enhanced + Remaster), and
+  slow pictures on the Remaster title with CRT. A state played twice in one run was smooth the second time: FIRST-USE
+  costs. Profiled (T2KN_SAMPLE): the slow pictures sat in SDL_SetRenderTarget -> the D3D12 driver allocating
+  (CreateAllocation) and waiting on the GPU.
+- CAUSE: SDL's GPU renderer flushes its queue at every render target change (our pictures: 20-90 a picture), and each
+  flush uploaded its vertices CYCLING the whole vertex buffer - a fresh copy per flush - and a flush bigger than any
+  before released all copies and started again at exactly that size. FIX: third_party/patches/sdl/0001 (applied by
+  tools/get_third_party.sh): flushes append within one buffer per command buffer, cycled once, grown by doubling.
+  After: the owner's powerup state 0 draw spikes (was 40-63 ms pictures), the title with CRT++ 0 pictures over 20 ms
+  (worst 9.6; was 11-21 up to 30 ms). ctest + smoke test pass (every SDL GPU program uses it).
+- A first try, black warm-up pictures that grew SDL's buffers (one huge vertex batch, 1200 target changes) RESET THE
+  GPU DEVICE (0x887A0007; owner had to clear error boxes): each flush took a full copy of an ~11 MB buffer. Removed.
+  Kept: t2kn_gpu WarmPipelines (one tiny draw of every shader x blend mode at start; T2KN_NO_WARMUP=1 skips).
+- Also: TakePicture reuses a free picture of the same size first; the scan maps are a ring per width; the scan's
+  render states are capped (states unused for 512 scans go past 256).
+- "SUPERZAPPER RECHARGE" after a bonus round: NOT a stall (an earlier frame log skipped plain pictures): for ~8
+  pictures his engine shows the plain Jaguar picture (no hi-res page yet at the start of play); his D3D11 does the same.
+- TEST SWITCHES: T2KN_FRAMETIMES=1 (or =MS, the threshold; default 20) logs slow pictures with game / present (crt,
+  flip) and the back end's time per kind, render target changes, textures freed / states made; T2KN_SAMPLE=from:to
+  (SDL seconds, the frame log's clock) samples the main thread's stack each ms and reports the longest gap between
+  pictures in the window (needs build\t2k_native.pdb: built with -g -gcodeview); T2KN_NO_VSYNC_TEST=1.
+  --quit-after counts GAME time, which jumps when a state loads (the owner's states: ~230 s).
+
 ## Recipes and lessons
 
 ### Porting recipe (learned on Tempest 2000, 2026-11-09; for Defender 2000 and later)
