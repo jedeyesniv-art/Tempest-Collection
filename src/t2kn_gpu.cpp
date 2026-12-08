@@ -676,7 +676,9 @@ class Gpu final : public TriangleRasterizer, public FeedbackShader {
       float shade = float(p.colour & 255);
       if (p.role == DrawRole::power_up) shade = std::max(shade, k.pup_floor * 255);
       float size = p.weight * k.particle;
-      if (p.role == DrawRole::spawn) size *= k.spawn * (2.f / 3.f);
+      // spawn markers grow as they come in (t2k.exe: 200 / z, a third far off; owner: full size read as too big
+      // from afar); the dot's brightness is the game's depth cue for it, so it stands in for the depth
+      if (p.role == DrawRole::spawn) size *= k.spawn * (2.f / 3.f) * std::clamp(shade / 255.f, .3f, 1.f);
       const float ri = std::max(.7f, scale * .5f * size), r = ri + 1;
       const int t = 1 + std::clamp(int(std::lround((ri / r - .3f) / .6f * 5)), 0, 5);
       o.Dot(p.x, p.y, r, Cry(p.colour >> 8, shade));
