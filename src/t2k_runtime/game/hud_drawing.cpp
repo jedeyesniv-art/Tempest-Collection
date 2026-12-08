@@ -136,7 +136,7 @@ void draw_pyramid(GameMemory& m,uint16_t width,uint16_t height,uint16_t cx,uint1
     m.write_long(0xf03ffc,2);
     for (auto triangle : {0x7ebeu,0x7ed6u,0x7eeeu}) {
         m.write_long(inputs,triangle);
-        submit_gpu_draw(m,0x81ca4a);
+        submit_gpu_draw(m,0x81ca4a,false,false,0,triangle!=0x7eeeu);
     }
 }
 

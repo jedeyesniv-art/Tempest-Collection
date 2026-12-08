@@ -9,8 +9,7 @@
 #include <stdexcept>
 #include <sstream>
 namespace tempest2000 {
-void submit_gpu_draw(GameMemory& m,GameAddress program,bool particle_pixels,bool feedback_history,GameAddress claw,
-                     std::source_location where) {
+void submit_gpu_draw(GameMemory& m,GameAddress program,bool particle_pixels,bool feedback_history,GameAddress claw,bool more_faces) {
     m.prepare_submission(program,m.read_long(0xf03ffc));
     // gpuload retains the resident program between consecutive text draws.
     constexpr GameAddress resident=0xefa0;
@@ -23,26 +22,20 @@ void submit_gpu_draw(GameMemory& m,GameAddress program,bool particle_pixels,bool
     }
     const auto selector=m.read_long(0xf03ffc);
     m.begin_gpu_work(program,selector);
-    if(m.gpu_capture){
-        // (collection) the remaster renderer: a site id from the file and line, never a ROM address
-        uint32_t site=2166136261u;
-        for(const char* c=where.file_name();*c;++c)site=(site^uint8_t(*c))*16777619u;
-        site=0x01000000u|((site^(where.line()*2654435761u))&0xffffffu);
-        if(m.gpu_capture(m,program,site)){m.finish_gpu_work(program,selector);return;}
-    }
     const auto dst=m.read_long(0xf03ff8);
     auto* previous=m.photons;
     if(m.native_buffers)m.photons=m.native_buffers->select(dst,(program==0x81eb52 && selector==0) || ((program==0x81ca4a || program==0x81d0da) && selector==2));
     auto* field=m.photons;
-    const size_t stars=field?field->stars.size():0,beams=field?field->web.beams.size():0,
-                 triangles=field?field->web.triangles.size():0;
+    const size_t dots=field?field->stars.size():0, lines=field?field->web.beams.size():0, faces=field?field->web.triangles.size():0;
     execute_gpu_storage(m,{program,dst,selector,particle_pixels,feedback_history,claw});
-    if(field && m.draw_role!=DrawRole::other){   // (collection) what this job drew: web_picture.h DrawRole
-        for(size_t i=stars;i<field->stars.size();++i)field->stars[i].role=m.draw_role;
-        for(size_t i=beams;i<field->web.beams.size();++i)field->web.beams[i].role=m.draw_role;
-        for(size_t i=triangles;i<field->web.triangles.size();++i)field->web.triangles[i].role=m.draw_role;
+    if(field){
+        const auto role=(program==0x81a526 || program==0x81afae) && selector==3 ? DrawRole::starfield :
+                        program==0x81f6a2 && selector==1 ? DrawRole::star_plane : m.draw_role;
+        for(size_t i=dots;i<field->stars.size();++i)field->stars[i].role=role;
+        for(size_t i=lines;i<field->web.beams.size();++i)field->web.beams[i].role=role;
+        for(size_t i=faces;i<field->web.triangles.size();++i)field->web.triangles[i].role=role;
     }
-    if(m.native_buffers)m.native_buffers->finish_job(m,dst);
+    if(m.native_buffers)m.native_buffers->finish_job(m,dst,more_faces);
     m.photons=previous;
     m.finish_gpu_work(program,selector);
 }

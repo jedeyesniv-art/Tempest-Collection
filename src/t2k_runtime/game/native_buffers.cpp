@@ -1,6 +1,9 @@
+#include "framebuffer_colour.h"
+#include "render_profile.h"
 #include "native_buffers.h"
 #include "object_scanout.h"
 #include <cmath>
+#include "render_workers.h"
 #include <limits>
 #include <type_traits>
 #include <cstring>
@@ -15,17 +18,6 @@ constexpr std::array<GameAddress,3> bases{0x100000,0x134800,0x50000};
 int index(GameAddress a){
     if(a>=bases[0] && a<bases[1]+bytes)return a>=bases[1]?1:0;
     return a-bases[2]<bytes?2:-1;
-}
-const auto& palette(){
-    static const auto table=[]{
-        std::array<uint32_t,65536> t{};
-        for(unsigned i=0;i<t.size();++i){
-            const auto v=decode_jaguar_colour(uint16_t(i));
-            t[i]=(v.red<<16)|(v.green<<8)|v.blue;
-        }
-        return t;
-    }();
-    return table;
 }
 uint16_t encode(uint32_t rgb){
     const int r=rgb>>16,g=(rgb>>8)&255,b=rgb&255;
@@ -47,32 +39,7 @@ uint16_t encode(uint32_t rgb){
     }();
     return uint16_t(hues[((31*r/v)<<10)|((31*g/v)<<5)|(31*b/v)]*256+v);
 }
-uint32_t add(uint32_t a,uint32_t b){
-    return (std::min(255u,(a>>16)+(b>>16))<<16)|
-        (std::min(255u,((a>>8)&255)+((b>>8)&255))<<8)|std::min(255u,(a&255)+(b&255));
-}
-const auto& glow(){
-    static const auto table=[]{
-        std::array<float,1025> values{};
-        for(unsigned i=0;i<values.size();++i){
-            const double r2=i/64.;
-            values[i]=float(.87*std::exp(-4*std::log(2.)*r2)+.13*std::exp(-.4*r2));
-        }
-        return values;
-    }();
-    return table;
-}
-const auto& photon_texture(){
-    static const auto texture=[]{
-        std::array<uint8_t,256*256> values{};
-        for(int y=0;y<256;++y)for(int x=0;x<256;++x){
-            const float dx=(x-127.5f)/32,dy=(y-127.5f)/32;
-            values[y*256+x]=uint8_t(255*glow()[std::min(1024,int((dx*dx+dy*dy)*64))]+.5f);
-        }
-        return values;
-    }();
-    return texture;
-}
+
 }
 NativeBuffers::Page* NativeBuffers::page(GameAddress address){
     const int i=index(address);
@@ -109,6 +76,12 @@ void NativeBuffers::discard_cells(Page& p,unsigned first,unsigned last){
 void NativeBuffers::clear(GameAddress a,unsigned rows){
     rows=std::min(rows,height);
     if(auto* p=page(a);p && a==bases[index(a)]){
+        for(auto& side:p->side_images){
+            if(!side)continue;
+            if(rows*scale_>=side->height){side.reset();continue;}
+            if(side.use_count()>1)side=std::make_shared<FrameImage>(*side);
+            std::fill_n(side->rgb.begin(),size_t(rows)*scale_*side->width,0u);
+        }
         for(auto& side:p->sides){
             if(!side || rows*scale_>=side->drawn_rows()){side.reset();continue;}
             if(side.use_count()>1)side=side->clone();
@@ -120,6 +93,21 @@ void NativeBuffers::clear(GameAddress a,unsigned rows){
         else invalidate(*p,0,rows*width);
         discard_cells(*p,0,rows*width);
     }
+}
+bool NativeBuffers::scan_row_detail(GameAddress a,unsigned count,std::span<const uint8_t>& occupied)const{
+    const int n=index(a);
+    if(n<0 || !count || count>(bases[n]+bytes-a)/2)return false;
+    if(gpu_pages && pages_[n].gpu){
+        // Resident pages defer coverage to the scan shader, including erased cells.
+        static const std::array<uint8_t,width> full=[]{
+            std::array<uint8_t,width> row{};row.fill(1);return row;
+        }();
+        if(count>full.size())return false;
+        occupied=std::span<const uint8_t>(full).first(count);return true;
+    }
+    const auto& surface=pages_[n].surface;
+    occupied=surface?std::span<const uint8_t>(surface->occupied).subspan((a-bases[n])/2,count):std::span<const uint8_t>{};
+    return true;
 }
 bool NativeBuffers::detailed(GameAddress a) const{
     const int i=index(a);
@@ -176,7 +164,21 @@ void NativeBuffers::finish_queued(const GameMemory& m){
     queued_page_=0;
     render(m,page,queued_);
 }
-void NativeBuffers::finish_job(GameMemory& m,GameAddress a){
+void NativeBuffers::finish_job(GameMemory& m,GameAddress a,bool more_faces){
+    if(triangle_renderer && (!gpu_pages || triangle_renderer->groups_adjacent_faces()) && (more_faces || !queued_.web.triangles.empty())){
+        auto* p=page(a);
+        if(p && a==bases[index(a)] && !p->pending.web.triangles.empty() &&
+           p->pending.stars.empty() && p->pending.web.beams.empty()){
+            if(queued_page_!=a || queued_.web.triangles.empty())finish_queued(m);
+            auto& faces=p->pending.web.triangles;
+            queued_page_=a;
+            queued_.web.triangles.insert(queued_.web.triangles.end(),faces.begin(),faces.end());
+            faces.clear();
+            if(!more_faces)finish_queued(m);
+            return;
+        }
+        finish_queued(m);
+    }
     if((!m.batch_glows && !m.batch_pixel_art) || !triangle_renderer){flush(m,a);return;}
     auto* p=page(a);
     if(!p || a!=bases[index(a)])return;
@@ -313,7 +315,8 @@ unsigned NativeBuffers::duel_center_x(const GameMemory& m,bool right){
     return unsigned(std::lround(viewport*(right?.75:.25))-margin-page_x);
 }
 bool NativeBuffers::draw_blade(GameMemory& m,GameAddress dest,const HeatedBlade& blade){
-    if(!gpu_pages || !solid_models || !triangle_renderer)return false;
+    if(!solid_models || !triangle_renderer)return false;
+    if(!gpu_pages){flush(m,dest);return false;}
     auto* p=page(dest);if(!p || dest!=bases[index(dest)])return false;
     finish_queued(m);
     if(!p->gpu)p->gpu=triangle_renderer->create_page(scale_);
@@ -322,15 +325,16 @@ bool NativeBuffers::draw_blade(GameMemory& m,GameAddress dest,const HeatedBlade&
     return triangle_renderer->draw_blade(*p->gpu,blade);
 }
 bool NativeBuffers::draw_shot(GameMemory& m,GameAddress dest,unsigned variant,float cx,float cy,float spacing){
-    if(!gpu_pages || !solid_models || !triangle_renderer)return false;
+    if(!solid_models || !triangle_renderer)return false;
     auto* p=page(dest);
     if(!p || dest!=bases[index(dest)])return false;
+    const unsigned atlas_row=variant?131:115;
+    const auto art=m.region_bytes(0x83f400+2*(320*atlas_row+215),2*(320*15+16));
+    if(!gpu_pages){flush(m,dest);return false;}
     finish_queued(m);
     if(!p->gpu)p->gpu=triangle_renderer->create_page(scale_);
     if(!p->gpu)return false;
     prepare_page(*p,true);
-    const unsigned atlas_row=variant?131:115;
-    const auto art=m.region_bytes(0x83f400+2*(320*atlas_row+215),2*(320*15+16));
     if(side_margin){
         for(unsigned side=0;side<2;++side){
             const float radius=13*spacing;
@@ -406,7 +410,7 @@ void NativeBuffers::extend_line(GameAddress data,int first_x,unsigned start_pixe
     const int cell=(data-bases[n])/2;
     const int origin=first_x-int(start_pixel)-cell%int(width);
     for(unsigned side=0;side<2;++side){
-        if(!pages_[n].sides[side])continue;
+        if(!pages_[n].sides[side] && !pages_[n].side_images[side])continue;
         for(unsigned i=0;i<margin;++i){
             const auto dest=side ? line.size()-margin+i : i;
             if(int(dest)>=first_x && int(dest)<first_x+int(bitmap_width))continue;
@@ -417,10 +421,9 @@ void NativeBuffers::extend_line(GameAddress data,int first_x,unsigned start_pixe
     }
 }
 void NativeBuffers::render(const GameMemory& m,GameAddress a,PhotonField& f){
+    profile::Scope raster(profile::Work::raster);
     auto& p=*page(a);
     if(f.stars.empty() && f.web.triangles.empty() && f.web.beams.empty())return;
-    // Draw in original framebuffer coordinates. Each cell is materialized
-    // from the most recent ordinary write before its first native sample.
     const int scale=int(scale_);
     const bool pal=(m.read_long(0xf03fd0)&32)!=0;
     const float horizontal=cartridge_visible_width(pal)/(pal?280.f*4/3:320.f);
@@ -433,115 +436,13 @@ void NativeBuffers::render(const GameMemory& m,GameAddress a,PhotonField& f){
             resolve(m,index(a));
         }
     }
-    auto& surface=writable(p);
-    const auto* ram=m.ram_.data()+a;
-    const auto& colours=palette();
-    const float inverse_scale=1.f/scale;
-    auto span=[&](int row,float left,float right,auto sample,bool additive){
-        const int start=std::max(0,int(std::floor((left+.5f)*scale)));
-        const int end=std::min(int(width)*scale,int(std::ceil((right+.5f)*scale)));
-        const float y=(row+.5f)*inverse_scale-.5f;
-        const int source_row=row/scale;
-        const unsigned within=(row-source_row*scale)*scale;
-        int col=start;
-        for(int i=source_row*width+start/scale;col<end;++i){
-            const int base=(i-source_row*int(width))*scale;
-            const int stop=std::min(end,base+scale);
-            auto* pixels=surface.samples->data()+size_t(i)*scale*scale;
-            for(;col<stop;++col){
-                const auto rgb=sample((col+.5f)*inverse_scale-.5f,y);
-                if(rgb==0xffffffff || (additive && !rgb))continue;
-                if(!surface.occupied[i]){
-                    std::fill_n(pixels,scale*scale,colours[ram[2*i]*256+ram[2*i+1]]);
-                    surface.occupied[i]=1;++surface.used;
-                }
-                auto& pixel=pixels[within+col-base];
-                pixel=additive?add(pixel,rgb):rgb;
-            }
-        }
-    };
-    auto rows=[&](float ymin,float ymax,auto draw){
-        const int first=std::max(0,int(std::floor((ymin+.5f)*scale)));
-        const int last=std::min(int(height)*scale,int(std::ceil((ymax+.5f)*scale)));
-        for(int y=first;y<last;++y)draw(y,(y+.5f)/scale-.5f);
-    };
-    auto beam=[&](WebPoint start,WebPoint end,uint8_t hue,float weight){
-        const float dx=end.x-start.x,dy=end.y-start.y;
-        const float screen_dx=dx/horizontal,len=screen_dx*screen_dx+dy*dy;
-        const float radius=4*weight;
-        rows(std::min(start.y,end.y)-radius,std::max(start.y,end.y)+radius,[&](int row,float y){
-            float left=std::min(start.x,end.x)-radius*horizontal,right=std::max(start.x,end.x)+radius*horizontal;
-            if(std::abs(dy)>.001f){
-                const float t=(y-start.y)/dy,extent=radius*(horizontal+std::abs(dx/dy));
-                left=std::max(left,start.x+t*dx-extent);right=std::min(right,start.x+t*dx+extent);
-            }
-            span(row,left,right,[&](float x,float y){
-                const float t=len?std::clamp(((x-start.x)/horizontal*screen_dx+(y-start.y)*dy)/len,0.f,1.f):0;
-                const float ox=(x-start.x-t*dx)/horizontal,oy=y-start.y-t*dy;
-                const float r2=(ox*ox+oy*oy)/(weight*weight);
-                if(r2>=16)return 0u;
-                const auto v=std::clamp(int((start.shade+t*(end.shade-start.shade))*glow()[unsigned(r2*64)]+.5f),0,255);
-                return palette()[256*hue+v];
-            },true);
-        });
-    };
-    const auto merge_tile=[&](const TriangleTile& tile,const uint32_t* pixels,size_t pitch){
-        merge(m,a,tile,pixels,pitch);
-    };
-    if(triangle_renderer && (!f.stars.empty() || !f.web.beams.empty())){
-        if(triangle_renderer->rasterize_field(f,scale,horizontal,merge_tile)){
-            f.stars.clear();f.web.triangles.clear();f.web.beams.clear();
-            return;
-        }
-    }
-    for(const auto& star:f.stars){
-        const float radius=4*star.weight,texels=32/star.weight;
-        const auto* tint=colours.data()+(star.colour&0xff00);
-        const unsigned brightness=star.colour&255;
-        rows(star.y-radius,star.y+radius,[&](int row,float y){
-            const auto ty=std::clamp(int((y-star.y)*texels+128),0,255);
-            const auto* profile=photon_texture().data()+ty*256;
-            span(row,star.x-radius*horizontal,star.x+radius*horizontal,[&](float x,float){
-                const auto tx=std::clamp(int((x-star.x)*texels/horizontal+128),0,255);
-                return tint[(profile[tx]*brightness+127)/255];
-            },true);
-        });
-    }
-    if(triangle_renderer && !f.web.triangles.empty()){
-        auto& tile=triangle_renderer->scratch;
-        if(triangle_renderer->rasterize(f.web.triangles,scale,tile)){
-            merge_tile(tile,tile.pixels.data(),tile.width);f.web.triangles.clear();
-        }
-    }
-    for(const auto& tri:f.web.triangles){
-        const auto [u,v,w]=tri.points;
-        const float det=(v.x-u.x)*(w.y-u.y)-(v.y-u.y)*(w.x-u.x);
-        if(std::abs(det)<.0001f)continue;
-        rows(std::min({u.y,v.y,w.y}),std::max({u.y,v.y,w.y}),[&](int row,float){
-            span(row,std::min({u.x,v.x,w.x}),std::max({u.x,v.x,w.x}),[&](float x,float y){
-                const float b=((x-u.x)*(w.y-u.y)-(y-u.y)*(w.x-u.x))/det;
-                const float c=((v.x-u.x)*(y-u.y)-(v.y-u.y)*(x-u.x))/det;
-                if(b<0 || c<0 || b+c>1)return 0xffffffffu;
-                if(tri.multicolour){
-                    uint32_t rgb=0;
-                    for(unsigned shift:{0u,8u,16u}){
-                        float channel=0;
-                        const float weights[]={1-b-c,b,c};
-                        for(unsigned i=0;i<3;++i){
-                            auto colour=palette()[256*tri.vertex_chroma[i]+255];
-                            channel+=weights[i]*((colour>>shift)&255)*tri.points[i].shade/255;
-                        }
-                        rgb|=uint32_t(std::clamp(std::lround(channel),0l,255l))<<shift;
-                    }
-                    return rgb;
-                }
-                return palette()[256*tri.chroma+std::clamp(int(u.shade+b*(v.shade-u.shade)+c*(w.shade-u.shade)),0,255)];
-            },false);
-        });
-    }
-    for(const auto& line:f.web.beams)beam(line.first,line.last,line.chroma,line.weight);
-    f.stars.clear();f.web.beams.clear();f.web.triangles.clear();
+#if defined(__ANDROID__) || defined(T2K_RESIDENT_RENDERING)
+    throw std::logic_error("Enhanced draw requires a resident GPU page");
+#else
+    render_cpu_field(m,a,f,horizontal);
+#endif
 }
+
 bool NativeBuffers::transfer(GameMemory& m,GameAddress src,GameAddress dst,bool transparent){
     if(queued_at(src,2) || queued_at(dst,2))finish_queued(m);
     if(gpu_pages && index(src)>=0)resolve(m,index(src));
@@ -617,19 +518,23 @@ void NativeBuffers::export_picture(const GameMemory& m,GameAddress base,unsigned
             else std::fill_n(dst,scale_,colour);
         }
     }
-}
-void NativeBuffers::store_menu_side(GameAddress base,unsigned side,const FrameImage& image){
-    if(!gpu_pages || !image.gpu)return;
-    auto& target=page(base)->sides.at(side);
-    // A menu pass overwrites every visible row, so it needs no history copy.
-    if(!target || target.use_count()>1)target=triangle_renderer->create_page(scale_);
-    if(target && !triangle_renderer->store_page(*target,*image.gpu,image.width,image.height))target.reset();
+    if(wide)for(unsigned side=0;side<2;++side){
+        const auto& image=p.side_images[side];if(!image)continue;
+        const auto count=margin*scale_;
+        for(unsigned y=0;y<std::min(out.height,image->height);++y)
+            std::copy_n(image->rgb.data()+y*image->width+(side?count:0),count,
+                        out.rgb.data()+y*out.width+(side?out.width-count:0));
+    }
 }
 void NativeBuffers::store_picture(GameAddress base,unsigned rows,const FrameImage& image){
     const bool wide=image.width==2*width*scale_;
     const unsigned origin=wide?width*scale_/2:0;
     if((!wide && image.width!=width*scale_) || image.height!=rows*scale_)throw std::logic_error("Feedback image dimensions changed");
     page(base)->sides={}; // Feedback replaces the scene with a cartridge-sized image.
+    if(gpu_pages && !image.gpu){
+        FrameImage uploaded{image.width,image.height,{},triangle_renderer->upload_picture(image)};
+        if(uploaded.gpu){store_picture(base,rows,uploaded);return;}
+    }
     if(gpu_pages && image.gpu){
         auto& p=*page(base);
         if(!p.gpu)p.gpu=triangle_renderer->create_page(scale_);
@@ -647,6 +552,14 @@ void NativeBuffers::store_picture(GameAddress base,unsigned rows,const FrameImag
         }
         FrameImage copy=image;copy.gpu->download(copy.rgb);copy.gpu.reset();store_picture(base,rows,copy);return;
     }
+    auto& sides=page(base)->side_images;
+    sides={};
+    if(wide)for(unsigned side=0;side<2;++side){
+        auto part=std::make_shared<FrameImage>();part->width=width*scale_;part->height=image.height;
+        part->rgb.resize(part->width*part->height);
+        for(unsigned y=0;y<part->height;++y)std::copy_n(image.rgb.data()+y*image.width+side*part->width,part->width,part->rgb.data()+y*part->width);
+        sides[side]=std::move(part);
+    }
     invalidate(*page(base),0,rows*width);
     auto& surface=writable(*page(base));
     for(unsigned i=0;i<rows*width;++i){
@@ -658,7 +571,7 @@ void NativeBuffers::store_picture(GameAddress base,unsigned rows,const FrameImag
 }
 void NativeBuffers::resize(unsigned scale){
     if(!scale || scale==scale_)return;
-    for(auto& p:pages_)p.sides={};
+    for(auto& p:pages_){p.sides={};p.side_images={};}
     for(auto& p:pages_){
         if(!p.surface || !p.surface->used){p.surface.reset();continue;}
         auto next=std::make_shared<Surface>(scale);
@@ -687,6 +600,11 @@ uint32_t NativeBuffers::sample(GameAddress token,uint32_t colour,unsigned x,unsi
         const auto top=sample(pair[2],pair[3],x,y,mixed);
         return top?top:sample(pair[0],pair[1],x,y,mixed);
     }
+    if((token&side_cell) && !(token&mixed_cell)){
+        const unsigned layer=(token>>20)&7,cell=token&0xfffff;
+        const auto& img=pages_[layer/2].side_images[layer%2];const auto row=(cell/width)*scale_+y;
+        return img && row<img->height?img->rgb[size_t(row)*img->width+(cell%width)*scale_+x]:colour;
+    }
     if(!token || (!(token&mixed_cell) && !detailed(token&~mirror_cell)))return colour;
     if(token&mixed_cell)return mixed[(token&~mixed_cell)+y*scale_+x];
     if(token&mirror_cell)x=scale_-1-x;
@@ -712,6 +630,7 @@ GameAddress NativeBuffers::composite(GameAddress behind,uint16_t backdrop,GameAd
     if(!source && transparent && !colour)return behind;
     if(!offset && (!transparent || !source || (!behind && !backdrop)))return source;
     if(!source && !behind)return 0;
+    if(scale_==1 && !gpu_pages && !offset && source && sample(source,0,0,0,mixed))return source;
     const auto first=mixed.size();
     const auto ground=palette()[backdrop],ink=palette()[colour];
     for(unsigned y=0;y<scale_;++y)for(unsigned x=0;x<scale_;++x){
@@ -755,14 +674,16 @@ bool NativeBuffers::scan_gpu(std::span<const uint16_t> raw,std::span<const GameA
             const int n=index(addr);
             const unsigned cell=(addr-bases[n])/2;
             const auto& page=pages_[n];
+            const bool score_art=score_sprite_feed && bases[n]==0x50000 && base;
             if(page.surface && page.surface->occupied[cell])
                 pixels=page.surface->samples->data()+size_t(cell)*scale_*scale_;
             if(layers[n] && (overwritten[n].empty() || !overwritten[n][cell]))
                 result[1]=(token&mirror_cell)|((n+1)<<20)|cell;
+            if(score_art && !pixels)result[1]|=0x02000000u;
         }
         if(pixels){
             const auto block=uint32_t(map.size()/2);
-            if(result[1]){
+            if(result[1]&0x00300000u){
                 result[0]=block;result[1]|=0x08000000u;
             }else result[1]=sample_block|(token&mirror_cell)|block;
             for(unsigned j=0;j<scale_*scale_;j+=2){
@@ -793,29 +714,35 @@ bool NativeBuffers::scan_gpu(std::span<const uint16_t> raw,std::span<const GameA
 }
 void NativeBuffers::scan(std::span<const uint16_t> raw,std::span<const GameAddress> sources,unsigned w,FrameImage& out,
                          std::span<const uint32_t> mixed)const{
+    profile::Timer timer(profile::expand);
     out.gpu.reset();out.width=w*scale_;out.height=unsigned(raw.size()/w)*scale_;out.rgb.resize(size_t(out.width)*out.height);
     // Fixed-size copies and fills avoid a library call per expanded cell row.
     const auto expand=[&](auto factor){
         const unsigned n=factor;
-        for(unsigned i=0;i<raw.size();++i){
-            const auto a=sources[i];
-            if(a&layered_cell){
+        auto cells=[&](size_t first,size_t last){
+            for(size_t i=first;i<last;++i){
+                const auto a=sources[i];
+                if((a&layered_cell) || ((a&side_cell) && !(a&mixed_cell))){
+                    auto* dst=out.rgb.data()+size_t(i/w)*n*out.width+(i%w)*n;
+                    for(unsigned y=0;y<n;++y)for(unsigned x=0;x<n;++x)
+                        dst[y*out.width+x]=sample(a,0,x,y,mixed);
+                    continue;
+                }
+                const auto address=a&~(mirror_cell|mixed_cell);
+                const auto* detail=(a&mixed_cell)?mixed.data()+address:(a && detailed(address)?pages_[index(address)].surface->samples->data()+
+                    size_t((address-bases[index(address)])/2)*n*n:nullptr);
                 auto* dst=out.rgb.data()+size_t(i/w)*n*out.width+(i%w)*n;
-                for(unsigned y=0;y<n;++y)for(unsigned x=0;x<n;++x)
-                    dst[y*out.width+x]=sample(a,0,x,y,mixed);
-                continue;
+                const auto flat=detail?0u:palette()[raw[i]];
+                for(unsigned y=0;y<n;++y,dst+=out.width){
+                    if(detail && (a&mirror_cell))std::reverse_copy(detail+y*n,detail+(y+1)*n,dst);
+                    else if(detail)std::copy_n(detail+y*n,n,dst);
+                    else std::fill_n(dst,n,flat);
+                }
             }
-            const auto address=a&~(mirror_cell|mixed_cell);
-            const auto* detail=(a&mixed_cell)?mixed.data()+address:(a && detailed(address)?pages_[index(address)].surface->samples->data()+
-                size_t((address-bases[index(address)])/2)*n*n:nullptr);
-            auto* dst=out.rgb.data()+size_t(i/w)*n*out.width+(i%w)*n;
-            const auto flat=detail?0u:palette()[raw[i]];
-            for(unsigned y=0;y<n;++y,dst+=out.width){
-                if(detail && (a&mirror_cell))std::reverse_copy(detail+y*n,detail+(y+1)*n,dst);
-                else if(detail)std::copy_n(detail+y*n,n,dst);
-                else std::fill_n(dst,n,flat);
-            }
-        }
+        };
+        if(raw.size()<65536){cells(0,raw.size());return;}
+        const size_t band=(raw.size()/w/3)*w;
+        render_batch([&]{cells(0,band);},[&]{cells(band,2*band);},[&]{cells(2*band,raw.size());});
     };
     switch(scale_){
     case 1:expand(std::integral_constant<unsigned,1>{});break;

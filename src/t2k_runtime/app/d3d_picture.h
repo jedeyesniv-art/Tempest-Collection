@@ -7,8 +7,10 @@ namespace t2k_desktop {
     struct D3dPicture final:tempest2000::RasterPicture {
         Microsoft::WRL::ComPtr<ID3D11Device> device;
         Microsoft::WRL::ComPtr<ID3D11DeviceContext> context;
-        Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> texture,light_texture,raster_texture,web_texture,star_texture;
+        Microsoft::WRL::ComPtr<ID3D11RenderTargetView> light_target,raster_target,web_target,star_target;
         Microsoft::WRL::ComPtr<ID3D11RenderTargetView> rtv;
+        bool has_light_feed=false,has_raster=false;
         unsigned width=0,height=0;
         DXGI_FORMAT format=DXGI_FORMAT_B8G8R8A8_UNORM;
         void download(std::vector<uint32_t>& rgb)const override{

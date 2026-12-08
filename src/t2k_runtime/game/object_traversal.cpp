@@ -75,18 +75,13 @@ ConditionCodes draw_object_list(GameMemory& memory, GameAddress object,
         } else {
             const auto raw_type = memory.read_word(object + 34);
             const auto next = memory.read_long(object + ObjectLinks::next);
-            // (collection: the remaster capture's draw context; draw_pel for pixels = index 8)
-            memory.draw_object = object;
-            memory.draw_vex = (raw_type & 0x8000) ? 8 : int(raw_type);
-            const GameMemory::RoleScope role(memory, role_for_draw_vex(unsigned(memory.draw_vex)));
+            const GameMemory::RoleScope role(memory,role_for_draw_vex(raw_type & 0x8000 ? 8 : raw_type));
             if (raw_type & 0x8000)
                 flags = callbacks.draw_pixel(memory, object, moved_long(next, flags.extend));
             else {
                 if (raw_type >= 18) throw std::runtime_error("Invalid draw_vex index");
                 flags = callbacks.draw(memory, object, raw_type, moved_long(next, false));
             }
-            memory.draw_object = no_object;
-            memory.draw_vex = -1;
             callbacks.wait_for_gpu();
             object = next;
         }

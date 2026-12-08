@@ -94,7 +94,7 @@ void draw_feedback_subject(GameMemory& m) {
     };
     for (unsigned i=0;i<11;++i) m.write_long(inputs+i*4,logo[i]);
     m.write_long(0xf03ffc,4);
-    {GameMemory::CallerScope at(m,0x807294);submit_gpu_draw(m,0x81ca4a);}
+    submit_gpu_draw(m,0x81ca4a);
     m.write_long(0xe3c8,m.read_long(0xe3c8)+0x40000);
     m.write_long(0xe3cc,m.read_long(0xe3cc)+0x31230);
     m.write_long(0xe3d0,m.read_long(0xe3d0)+0x8415);
@@ -298,7 +298,7 @@ void draw_credits_background(GameMemory& m,GameAddress callback,float frame_frac
         for(unsigned i=0;i<10;++i)m.write_long(inputs+4*i,shape[i]);
         const auto z=m.read_long(0xe3d0)+layer*0x200000;
         if(z&0x80000000u)continue;
-        m.write_long(inputs+40,z);{GameMemory::CallerScope at(m,0x807104);submit_gpu_draw(m,0x81ca4a);}
+        m.write_long(inputs+40,z);submit_gpu_draw(m,0x81ca4a);
     }
     if(m.batch_pixel_art && !previous_batch)m.native_buffers->end_text(m.read_long(video_screen));
     m.batch_pixel_art=previous_batch;
@@ -319,9 +319,9 @@ void prepare_beastly_result(GameMemory& m) {
     for(auto a:{0xe3e8,0xe3ec,0xe3e0})m.write_word(a,0);
     const auto top=88+(m.read_word(0x18d36)?m.read_word(0xea96):0);
     m.write_word(0xe876,191);m.write_word(0xe878,top+31);
-    for(auto off:{8,24,32,48})m.write_word(0x7e5e+off,223);
-    for(auto off:{34,50,58,74})m.write_word(0x7e5e+off,top+63);
-    for(unsigned i=0;i<4;++i){m.write_word(0x7e5e+i*24+16,191);m.write_word(0x7e5e+i*24+18,top+31);}
+    for(auto off:{8,24,32,48})m.write_word(0x7e5e + off,223);
+    for(auto off:{34,50,58,74})m.write_word(0x7e5e + off,top+63);
+    for(unsigned i=0;i<4;++i){m.write_word(0x7e5e + i*24+16,191);m.write_word(0x7e5e + i*24+18,top+31);}
     m.write_byte(0x80b0,m.read_byte(0x80b0)|4);m.write_word(0x7d3c,0xffff);m.write_word(0xe9b8,8000);
 }
 void prepare_duel_result(GameMemory& m) {

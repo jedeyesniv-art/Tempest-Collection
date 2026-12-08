@@ -1,3 +1,4 @@
+#include "render_profile.h"
 #include "text_renderer.h"
 #include "native_buffers.h"
 #include <array>
@@ -63,6 +64,7 @@ static void raster_text(GameMemory& m,int left,int width_limit,int height_limit,
 }
 
 void render_text_surface(GameMemory& m,TextSurface surface){
+ profile::Timer timer(profile::text);
  const size_t cells=size_t(surface.width)*surface.height;
  if(surface.width<=0 || surface.height<=0 || cells>surface.pixels.size()/2 || surface.pixels.size()!=2*cells ||
     (!surface.coverage.empty() && surface.coverage.size()!=cells))
@@ -72,6 +74,7 @@ void render_text_surface(GameMemory& m,TextSurface surface){
  });
 }
 void render_text(GameMemory& m,GameAddress fb){
+ profile::Timer timer(profile::text);
  if((fb&7)||uint64_t(fb)+384*280*2>GameMemory::ram_size)throw std::runtime_error("Unvalidated text framebuffer");
  TextSurface surface;
  const bool direct=m.native_buffers && m.read_long(m.read_long(0xf03f64))>=GameMemory::cartridge_base;

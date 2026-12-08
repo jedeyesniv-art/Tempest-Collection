@@ -1,7 +1,10 @@
 #pragma once
+#include "render_profile.h"
 #include "cartridge_runtime.h"
+#ifdef _WIN32
 #include "feedback_gpu.h"
 #include "triangle_gpu.h"
+#endif
 #include "file_eeprom.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -24,17 +27,55 @@ struct Window : CartridgeOutput {
 #ifdef _WIN32
     TriangleGpu triangles;
     bool shared_renderer=false;
-    bool gpu_frames() const override{return shared_renderer;}
-    TriangleRasterizer* triangle_renderer() override{return &triangles;}
+    std::unique_ptr<TriangleGpu> private_renderer;
+    bool enhanced_graphics() const override{return gpu_frames();}
+    void open_windows_renderer(ID3D11Device* display){
+        shared_renderer=triangles.use_display_device(display);
+        if(shared_renderer){feedback.use_display_device(display);return;}
+        // A display backend can present frames without lending us its D3D context.
+        for(auto driver:{D3D_DRIVER_TYPE_HARDWARE,D3D_DRIVER_TYPE_WARP}){
+            auto candidate=std::make_unique<TriangleGpu>();
+            if(auto* device=candidate->open_private_device(driver)){
+                feedback.use_display_device(device);
+                private_renderer=std::move(candidate);
+                return;
+            }
+        }
+        SDL_Log("Direct3D 11 hardware and software rendering unavailable. Using Original graphics.");
+    }
+    struct DisplayTexture {ID3D11Texture2D* source=nullptr;SDL_Texture* view=nullptr;};
+    std::array<DisplayTexture,3> display_textures{};
+    unsigned next_texture=0;
+    SDL_Texture* displayed_view=nullptr;
+    std::shared_ptr<const RasterPicture> displayed_frame;
+    SDL_Texture* display_view(const FrameImage& frame){
+        const auto* picture=dynamic_cast<const D3dPicture*>(frame.gpu.get());
+        if(!shared_renderer || !picture || picture->format!=DXGI_FORMAT_B8G8R8A8_UNORM)return nullptr;
+        for(auto& entry:display_textures)if(entry.source==picture->texture.Get())return entry.view;
+        const auto props=SDL_CreateProperties();
+        if(!props)return nullptr;
+        const bool configured=SDL_SetNumberProperty(props,SDL_PROP_TEXTURE_CREATE_FORMAT_NUMBER,SDL_PIXELFORMAT_ARGB8888) &&
+            SDL_SetNumberProperty(props,SDL_PROP_TEXTURE_CREATE_WIDTH_NUMBER,frame.width) &&
+            SDL_SetNumberProperty(props,SDL_PROP_TEXTURE_CREATE_HEIGHT_NUMBER,frame.height) &&
+            SDL_SetPointerProperty(props,SDL_PROP_TEXTURE_CREATE_D3D11_TEXTURE_POINTER,picture->texture.Get());
+        auto* view=configured?SDL_CreateTextureWithProperties(renderer,props):nullptr;
+        SDL_DestroyProperties(props);
+        if(!view)return nullptr;
+        if(!SDL_SetTextureBlendMode(view,SDL_BLENDMODE_NONE) || !SDL_SetTextureScaleMode(view,SDL_SCALEMODE_LINEAR)){
+            SDL_DestroyTexture(view);return nullptr;
+        }
+        auto& slot=display_textures[next_texture++%display_textures.size()];
+        SDL_DestroyTexture(slot.view);slot={picture->texture.Get(),view};
+        return view;
+    }
+    bool gpu_frames() const override{return shared_renderer || bool(private_renderer);}
+    TriangleRasterizer* triangle_renderer() override{return private_renderer?private_renderer.get():&triangles;}
     FeedbackGpu feedback;
-    FeedbackShader* feedback_shader() override{return &feedback;}
-    FeedbackShader* menu_shader() override{return &feedback;}
+    FeedbackShader* feedback_shader() override{return gpu_frames()?&feedback:nullptr;}
+    FeedbackShader* menu_shader() override{return gpu_frames()?&feedback:nullptr;}
 #endif
     SDL_Window* window=nullptr;
     SDL_Renderer* renderer=nullptr;
-    // (collection) set before open(): make the renderer with this instead of Direct3D 11 (null = not made).
-    SDL_Renderer* (*make_renderer)(SDL_Window*)=nullptr;
-    bool made_renderer=false;   // make_renderer made it
     SDL_Texture* texture=nullptr;
     SDL_Texture* native_texture=nullptr;
     bool showing_native=false;
@@ -64,6 +105,11 @@ struct Window : CartridgeOutput {
     void display_frame(const FrameImage& frame) override{
         picture_columns=frame.width/(std::max(1u,frame.height/(pal?280u:240u)));
         begin_frame_upload();
+#ifdef _WIN32
+        displayed_view=display_view(frame);
+        displayed_frame=displayed_view?frame.gpu:nullptr;
+        if(displayed_view){showing_native=true;present();return;}
+#endif
         float w=0,h=0;
         if(native_texture)SDL_GetTextureSize(native_texture,&w,&h);
         if(w!=frame.width || h!=frame.height){
@@ -76,13 +122,14 @@ struct Window : CartridgeOutput {
 #ifdef _WIN32
         if(frame.gpu){
             auto* dst=static_cast<ID3D11Texture2D*>(SDL_GetPointerProperty(SDL_GetTextureProperties(native_texture),SDL_PROP_TEXTURE_D3D11_TEXTURE_POINTER,nullptr));
-            if(!triangles.copy_picture(*frame.gpu,dst)){
+            if(!shared_renderer || !triangles.copy_picture(*frame.gpu,dst)){
                 std::vector<uint32_t> rgb;frame.gpu->download(rgb);
+                for(auto& pixel:rgb)pixel|=0xff000000u;
                 require(SDL_UpdateTexture(native_texture,nullptr,rgb.data(),int(frame.width*4)));
             }
         }else
 #endif
-        require(SDL_UpdateTexture(native_texture,nullptr,frame.rgb.data(),int(frame.width*4)));
+        {profile::Timer timer(profile::upload);require(SDL_UpdateTexture(native_texture,nullptr,frame.rgb.data(),int(frame.width*4)));}
         showing_native=true;present();
     }
     SDL_AudioStream* stream=nullptr;
@@ -99,18 +146,18 @@ struct Window : CartridgeOutput {
         require(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_AUDIO|SDL_INIT_GAMEPAD));
         window=SDL_CreateWindow("Tempest 2000",960,720,SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY);
         require(window!=nullptr);
-        if(make_renderer)renderer=make_renderer(window);
-        made_renderer=renderer!=nullptr;
 #ifdef _WIN32
-        if(!renderer)renderer=SDL_CreateRenderer(window,"direct3d11");
-        if(renderer && !made_renderer){
-            auto* device=static_cast<ID3D11Device*>(SDL_GetPointerProperty(SDL_GetRendererProperties(renderer),SDL_PROP_RENDERER_D3D11_DEVICE_POINTER,nullptr));
-            shared_renderer=triangles.use_display_device(device);
-            if(shared_renderer)feedback.use_display_device(device);
-        }
+        renderer=SDL_CreateRenderer(window,"direct3d11");
+#endif
+#ifdef __ANDROID__
+        renderer=SDL_CreateRenderer(window,"gpu");
 #endif
         if(!renderer)renderer=SDL_CreateRenderer(window,nullptr);
         require(renderer!=nullptr);
+#ifdef _WIN32
+        open_windows_renderer(static_cast<ID3D11Device*>(SDL_GetPointerProperty(
+            SDL_GetRendererProperties(renderer),SDL_PROP_RENDERER_D3D11_DEVICE_POINTER,nullptr)));
+#endif
         require(SDL_SetRenderLogicalPresentation(renderer,960,720,SDL_LOGICAL_PRESENTATION_LETTERBOX));
         raw_columns=width;picture_columns=width;
         texture=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STREAMING,int(width),pal?280:240);
@@ -129,23 +176,32 @@ struct Window : CartridgeOutput {
         start=Clock::now();
     }
     ~Window(){
+#ifdef _WIN32
+        for(auto& entry:display_textures)SDL_DestroyTexture(entry.view);
+#endif
         SDL_DestroyTexture(native_texture);SDL_DestroyAudioStream(stream);SDL_DestroyTexture(texture);
         SDL_DestroyRenderer(renderer);SDL_DestroyWindow(window);SDL_Quit();
     }
     void audio(StereoSample sample) override{samples.push_back(sample);}
     virtual void queue_audio(){require(SDL_PutAudioStreamData(stream,samples.data(),int(samples.size()*sizeof(StereoSample))));}
     virtual void overlay(){}
-    void present(){
+    virtual SDL_Texture* filter_picture(SDL_Texture* picture){return picture;}
+    void present(SDL_Texture* picture=nullptr){
         const int logical_width=int(std::lround(960.*picture_columns/width));
         require(SDL_SetRenderLogicalPresentation(renderer,logical_width,720,SDL_LOGICAL_PRESENTATION_LETTERBOX));
         require(SDL_SetRenderDrawColor(renderer,0,0,0,255));require(SDL_RenderClear(renderer));
-        require(SDL_RenderTexture(renderer,showing_native?native_texture:texture,nullptr,nullptr));
+#ifdef _WIN32
+        if(!picture && showing_native)picture=displayed_view;
+#endif
+        require(SDL_RenderTexture(renderer,filter_picture(picture?picture:(showing_native?native_texture:texture)),nullptr,nullptr));
         const SDL_Rect overlay_area{(logical_width-960)/2,0,960,720};
         require(SDL_SetRenderViewport(renderer,&overlay_area));
         overlay();
         require(SDL_SetRenderViewport(renderer,nullptr));
-        require(SDL_RenderPresent(renderer));
+        {profile::Timer timer(profile::present);require(SDL_RenderPresent(renderer));}
+        did_present();
     }
+    virtual void did_present(){}
     void flush_audio(){
         if(!samples.empty()){
             queue_audio();
@@ -154,6 +210,9 @@ struct Window : CartridgeOutput {
     }
     void display_picture(std::span<const uint16_t> cry) override{
         begin_frame_upload();showing_native=false;
+#ifdef _WIN32
+        displayed_frame.reset();displayed_view=nullptr;
+#endif
         picture_columns=unsigned(cry.size()/(pal?280:240));
         if(raw_columns!=picture_columns){
             SDL_DestroyTexture(texture);
@@ -164,7 +223,7 @@ struct Window : CartridgeOutput {
         }
         pixels.resize(cry.size());
         for(size_t i=0;i<cry.size();++i)pixels[i]=0xff000000|colours[cry[i]];
-        require(SDL_UpdateTexture(texture,nullptr,pixels.data(),int(picture_columns*4)));
+        {profile::Timer timer(profile::upload);require(SDL_UpdateTexture(texture,nullptr,pixels.data(),int(picture_columns*4)));}
         present();
     }
     void video(std::span<const uint16_t> cry,ControllerMatrix&) override{

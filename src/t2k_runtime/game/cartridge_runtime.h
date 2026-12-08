@@ -1,8 +1,6 @@
 #pragma once
 #include "native_buffers.h"
 #include <deque>
-#include <span>
-#include <vector>
 #include "feedback_pass.h"
 #include "cartridge_devices.h"
 #include "elapsed_motion.h"
@@ -35,33 +33,19 @@ public:
     virtual void logic_refresh(uint64_t,unsigned) {}
     virtual bool present_at(uint64_t,unsigned) {return true;}
     virtual void display_picture(std::span<const uint16_t>) {}
-    // (collection) around the vertical blank's scan of the displayed buffer (Original graphics): the remaster
-    // renderer sets the scan's skipped ranges before and takes this frame's captured draws after.
-    virtual void before_scan(GameMemory&) {}
-    virtual void after_scan(GameMemory&) {}
 };
 
 class CartridgeRuntime final : private GpuWait,private CartridgeDeviceObserver {
 public:
     CartridgeRuntime(std::span<const uint8_t> rom,VideoRegion,CartridgeEeprom&,CartridgeOutput&);
+    void save_state(std::vector<uint8_t>& out);
+    void load_state(std::span<const uint8_t> data);
     void set_claw_input(ClawInput* input,ClawInput* second=nullptr){memory_.claw_input=input;memory_.second_claw_input=second;}
     void step_foreground();
     const GameMemory& memory() const {return memory_;}
     const CartridgeSession& session() const {return session_;}
     uint64_t now() const {return devices_.now();}
-    // Save states (collection, 2026-12-08): only between step_foreground calls (the foreground then holds no C++
-    // stack). save_state appends the archive; load_state throws std::runtime_error on a foreign or damaged one
-    // (the running game is unchanged then). The cartridge EEPROM (scores, progress) is not part of a state.
-    void save_state(std::vector<uint8_t>& out);
-    void load_state(std::span<const uint8_t> data);
-    // The collection's Graphics switch between two looks on the same enhanced pages (Enhanced <-> Remaster; between
-    // step_foreground calls): the pages' detail brought down to RAM (as a save does; the HUD pieces drawn once live
-    // only there), then the pages rebuilt from RAM (as a load does).
-    void rebuild_graphics();
 private:
-    void reset_graphics();
-    void ram_up_to_date();
-    template<class A> void state(A&);
     void host_audio(StereoSample sample) override{output_.audio(sample);}
     void clock_edge(const CartridgeClockStep&) override;
     void display_refresh() override;
@@ -90,6 +74,9 @@ private:
     std::array<uint8_t,0xef96-0xeb20> feedback_list_{};
     void cpu_blit_wait() override {wait_until(blitter_ready_);resume_cpu();}
     void resume_cpu();
+    template<class A> void state(A&);
+    void reset_graphics();
+    void ram_up_to_date();
     void configure_graphics();
     void input_updated() override;
     void schedule_contacts();

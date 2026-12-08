@@ -106,7 +106,7 @@ void draw_victory_picture(GameMemory& m,uint16_t frame) {
     const uint32_t args[]={0x820000,0x6e0089,0x4400b2,scale,scale,uint32_t(x),uint32_t(y),1,0,0,0x220000};
     m.write_long(0x7fd4,0xe50000);m.write_long(mode,4);
     for(unsigned i=0;i<11;++i)m.write_long(input+4*i,args[i]);
-    {GameMemory::CallerScope at(m,0x807152);submit_gpu_draw(m,0x81ca4a,true);}
+    submit_gpu_draw(m,0x81ca4a,true);
 }
 void draw_victory(GameMemory& m) {
     const auto frame=m.read_word(0xe37e);
@@ -122,7 +122,7 @@ void draw_gates(GameMemory& m,bool precise_ground=false) {
         const auto pulse=uint32_t(std::abs(int(frame&127)-63));
         const uint32_t args[]={0,0,0x400000,pulse+4,0,frame&255u,128,16,2,8,pulse_color(m,uint8_t(frame))&0xf0u,pulse};
         for(unsigned i=0;i<12;++i)m.write_long(input+4*i,args[i]);
-        m.write_long(mode,4);{GameMemory::CallerScope at(m,0x806276);submit_gpu_draw(m,0x81e10e);}
+        m.write_long(mode,4);submit_gpu_draw(m,0x81e10e);
     } else {
         m.write_long(mode,0);m.write_long(0xf03ff0,0x4420);m.write_long(0xf03fec,0);submit_gpu_draw(m,0x81a526);
         const uint32_t stars[]={0,0,m.read_long(0xe33a)+m.read_long(0xdb66),0x31000,m.read_long(0xdff4),m.read_long(0xdff8)};

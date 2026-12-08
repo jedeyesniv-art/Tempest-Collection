@@ -53,8 +53,6 @@ public:
     void write_background(uint32_t) override;
     void write_palette(unsigned,uint16_t) override;
     void write_interrupt_register(GameAddress,uint16_t) override;
-    // Save states (state_archive.h). The pads are archived too (a loaded state replays exactly; live input
-    // replaces them at the next controller sample).
     template<class A> void state(A& a){
         a.pod(controllers.pads);a.pod(palette);a.pod(border_colour);a.pod(background_colour);
         a.same(region_,"video region");

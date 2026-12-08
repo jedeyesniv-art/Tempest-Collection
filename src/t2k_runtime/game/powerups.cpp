@@ -119,7 +119,7 @@ ConditionCodes update_powerup(GameMemory& memory,GameAddress object,ConditionCod
     if(kind==5) {
         auto count=memory.read_word(0xe8c4);if(count&0x8000)count=0;
         const auto index=uint16_t(count<<2);
-        text=memory.read_long(0x8142be+int32_t(std::bit_cast<int16_t>(index)));memory.write_word(0xe9ce,1);
+        text=memory.read_long(0x8142be + int32_t(std::bit_cast<int16_t>(index)));memory.write_word(0xe9ce,1);
     } else text=memory.read_long(0x8141e8+kind*4);
     flags=set_message(memory,text,0,0x8000,moved_long(0,false));
     flags=moved_word(uint16_t(kind<<2),false);
