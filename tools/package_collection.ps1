@@ -88,7 +88,7 @@ if (Test-Path $steamart) {
 } else {
     Write-Warning "no art\steam (run tools\steam_art.py): no Steam library art in the package"
 }
-foreach ($f in @("t2k.exe", "t2k_native.exe", "t3k.exe", "txk.exe", "t81.exe", "vita3k_libretro.dll",
+foreach ($f in @("t2k.exe", "t2k_native.exe", "t2k_d3dcompiler.dll", "t3k.exe", "txk.exe", "t81.exe", "vita3k_libretro.dll",
                  "tempest_libretro.dll")) {
     Copy-Item (Join-Path $build $f) $dist
 }

@@ -10,7 +10,7 @@
 #include "d3d_picture.h"
 #include "gpu_timer.h"
 #include <d3d11_1.h>
-#include <d3dcompiler.h>
+#include "shader_compiler.h"   // (collection) Microsoft's compiler under Proton too
 #include <wrl/client.h>
 #include <cmath>
 #include <cstring>

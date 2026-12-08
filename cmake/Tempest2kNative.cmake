@@ -37,6 +37,16 @@ target_compile_definitions(t2k_native PRIVATE _CRT_SECURE_NO_WARNINGS _USE_MATH_
 target_link_libraries(t2k_native PRIVATE t2kn_game SDL3::SDL3-static)
 if(WIN32)
   target_link_libraries(t2k_native PRIVATE d3d11 d3dcompiler winmm)
+  # Microsoft's redistributable shader compiler beside the exe under its own name (app/shader_compiler.h: under
+  # Proton, Wine's builtin d3dcompiler_47 miscompiles some shaders - the Steam Deck's missing bonus clouds)
+  find_file(T2KN_D3DCOMPILER d3dcompiler_47.dll PATHS "$ENV{WindowsSdkDir}Redist/D3D/x64"
+    "C:/Program Files (x86)/Windows Kits/10/Redist/D3D/x64" NO_DEFAULT_PATH)
+  if(T2KN_D3DCOMPILER)
+    add_custom_command(TARGET t2k_native POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      "${T2KN_D3DCOMPILER}" "$<TARGET_FILE_DIR:t2k_native>/t2k_d3dcompiler.dll")
+  else()
+    message(WARNING "d3dcompiler_47.dll (Windows SDK Redist) not found: t2k_native uses the system's compiler")
+  endif()
 endif()
 
 # Save states replay exactly (skips without the cartridge beside the sources).

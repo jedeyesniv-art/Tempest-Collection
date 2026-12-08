@@ -8,7 +8,7 @@
 #include "d3d_picture.h"
 #include <optional>
 #include <d3d11.h>
-#include <d3dcompiler.h>
+#include "shader_compiler.h"   // (collection) Microsoft's compiler under Proton too
 #include <wrl/client.h>
 #include <cstring>
 
