@@ -355,7 +355,20 @@ bool NativeBuffers::ground_plane(GameMemory& m,GameAddress dest,GameAddress sour
     if(!p->gpu)p->gpu=triangle_renderer->create_page(scale_);
     if(!p->gpu)return false;
     prepare_page(*p,true);
-    return triangle_renderer->ground_plane(*p->gpu,m.region_bytes(source,320*129*2),rows,scale_,viewport_height,from_top);
+    const auto art=m.region_bytes(source,320*129*2);
+    if(!triangle_renderer->ground_plane(*p->gpu,art,rows,scale_,viewport_height,from_top))return false;
+    // (collection) a wide view: the plane continues into the side pages (the bonus round's clouds stopped at the
+    // 4:3 edges). Each row is x + column * step: a side page's column 0 is world column -192 (left) or +192
+    // (right), so its rows start 192 steps earlier / later.
+    if(side_margin)for(unsigned side=0;side<2;++side){
+        std::vector<GroundRow> shifted(rows.begin(),rows.end());
+        for(auto& r:shifted)if(r.light!=256)r.x=int32_t(uint32_t(r.x)+(side?192u:0u-192u)*r.step);
+        auto& target=p->sides[side];
+        if(!target)target=triangle_renderer->create_page(scale_);
+        else if(target.use_count()>1)target=target->clone();
+        if(target)triangle_renderer->ground_plane(*target,art,shifted,scale_,viewport_height,from_top);
+    }
+    return true;
 }
 void NativeBuffers::resolve_all(const GameMemory& m){
     for(unsigned n=0;n<pages_.size();++n)resolve(m,n);

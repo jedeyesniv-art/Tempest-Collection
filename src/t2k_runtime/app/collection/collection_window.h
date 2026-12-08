@@ -47,6 +47,7 @@ struct Collection : Window {
     Clock::time_point last_picture{};
     bool repaint_requested=true;
     bool remaster()const{return settings::Num("t2k_enhanced",1)==2;}
+    bool wide_title()const override{return remaster();}   // (collection) owner: Remaster's title wide, as ours was
     void update_materials(){
 #ifdef _WIN32
         auto& m=(private_renderer?*private_renderer:triangles).materials;
@@ -56,8 +57,8 @@ struct Collection : Window {
         if(m.enhanced_crt){
             SDL_FRect view{};
             if(SDL_GetRenderLogicalPresentationRect(renderer,&view) && view.w>0 && view.h>0 && picture_columns){
-                m.polygon_width=std::max(1,int(std::lround(384.*view.w/picture_columns)));
-                m.polygon_height=std::max(1,int(std::lround(280.*view.h/(pal?280:240))));
+                m.polygon_width=std::max(1,int(std::lround(384.*view.w*picture_spill/picture_columns)));   // (collection) the picture's width
+                m.polygon_height=std::max(1,int(std::lround(280.*view.h/shown_rows())));   // (collection) the rows shown
             }
         }
         if(!m.remaster)return;
@@ -157,6 +158,7 @@ struct Collection : Window {
             if(frame && frame->has_light_feed)lights=frame->light_texture.Get();
         }
 #endif
+        crt.zoom=float(picture_zoom());crt.spill=float(picture_spill);   // (collection) the picture is drawn larger than the presentation (present)
         return crt.filter(renderer,picture,lights,mode,picture_columns,pal?280:240,light_layer || layered,layered,raster,web,stars);
     }
     void overlay() override {

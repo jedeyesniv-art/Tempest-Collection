@@ -128,6 +128,11 @@ renderer, our SDL GPU back end retired. ctest t2kn_state passes; picture check (
   crash when a bonus round ring is collected as the melt starts (owner's report: yellow screen, no melt). Tell Frog.
 - Measured (vsync on, 120 Hz, owner's states, CPU of one core): pup2 old 32% / new 36-39%, tri3 old 29-33% /
   new 22%; the uncapped frame rate (his "twice as fast") not measured yet.
+- Done after the merge (owner's list): bursts / award shatter reach the wide view's sides (photon clips widened,
+  the left trim kept for the blitter's timing but drawn untrimmed); bonus clouds into the side pages; the black
+  band = 9 empty lines (pictures start at half-line 45 of 27..507): the window shows the 231 lines that hold
+  pictures (the CRT renders at the larger size; SDL's overscan presentation lost the D3D11 device - done by hand);
+  Remaster's title wide (wide_title; logo placed in the 768-cell history).
 - Next: owner tests by hand (Remaster look vs ours, bonus rings, melts); refresh the play folder when approved;
   remove remaster.cpp's REMASTER_NATIVE branches (only the retired bridge used them); the open items below
   (top band, bonus cloud, 0.25 s hitch) to recheck on version 2.

@@ -24,6 +24,8 @@ public:
     virtual FeedbackShader* menu_shader(){return feedback_shader();}
     virtual unsigned host_mix_rate() const{return 0;}
     virtual unsigned viewport_width(unsigned original) const{return original;}
+    // (collection) the title's swirl (its feedback history) in the wide view too (Remaster); 4:3 otherwise
+    virtual bool wide_title() const{return false;}
     virtual unsigned framebuffer_scale() const{return 0;}
     virtual void display_frame(const FrameImage&) {}
     virtual bool enhanced_models() const{return true;}

@@ -180,6 +180,9 @@ void render_expanded_pixels(GameMemory& memory,GameAddress framebuffer,uint32_t 
     const bool shot=!screen_space && source==0x83f400 && size==0xf000f &&
         (source_pixel==0x7300d7 || source_pixel==0x8300d7) &&
         memory.read_long(input+12)==0x8000 && memory.read_long(input+16)==0x8000 && !shear_x && !shear_y;
+    // (collection) photons in a wide view draw the part left of the screen too (the trim below stays for the
+    // blitter's timing): the untrimmed start
+    const auto untrimmed_x=x,untrimmed_source=source_pixel,untrimmed_size=size,untrimmed_width_scale=width_scale;
     // Retail shrinks the source's left edge instead of relying on A1 clipping.
     if(negative(x)) {
         if(!scale_x || negative(scale_x))throw std::runtime_error("Unvalidated nonterminating expanded-pixel left trim");
@@ -190,9 +193,14 @@ void render_expanded_pixels(GameMemory& memory,GameAddress framebuffer,uint32_t 
         const auto remaining=size<<16;
         if(!remaining || negative(remaining))return;
     }
-    const auto width=size&0xffffu,height=size>>16;
+    auto width=size&0xffffu;const auto height=size>>16;
     if(!width || !height || width>320 || height>280)throw std::runtime_error("Unvalidated expanded-pixel rectangle");
     memory.issue_blit(BlitTransfer::CopyPixels,width,height);
+    if(size!=untrimmed_size && particle_pixels && memory.photons && memory.photons->glowing_stars &&
+       memory.photons->side_margin && (untrimmed_size&0xffffu)<=1024){
+        x=untrimmed_x;source_pixel=untrimmed_source;size=untrimmed_size;width_scale=untrimmed_width_scale;
+        width=size&0xffffu;
+    }
     if(shot && memory.native_buffers && int32_t(memory.read_long(input+40))>0){
         const double perspective=128./int32_t(memory.read_long(input+40));
         const float cx=float(center_x+int32_t(memory.read_long(input+32))*perspective);
@@ -231,6 +239,7 @@ void render_expanded_pixels(GameMemory& memory,GameAddress framebuffer,uint32_t 
             }
             const auto trimmed=source_pixel-origin;
             auto& stars=memory.photons->stars;
+            const int32_t margin=int32_t(memory.photons->side_margin);   // (collection) the wide view's sides too
             for(unsigned row=0;row<height;++row){
                 // Match the original unsigned, wrapping fixed-point scan, including left trim.
                 for(auto i=image.row_offsets[row];i<image.row_offsets[row+1];++i){
@@ -238,7 +247,7 @@ void render_expanded_pixels(GameMemory& memory,GameAddress framebuffer,uint32_t 
                     if(texel.column<trimmed)continue;
                     const auto col=texel.column-trimmed;
                     const auto px=x+col*scale_x,py=y+col*shear_y;
-                    if((px>>16)<384 && (py>>16)<280)
+                    if(int32_t(px)>>16>=-margin && int32_t(px)>>16<384+margin && (py>>16)<280)
                         stars.push_back({float(int32_t(px))/65536,float(int32_t(py))/65536,texel.colour,photon_weight});
                 }
                 x+=width*scale_x+step_x;y+=width*shear_y+step_y;
@@ -258,8 +267,11 @@ void render_expanded_pixels(GameMemory& memory,GameAddress framebuffer,uint32_t 
             const auto colour=rom_row.empty()?memory.read_word(source+((source_y&0xffffu)*320+(source_x&0xffffu))*2):
                 uint16_t(rom_row[2*column]*256+rom_row[2*column+1]);
             const auto px=uint16_t(x>>16),py=uint16_t(y>>16);
-            if((colour||screen_space) && px<384 && py<280){
-                if(particle_pixels && memory.photons && memory.photons->glowing_stars){
+            // (collection) photons in a wide view: the side margins are on screen too
+            const bool photon=particle_pixels && memory.photons && memory.photons->glowing_stars;
+            const int32_t margin=photon?int32_t(memory.photons->side_margin):0,sx=int32_t(x)>>16;
+            if((colour||screen_space) && (px<384 || (photon && sx>=-margin && sx<384+margin)) && py<280){
+                if(photon){
                     if(colour&255)memory.photons->stars.push_back({float(int32_t(x))/65536,float(int32_t(y))/65536,colour,photon_weight});
                 }else if(!art.pixels.empty())art.put(px,py,colour);
                 else memory.write_word(framebuffer+(uint32_t(py)*384+px)*2,colour);

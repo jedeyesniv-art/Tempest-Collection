@@ -85,7 +85,8 @@ struct Window : CartridgeOutput {
         int w=0,h=0;
         if(!renderer || !SDL_GetRenderOutputSize(renderer,&w,&h) || h<=0)return original;
         // Each added pair preserves the center column and the retail pixel aspect.
-        const double ratio=double(w)*3/(double(h)*4);
+        // (collection) for the lines shown (shown_rows: the window's height holds those)
+        const double ratio=double(w)*3/(double(h)*4)*shown_rows()/(pal?280.:240.);
         const int margin=std::clamp(int(std::lround((ratio-1)*original*.5)),0,int((JaguarLine{}.size()-original)/2));
         return original+2*margin;
     }
@@ -186,14 +187,29 @@ struct Window : CartridgeOutput {
     virtual void queue_audio(){require(SDL_PutAudioStreamData(stream,samples.data(),int(samples.size()*sizeof(StereoSample))));}
     virtual void overlay(){}
     virtual SDL_Texture* filter_picture(SDL_Texture* picture){return picture;}
+    // (collection) The retail pictures start 9 lines below the window's first line (NTSC: half-line 45 of 27..507),
+    // so those 9 lines are always empty - a black band a TV's overscan hid. The window shows the 231 lines that
+    // hold pictures: the full 240 are drawn 240/231 tall with the empty ones above the window, the shape kept (wide
+    // views get their columns for 231 lines; a 4:3 window loses about 2% at each side, as a TV did - by hand: SDL's
+    // overscan presentation loses the Direct3D 11 device shared with the game's renderer).
+    unsigned top_rows()const{return pal?0:9;}
+    unsigned shown_rows()const{return pal?280:231;}
+    double picture_zoom()const{return (pal?280.:240.)/shown_rows();}   // the full picture's height / the window's
+    double picture_spill=1;   // the picture's width / the presentation's (a 4:3 window: its sides cut)
     void present(SDL_Texture* picture=nullptr){
-        const int logical_width=int(std::lround(960.*picture_columns/width));
+        const int picture_width=int(std::lround(960.*picture_columns/width*picture_zoom()));
+        int ww=0,wh=0;SDL_GetRenderOutputSize(renderer,&ww,&wh);
+        const int window_width=ww>0 && wh>0?int(std::lround(720.*ww/wh)):picture_width;
+        const int logical_width=std::max(960,std::min(picture_width,window_width));
+        picture_spill=double(picture_width)/logical_width;
         require(SDL_SetRenderLogicalPresentation(renderer,logical_width,720,SDL_LOGICAL_PRESENTATION_LETTERBOX));
         require(SDL_SetRenderDrawColor(renderer,0,0,0,255));require(SDL_RenderClear(renderer));
 #ifdef _WIN32
         if(!picture && showing_native)picture=displayed_view;
 #endif
-        require(SDL_RenderTexture(renderer,filter_picture(picture?picture:(showing_native?native_texture:texture)),nullptr,nullptr));
+        const float row=720.f/shown_rows();
+        const SDL_FRect dst{(logical_width-picture_width)/2.f,-row*top_rows(),float(picture_width),row*(pal?280:240)};
+        require(SDL_RenderTexture(renderer,filter_picture(picture?picture:(showing_native?native_texture:texture)),nullptr,&dst));
         const SDL_Rect overlay_area{(logical_width-960)/2,0,960,720};
         require(SDL_SetRenderViewport(renderer,&overlay_area));
         overlay();
