@@ -18,7 +18,7 @@
 namespace tempest2000 {
 namespace {
 bool uses_feedback_history(GameAddress callback){
-    return callback==0x803f04 || callback==0x806052 || callback==0x806086;
+    return callback==0x803f04 || callback==0x806052 || callback==0x806086 || callback==0x8058b4;   // (collection) + victory
 }
 }
 CartridgeRuntime::CartridgeRuntime(std::span<const uint8_t> rom,VideoRegion region,

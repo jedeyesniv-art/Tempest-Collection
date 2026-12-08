@@ -111,8 +111,8 @@ void draw_version_logo_frame(GameMemory& m) {
     draw_version_feedback_pass(m);
     finish_version_logo_frame(m);
 }
-void draw_title_feedback(GameMemory& m,uint32_t angle) {
-    draw_feedback_pass(m,angle,false);
+void draw_title_feedback(GameMemory& m,uint32_t angle,bool history) {
+    draw_feedback_pass(m,angle,history);
     draw_feedback_subject(m);
 }
 

@@ -1,5 +1,6 @@
 #include "framebuffer_colour.h"
 #include "render_profile.h"
+#include <thread>
 #include "native_buffers.h"
 #include "object_scanout.h"
 #include <cmath>
@@ -470,32 +471,59 @@ bool NativeBuffers::transfer(GameMemory& m,GameAddress src,GameAddress dst,bool 
 bool NativeBuffers::affine(GameMemory& m,GameAddress src,GameAddress dst,unsigned w,unsigned h,unsigned dx,unsigned dy,
         uint32_t x,uint32_t y,uint32_t ix,uint32_t iy,uint32_t rx,uint32_t ry,int delta){
     finish_queued(m);
-    if(gpu_pages)resolve_all(m);
-    if(index(src)<0 || index(dst)<0 || src!=bases[index(src)] || dst!=bases[index(dst)] || !page(src)->surface || !page(src)->surface->used)return false;
+    if(index(src)<0 || index(dst)<0 || src!=bases[index(src)] || dst!=bases[index(dst)])return false;
+    // (collection) only the two pages used come back from the GPU (each read back costs ~9 ms at 4K)
+    if(gpu_pages){resolve(m,index(src));if(index(dst)!=index(src))resolve(m,index(dst));}
+    if(!page(src)->surface || !page(src)->surface->used)return false;
     const auto original=page(src)->surface;
     const auto data=std::span<const uint8_t>(m.ram_).subspan(src,bytes);
     const auto count=scale_*scale_;
-    for(unsigned row=0;row<h;++row,x+=rx,y+=ry){
-        uint32_t sx=x,sy=y;
-        for(unsigned col=0;col<w;++col,sx+=ix,sy+=iy){
-            if((sx>>16)>=w || (sy>>16)>=h)continue;
-            auto* target=cell(m,dst,*page(dst),(row+dy)*width+col+dx);
-            for(unsigned v=0;v<scale_;++v)for(unsigned u=0;u<scale_;++u){
-                const int64_t fx=int32_t(sx)+(int64_t(int32_t(ix))*(2*u+1)+int64_t(int32_t(rx))*(2*v+1))/(2*scale_);
-                const int64_t fy=int32_t(sy)+(int64_t(int32_t(iy))*(2*u+1)+int64_t(int32_t(ry))*(2*v+1))/(2*scale_);
-                if(fx<0 || fy<0 || fx>=int64_t(w)*65536 || fy>=int64_t(h)*65536)continue;
-                const unsigned index=unsigned(fy>>16)*width+unsigned(fx>>16);
-                uint32_t rgb=original->occupied[index]?(*original->samples)[size_t(index)*count+(((fy&65535)*scale_)>>16)*scale_+(((fx&65535)*scale_)>>16)]:
-                    palette()[data[2*index]*256+data[2*index+1]];
-                if(delta){
-                    const unsigned r=rgb>>16,g=(rgb>>8)&255,b=rgb&255,peak=std::max({r,g,b});
-                    const unsigned intensity=std::clamp(int((int64_t(peak)*65536+delta)>>16),0,255);
-                    if(peak)rgb=((r*intensity/peak)<<16)|((g*intensity/peak)<<8)|(b*intensity/peak);
-                }
-                target[v*scale_+u]=rgb;
-            }
+    // (collection) The end-of-bonus "Excellent" zoom ran this at 4K in ~37 ms a frame (owner, 2026-12-08: "absolutely
+    // crawling"). Same results, faster: each sample's offset within its cell is the same for every cell, so it is
+    // worked out once (it was two 64-bit divisions per sample); the target cells are prepared here, in order, and
+    // the rows are then shared among threads (each writes only its own cells, reading the snapshot `original`).
+    std::vector<int64_t> off_x(count),off_y(count);
+    for(unsigned v=0;v<scale_;++v)for(unsigned u=0;u<scale_;++u){
+        off_x[v*scale_+u]=(int64_t(int32_t(ix))*(2*u+1)+int64_t(int32_t(rx))*(2*v+1))/(2*scale_);
+        off_y[v*scale_+u]=(int64_t(int32_t(iy))*(2*u+1)+int64_t(int32_t(ry))*(2*v+1))/(2*scale_);
+    }
+    std::vector<uint32_t*> targets(size_t(w)*h,nullptr);
+    {
+        uint32_t row_x=x,row_y=y;
+        for(unsigned row=0;row<h;++row,row_x+=rx,row_y+=ry){
+            uint32_t sx=row_x,sy=row_y;
+            for(unsigned col=0;col<w;++col,sx+=ix,sy+=iy)
+                if((sx>>16)<w && (sy>>16)<h)targets[size_t(row)*w+col]=cell(m,dst,*page(dst),(row+dy)*width+col+dx);
         }
     }
+    const auto run_rows=[&](unsigned first,unsigned last){
+        for(unsigned row=first;row<last;++row){
+            uint32_t sx=x+row*rx,sy=y+row*ry;
+            for(unsigned col=0;col<w;++col,sx+=ix,sy+=iy){
+                auto* target=targets[size_t(row)*w+col];
+                if(!target)continue;
+                for(unsigned k=0;k<count;++k){
+                    const int64_t fx=int32_t(sx)+off_x[k],fy=int32_t(sy)+off_y[k];
+                    if(fx<0 || fy<0 || fx>=int64_t(w)*65536 || fy>=int64_t(h)*65536)continue;
+                    const unsigned index=unsigned(fy>>16)*width+unsigned(fx>>16);
+                    uint32_t rgb=original->occupied[index]?(*original->samples)[size_t(index)*count+(((fy&65535)*scale_)>>16)*scale_+(((fx&65535)*scale_)>>16)]:
+                        palette()[data[2*index]*256+data[2*index+1]];
+                    if(delta){
+                        const unsigned r=rgb>>16,g=(rgb>>8)&255,b=rgb&255,peak=std::max({r,g,b});
+                        const unsigned intensity=std::clamp(int((int64_t(peak)*65536+delta)>>16),0,255);
+                        if(peak)rgb=((r*intensity/peak)<<16)|((g*intensity/peak)<<8)|(b*intensity/peak);
+                    }
+                    target[k]=rgb;
+                }
+            }
+        }
+    };
+    const unsigned threads=count>=16?std::clamp(std::thread::hardware_concurrency(),1u,8u):1u;
+    if(threads<=1){run_rows(0,h);return true;}
+    std::vector<std::thread> pool;
+    for(unsigned t=1;t<threads;++t)pool.emplace_back(run_rows,h*t/threads,h*(t+1)/threads);
+    run_rows(0,h/threads);
+    for(auto& t:pool)t.join();
     return true;
 }
 void NativeBuffers::export_picture(const GameMemory& m,GameAddress base,unsigned rows,FrameImage& out,bool wide){

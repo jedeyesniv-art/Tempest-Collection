@@ -6,7 +6,7 @@ namespace tempest2000 {
 // The version screen retains the incoming high word of D0 as the fractional
 // X position of its first bitmap. Normal reset supplies zero.
 void prepare_version_screen(GameMemory&, uint16_t incoming_x_fraction);
-void draw_title_feedback(GameMemory&,uint32_t angle);
+void draw_title_feedback(GameMemory& m,uint32_t angle,bool history=false);
 void prepare_beastly_result(GameMemory&);
 void prepare_duel_result(GameMemory&);
 // The cartridge waits for both the GPU and the blitter between these passes.
