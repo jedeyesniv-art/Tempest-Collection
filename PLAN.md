@@ -121,6 +121,12 @@ Gains: true per-picture motion at 120 Hz (no blend lag), no ROM addresses, nothi
    (0.00 - 0.01/255). The bridge's capture no longer runs alongside the new engine (it did in Remaster).
 
 ## Native T2K: version 2 merged (2026-12-08 evening)
+
+- GPU load (measured 2026-12-08, 4K 120 Hz, 5070 Ti, owner's state): Remaster + CRT++ 47% / 76 W (old SDL GPU back end: 31%).
+  The CRT filter itself is cheap (0.77 ms GPU a frame; the CRT pass 0.70 ms). The cost is the LIGHT LAYER (t2k_trail_layers,
+  CRT++ in Remaster): 47% -> 31% without it. Each page gets a second full-size 4x MSAA page (384x280 x scale 9) that is
+  cloned with the page every frame, though it only feeds the 1280x800 trails. Next: draw it at a lower scale / no MSAA
+  (viewport scale; erase rects, text and clones follow), or ask Frogacuda. Render resolution setting added meanwhile.
 His new version (Tempest-2000-Enhanced-CRT-Star-Trails-Source.zip) built on our zip (d4f2048): branch frog-t2k-v2
 (fd5085a as received), merged as f3da367. Owner: take it whole - Remaster / CRT+ / CRT++ on his Direct3D 11
 renderer, our SDL GPU back end retired. ctest t2kn_state passes; picture check (Original) identical to his.
