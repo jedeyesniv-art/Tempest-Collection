@@ -81,6 +81,9 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   narrow side pages, half-scale light layer, layered CRT++ at 1280x800 (PLAN.md "DECK LOG 3 / 4"; the sync GPU timer
   slows the game - judge speed without it). Play folder t2k_native refreshed (.2026-12-08q.bak). Zip for Frogacuda:
   dist\T2K-Native-for-Frogacuda-v3-2026-12-08.zip (not sent by us).
+  Then: Deck bonus clouds missing / rings fading = Proton's own HLSL compiler -> Microsoft's d3dcompiler_47 shipped as
+  t2k_d3dcompiler.dll (app/shader_compiler.h; owner: clouds work). A Deck crash (bonus failed far in, after a score) not
+  reproduced: crash report in the log (crash_report.h). Play folder: exe .2026-12-08s.bak + the dll. Zip v3 lacks both.
 - 2026-12-08 (night): native T2K slow on the Deck (GPU-bound: Remaster ~50 fps, CRT++ 30-40). Cost = 4x-MSAA page
   copies / resolves, not drawing (PLAN.md "STEAM DECK"). Light pages without MSAA + "Antialiasing (next start)"
   setting (Off = a third less GPU, looks the same); T2KN_GPU_TIMES=sync timer. Deck log 1 -> copies skip erased
