@@ -77,6 +77,11 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
 ## Where we are (2026-12-08)
+- 2026-12-08 (evening): **Native T2K version 2** from Frogacuda merged (owner: take it whole). His Direct3D 11
+  renderer now draws Original / Enhanced / Remaster + CRT (our SDL GPU back end for t2k_native retired; Linux via
+  Proton's DXVK). Branch frog-t2k-v2 = as received (he built on our d4f2048). Fixed on merge: bonus ring + melt
+  crash (his melt copy unmapped the open text layer). Not owner-tested, not in the play folder. PLAN.md "Native T2K:
+  version 2 merged".
 - 2026-12-08: **Native T2K** - Frogacuda sent his native Tempest 2000 (source; no repo of his yet). In as
   t2k_native.exe beside the emulated t2k.exe (owner: alongside, a launcher option: UP / DOWN = JAGUAR / NATIVE).
   **Save states** added (exact replay, ctest t2kn_state). **Graphics: Remaster** (ours) added beside Enhanced /

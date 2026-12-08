@@ -120,7 +120,19 @@ Gains: true per-picture motion at 120 Hz (no blend lag), no ROM addresses, nothi
    Enhanced, Enhanced -> Remaster and Remaster -> Original -> Remaster all equal a run started in the target mode
    (0.00 - 0.01/255). The bridge's capture no longer runs alongside the new engine (it did in Remaster).
 
-## Native T2K: parked and next (2026-12-08)
+## Native T2K: version 2 merged (2026-12-08 evening)
+His new version (Tempest-2000-Enhanced-CRT-Star-Trails-Source.zip) built on our zip (d4f2048): branch frog-t2k-v2
+(fd5085a as received), merged as f3da367. Owner: take it whole - Remaster / CRT+ / CRT++ on his Direct3D 11
+renderer, our SDL GPU back end retired. ctest t2kn_state passes; picture check (Original) identical to his.
+- Fixed in his code: present_history (the melt) copied the live pages with a text layer open and finished it ->
+  crash when a bonus round ring is collected as the melt starts (owner's report: yellow screen, no melt). Tell Frog.
+- Measured (vsync on, 120 Hz, owner's states, CPU of one core): pup2 old 32% / new 36-39%, tri3 old 29-33% /
+  new 22%; the uncapped frame rate (his "twice as fast") not measured yet.
+- Next: owner tests by hand (Remaster look vs ours, bonus rings, melts); refresh the play folder when approved;
+  remove remaster.cpp's REMASTER_NATIVE branches (only the retired bridge used them); the open items below
+  (top band, bonus cloud, 0.25 s hitch) to recheck on version 2.
+
+## Native T2K: parked and next (2026-12-08, before version 2)
 Parked by the owner: Frogacuda is working on a NEW VERSION of his native T2K (big performance improvements, he
 says). Integrate that first, then carry on with the items below.
 
