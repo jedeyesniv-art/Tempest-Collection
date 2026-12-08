@@ -77,6 +77,10 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
 ## Where we are (2026-12-08)
+- 2026-12-08 (late night): Deck GPU work done for now (owner: "largely holds 90 in gameplay"): nearest page scale,
+  narrow side pages, half-scale light layer, layered CRT++ at 1280x800 (PLAN.md "DECK LOG 3 / 4"; the sync GPU timer
+  slows the game - judge speed without it). Play folder t2k_native refreshed (.2026-12-08q.bak). Zip for Frogacuda:
+  dist\T2K-Native-for-Frogacuda-v3-2026-12-08.zip (not sent by us).
 - 2026-12-08 (night): native T2K slow on the Deck (GPU-bound: Remaster ~50 fps, CRT++ 30-40). Cost = 4x-MSAA page
   copies / resolves, not drawing (PLAN.md "STEAM DECK"). Light pages without MSAA + "Antialiasing (next start)"
   setting (Off = a third less GPU, looks the same); T2KN_GPU_TIMES=sync timer. Deck log 1 -> copies skip erased
