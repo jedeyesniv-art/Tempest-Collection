@@ -77,6 +77,9 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
 ## Where we are (2026-12-09)
+- 2026-12-09 (night): **T2.5K first try** (PLAN.md "T2point5K plan" FIRST TRY): Lightsynth's native VLM (src/vlm) in
+  place of the Remaster stars, menu "Light synth (VLM-1)". Play folder t2k_native refreshed (.2026-12-09f.bak) +
+  game\VirtualLightMachine.jag added (from C:\Lightsynth). Owner to try on the Deck (VLM thread cost unmeasured).
 - 2026-12-09 (evening): Deck game step: T2KN_SAMPLE profiler (PLAN.md "DECK GAME STEP"; exe + pdb in logs\deck_sample),
   title scan -35% CPU; Deck sample 1 -> scan_gpu table in 3 bands; sample 2 (title 70-80, play ~90, level select heavy)
   -> frame scan pixels on 3 threads. Play folder t2k_native refreshed (.2026-12-09e.bak; symbols logs\deck_sample3).
