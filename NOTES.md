@@ -237,6 +237,11 @@ Runs ~4-5x real time headless. Core says 60.054 fps, 48044 Hz; picture 326x240.
 - Front: the launcher calls AllowSetForegroundWindow(ASFW_ANY) before steam://, waits for the program (SteamExe:
   SpaceGiraffePC.exe / Tempest4000.exe) as its `child`, and pushes the game's window while the launcher itself is
   still in front (first 30 s). Measured: the helper's own SetForegroundWindow is refused; the launcher's push works.
+- RUMBLE (2026-12-09; owner: "the 360 version has it"): the PC exe reads pads only through DirectInput 8 (no XInput
+  import; DInput can't rumble an Xbox pad) and no string mentions rumble / vibration / motor / force feedback. Its
+  code is encrypted on disk (Steam DRM .bind; .text entropy 8.0), so a leftover rumble call was not ruled out (next
+  step would be a memory dump of the image from the helper). Owner: "if there's none in there then let's not make it
+  up" -> left as is, no rumble.
 - PARKED (owner, 2026-11-17): "hi-res objects" is never saved - a game bug (also on the Deck). The profile is a memory
   copy of $005091DC..$0050A0D8 and is byte-identical after toggling it. tools/sg_memwatch.py (snapshots of .data
   while the owner toggled) found three menu entries $004D9B3C / $004D9C64 / $004D9CF8 (value 1 off / 2 on, then 2, 1),
