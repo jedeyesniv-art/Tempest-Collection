@@ -76,7 +76,11 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
 - Packaging: tools\package_collection.ps1 [-SkipBuild] -> dist\TempestCollection (the full play folder, never publish);
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
-## Where we are (2026-12-08)
+## Where we are (2026-12-09)
+- 2026-12-09: **Native T2K version 3** from Frogacuda (no page MSAA, one wide page) merged with our fixes put back
+  (branch frog-t2k-v3 = as received; PLAN.md "FROGACUDA'S AA FIX"). Pictures = the previous build; GPU 15-35% less.
+  Play folder t2k_native refreshed (.2026-12-09.bak); owner to try on the Deck. Tell Frog: overlay margin bug, title
+  192-cell strip. Untested: Melt-O-Vision, options-menu warp, ultrawide.
 - 2026-12-08 (late night): Deck GPU work done for now (owner: "largely holds 90 in gameplay"): nearest page scale,
   narrow side pages, half-scale light layer, layered CRT++ at 1280x800 (PLAN.md "DECK LOG 3 / 4"; the sync GPU timer
   slows the game - judge speed without it). Play folder t2k_native refreshed (.2026-12-08q.bak). Zip for Frogacuda:
