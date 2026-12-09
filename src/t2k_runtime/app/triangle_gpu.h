@@ -1059,18 +1059,27 @@ private:
     Ptr<ID3D11Texture2D> vlm_texture_,vlm_under_;Ptr<ID3D11ShaderResourceView> vlm_srv_,vlm_under_srv_;
     Ptr<ID3D11PixelShader> vlm_ps_;Ptr<ID3D11SamplerState> vlm_sampler_;
     Ptr<ID3D11Buffer> vlm_params_;
-    uint64_t vlm_version_=0;int vlm_width_=0;float vlm_fade_=0,vlm_pull_=0;long long vlm_last_ns_=0;
+    uint64_t vlm_version_=0;int vlm_width_=0;float vlm_fade_=0,vlm_pull_=0,vlm_bend_=0,vlm_slam_=-1,vlm_slam_from_=0;long long vlm_last_ns_=0;
     bool draw_vlm(Picture& picture,const D3D11_TEXTURE2D_DESC& desc){
         const unsigned width=desc.Width,height=desc.Height;
         auto& layer=t2k_vlm::layer();
         const long long now=t2k_vlm::now_ns();
         const float dt=vlm_last_ns_?float(std::min(now-vlm_last_ns_,100000000ll))/1e9f:0;vlm_last_ns_=now;
-        const bool want=materials.vlm>0 && layer.running && !layer.bonus && now-layer.last_stars_ns<250000000ll;
+        const bool want=materials.vlm>0 && layer.running && !layer.bonus && (now-layer.last_stars_ns<250000000ll || layer.arriving);
         vlm_fade_=std::clamp(vlm_fade_+(want?dt:-dt)/.4f,0.f,1.f);
         if(materials.vlm<=0 || !layer.running)vlm_fade_=0;
         // (owner) leaving a web: the light synth falls into a black hole (k.w below) - in over 2.5 s (owner: "see it
-        // transform"), out over 0.8 s
-        vlm_pull_=std::clamp(vlm_pull_+(layer.warping?dt/2.5f:-dt/.8f),0.f,1.f);
+        // transform"); when the next web comes it slams back in 0.3 s from wherever it got to, a little past (the
+        // picture bulges out for a moment, k.w < 0) and settling ("slamming back into this reality")
+        if(layer.warping){vlm_pull_=std::min(1.f,vlm_pull_+dt/2.5f);vlm_slam_=-1;
+            vlm_bend_=vlm_pull_*vlm_pull_*(3-2*vlm_pull_);}
+        else if(vlm_pull_>0){vlm_slam_=0;vlm_slam_from_=vlm_bend_;vlm_pull_=0;}
+        if(vlm_slam_>=0){
+            vlm_slam_+=dt/.3f;
+            const float t=std::min(vlm_slam_,1.f);
+            vlm_bend_=vlm_slam_from_*std::cos(1.5f*3.14159265f*t)*(1-t)*(1-t);
+            if(vlm_slam_>=1){vlm_slam_=-1;vlm_bend_=0;}
+        }
         if(vlm_fade_<=0)return true;
         if(!vlm_ps_){
             // under = the game's light: max channel; the synth fades out over the first quarter of brightness
@@ -1086,17 +1095,17 @@ float4 pixel(float4 pos:SV_Position):SV_Target{
     // straight in towards the centre - each point shows what lies further out along its own line (radius^(1-0.5p);
     // the radius 1 all round the screen's edge, so no edge moves and nothing is read from beyond it; no swirl). Kept granular (owner: the smear was too clean): stretched at most 2x along a line
     // (0.85 was 7x at the edges), and the light synth's own pixels shown unsmoothed as it goes in
-    float p=k.w*k.w*(3-2*k.w);
+    float p=k.w;   // eased on the CPU; < 0 = bulging out (the slam back)
     float2 aspect=float2(k.y/k.z,1);
     float2 d=uv-.5;
     float r=2*max(abs(d.x),abs(d.y));
     float3 c=vlm.Sample(s,uv).rgb;
-    if(p>0 && r>0){
+    if(p!=0 && r>0){
         d*=pow(r,-.5*p);
         uv=.5+d;
         float w,h;vlm.GetDimensions(w,h);
         float3 grain=vlm.Load(int3(clamp(int2(uv*float2(w,h)),0,int2(w,h)-1),0)).rgb;
-        c=lerp(vlm.Sample(s,uv).rgb,grain,saturate(p*2));
+        c=lerp(vlm.Sample(s,uv).rgb,grain,saturate(abs(p)*2));
     }
     return float4(g.rgb+c*k.x*under,g.a);
 })";
@@ -1135,7 +1144,7 @@ float4 pixel(float4 pos:SV_Position):SV_Target{
         context_->OMSetRenderTargets(0,nullptr,nullptr);
         context_->CopyResource(vlm_under_.Get(),picture.texture.Get());
         context_->OMSetRenderTargets(1,picture.rtv.GetAddressOf(),nullptr);
-        const float params[8]={materials.vlm*vlm_fade_,float(width),float(height),vlm_pull_,0,0,0,0};
+        const float params[8]={materials.vlm*vlm_fade_,float(width),float(height),vlm_bend_,0,0,0,0};
         context_->UpdateSubresource(vlm_params_.Get(),0,nullptr,params,0,0);
         ID3D11ShaderResourceView* none[7]{};context_->PSSetShaderResources(0,7,none);
         context_->PSSetShader(vlm_ps_.Get(),nullptr,0);

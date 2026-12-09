@@ -324,7 +324,11 @@ struct Collection : Window {
         auto& layer=t2k_vlm::layer();
         if(!layer.running)return;
         const auto routine=memory.read_long(0xe326);
-        layer.warping=!memory.read_word(0xe854) && (routine==0x80d474 || routine==0x80d4d4);   // web departure, hyperspace
+        // leaving a web (departure, hyperspace) and the arrival's flash: the warp held until the flash has gone, then
+        // it slams back; the whole arrival (the next web flying in) keeps the light synth up though stars pause
+        const bool arriving=routine==0x80d518;
+        layer.warping=!memory.read_word(0xe854) && (routine==0x80d474 || routine==0x80d4d4 || (arriving && memory.read_long(0xdffc)));
+        layer.arriving=arriving;
         const auto claw=memory.read_long(0xcb08);
         const bool active=memory.read_long(0xe374)==0x80f05e && !memory.read_word(0xe9b6) && !memory.read_word(0xe854) &&
             claw && claw+64<GameMemory::ram_size && memory.read_word(claw+54)==16;
