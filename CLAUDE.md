@@ -85,6 +85,8 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   Then: paused + Option (triangle) = back to title crashed ("Unexpected pause during meltovision": the melt started
   paused) - leave_pause() first (frame_interrupt.cpp). Test switch T2KN_PRESS=R:fn,... (fire/jump/zap/option/pause). Play
   folder t2k_native refreshed (.2026-12-09j.bak).
+  Zip for Frogacuda: dist\T2K-Native-for-Frogacuda-v6-2026-12-09.zip (his patch + pause fix + TEMPEST 2500; built
+  from the zip; not sent by us).
 - 2026-12-09 (night): **T2.5K first try** (PLAN.md "T2point5K plan" FIRST TRY): Lightsynth's native VLM (src/vlm) in
   place of the Remaster stars, menu "Light synth (VLM-1)". Play folder t2k_native refreshed (.2026-12-09f.bak) +
   game\VirtualLightMachine.jag added (from C:\Lightsynth). Owner to try on the Deck (VLM thread cost unmeasured).
