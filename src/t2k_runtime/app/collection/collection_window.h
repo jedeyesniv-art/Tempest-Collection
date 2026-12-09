@@ -49,6 +49,12 @@ struct Collection : Window {
     bool remaster()const{return settings::Num("t2k_enhanced",1)==2;}
     bool wide_title()const override{return remaster();}   // (collection) owner: Remaster's title wide, as ours was
     void update_materials(){
+        // (collection) TEMPEST 2500: Remaster + the light synth, held in memory only (the settings file keeps the
+        // player's native T2K choices); plain native: never the light synth. Again every refresh: Reset all saves.
+        if(t2k_vlm::tempest2500){
+            if(settings::Str("t2k_enhanced","")!="2")settings::Set("t2k_enhanced","2");
+            if(settings::Str("t2k_vlm","")!="1")settings::Set("t2k_vlm","1");
+        }else if(settings::Str("t2k_vlm","")!="0")settings::Set("t2k_vlm","0");
 #ifdef _WIN32
         auto& m=(private_renderer?*private_renderer:triangles).materials;
         m.remaster=remaster();

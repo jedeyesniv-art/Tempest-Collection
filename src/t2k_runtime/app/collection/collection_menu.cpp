@@ -8,7 +8,7 @@
 
 namespace t2k_menu {
 
-void Install(bool from_launcher,bool enhanced_available) {
+void Install(bool from_launcher,bool enhanced_available,bool tempest2500) {
   //                                  a      b     x      y        lb       rb    lt     rt     start   ls     rs
   const int defaults[controls::kButtonCount] = {kFire, kZap, kJump, kOption, kCamera, kZap, kJump, kJump, kPause, kNone, kNone};
   controls::Setup({{"fire", "Fire"}, {"jump", "Jump"}, {"zap", "Superzapper"}, {"option", "Option"},
@@ -61,7 +61,8 @@ void Install(bool from_launcher,bool enhanced_available) {
   p.Choice("3D sound", "t2k_spatial_audio", {"1","0"}, {"On","Off"});
   p.Choice("Two-effect limit", "t2k_two_effects", {"0","1"}, {"Off","On"});
   p.Header(enhanced_available?"PICTURE":"PICTURE - ORIGINAL GRAPHICS");
-  if(enhanced_available)p.Choice("Graphics", "t2k_enhanced", {"1","0","2"}, {"Enhanced","Original","Remaster"});
+  // (collection) TEMPEST 2500 is always Remaster (the light synth is drawn there): no Graphics choice
+  if(enhanced_available && !tempest2500)p.Choice("Graphics", "t2k_enhanced", {"1","0","2"}, {"Enhanced","Original","Remaster"});
   p.Choice("Frame cap", "t2k_frame_cap", {"0","30","60","120"}, {"Native refresh","30","60","120"});
   // (collection) lower = less work for the graphics card (the picture and the CRT made smaller, then scaled up)
   p.Choice("Render resolution", "t2k_render_res", {"0","1440","1080","720"}, {"Screen's own","1440p","1080p","720p"});
@@ -74,11 +75,9 @@ void Install(bool from_launcher,bool enhanced_available) {
     return enhanced_available && ((g==2 && settings::Num("crt",2)==0) ||
                                   (g==1 && settings::Num("t2k_solid_models",1)!=0 && settings::Num("t2k_enhanced_crt",0)!=2));
   };
-  // (collection) T2.5K: Jeff Minter's VLM-1 light synth in place of the stars (needs VirtualLightMachine.jag)
-  p.Choice("Light synth (VLM-1)", "t2k_vlm", {"0", "1"}, {"Off", "In place of stars"})->when = rem;
-  p.Number("  Light synth brightness", "t2k_vlm_bright", 0.05, 1.0, 0.05, "%.2f", 1.0)->when = [rem] {
-    return rem() && settings::Num("t2k_vlm", 0) != 0;
-  };
+  // (collection) TEMPEST 2500: Jeff Minter's VLM-1 light synth in place of the stars (VirtualLightMachine.jag); its
+  // own launcher choice, so only its brightness here
+  if (tempest2500) p.Number("Light synth brightness", "t2k_vlm_bright", 0.05, 1.0, 0.05, "%.2f", 1.0);
   p.Sub("Fine-tune remaster");
   p.Number("Beam width", "remaster_line_width", .5, 5, .1, "%.1f", 1.5)->when = rem;
   p.Number("Particle size (x original)", "remaster_particle_size", 0.5, 3.0, 0.1, "%.1f", 1.4)->when = rem;
@@ -119,7 +118,7 @@ void Install(bool from_launcher,bool enhanced_available) {
   p.Header("");
   p.ResetAll();
   p.Button(from_launcher ? "Return to launcher" : "Quit", menu::kQuit, true);
-  menu::SetPage("TEMPEST 2000 - SETTINGS", std::move(p));
+  menu::SetPage(tempest2500 ? "TEMPEST 2500 - SETTINGS" : "TEMPEST 2000 - SETTINGS", std::move(p));
 }
 
 }  // namespace t2k_menu

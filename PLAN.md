@@ -1299,6 +1299,11 @@ its name, kept until the next level; T2KN_VLM_REROLL=N tests); bonus rounds keep
 Then each level's effect at random too (owner: "a fun mode"; random_effect, never the one shown; also on loading a
 state). Owner's VETO list (2026-12-09): 3-2 3-4 4-1 4-5 9-5 9-6 + all of bank 10 -> bank 9's other seven
 now in; pool = banks 1-9 minus the dark six and the vetoes = 69 effects (vlm_layer.h effects()).
+Brightness default 100% (owner). LAUNCHER (owner: "Tempest 2500 as its own launch option under Native"):
+t2k_version = jaguar / native / t2500 (UP / DOWN cycle; Game::args = " --t2500"; title TEMPEST 2500; "game files
+needed" without game\VirtualLightMachine.jag). t2k_native --t2500 (t2k_vlm::tempest2500): settings::Set (memory only,
+re-applied each refresh) t2k_enhanced=2 + t2k_vlm=1; without it t2k_vlm=0. Menu: no Graphics choice in 2500, only
+the brightness; window + menu titled TEMPEST 2500. Tested: launcher dry run + both modes from Enhanced settings.
 
 ## VLM-1 Mode plan (owner 2026-12-01: instead of Neon - "period accurate, like T3K is")
 Idea: Jeff Minter's Virtual Light Machine (VLM-1, the Jaguar CD's built-in light synth, 1994) as a live background in

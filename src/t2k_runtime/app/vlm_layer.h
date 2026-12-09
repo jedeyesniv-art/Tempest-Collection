@@ -21,6 +21,10 @@
 
 namespace t2k_vlm {
 
+// TEMPEST 2500 (t2k_native.exe --t2500, the launcher's third T2K choice): Remaster with the light synth, always.
+// Plain native T2K (no flag) never shows it.
+inline bool tempest2500=false;
+
 using Clock=std::chrono::steady_clock;
 inline long long now_ns(){return std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count();}
 

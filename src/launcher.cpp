@@ -65,8 +65,9 @@ const char kDefaults[] =
     "# Meta Quest Link ...). UP / DOWN on its entry changes it when the beta is there (vr: when a headset runtime is).\n"
     "txk_version = vita\n"
     "\n"
-    "# Tempest 2000: jaguar (the cartridge in Virtual Jaguar, with our remaster renderer: t2k.exe) or native\n"
-    "# (Frogacuda's native reconstruction: t2k_native.exe). UP / DOWN on its entry changes it.\n"
+    "# Tempest 2000: jaguar (the cartridge in Virtual Jaguar, with our remaster renderer: t2k.exe), native\n"
+    "# (Frogacuda's native reconstruction: t2k_native.exe) or t2500 (TEMPEST 2500: native with Jeff Minter's VLM-1\n"
+    "# light synth in place of the stars; needs VirtualLightMachine.jag). UP / DOWN on its entry changes it.\n"
     "t2k_version = jaguar\n"
     "\n"
     "# Tempest 3000's disc: 1 = on starting it, offer to compress the .iso (743 MB -> ~196 MB), then to delete the\n"
@@ -135,6 +136,7 @@ struct Game {
   std::string variant;  // TxK: "PS VITA" / "PC BETA" when the PC beta is there (UP / DOWN change it)
   std::string page;     // a web page X opens (TxK's PC beta: Frogacuda's repo), with its hint
   std::string page_hint;
+  std::wstring args;    // more on its command line (TEMPEST 2500: --t2500)
 };
 
 // TxK's 2015 PC beta is Frogacuda's: the January 2015 TxK VR demo opened up to the full game, made to run in 2D and
@@ -583,7 +585,12 @@ std::string TxkVersion() {   // vita, pc or vr
 bool TxkPcChosen() { return TxkVersion() != "vita"; }
 // Tempest 2000: "jaguar" (t2k.exe: Virtual Jaguar + our renderer) or "native" (t2k_native.exe: Frogacuda's native
 // reconstruction, received 2026-12-08; offered when t2k_native.exe is beside the launcher).
-std::string T2kVersion() { return settings::Str("t2k_version", "jaguar") == "native" ? "native" : "jaguar"; }
+// TEMPEST 2500 ("t2500", 2026-12-09): t2k_native.exe --t2500 - Remaster with Jeff Minter's VLM-1 light synth in place
+// of the stars (needs VirtualLightMachine.jag, mwenge's free build of the published VLM source, in game\).
+std::string T2kVersion() {
+  const std::string v = settings::Str("t2k_version", "jaguar");
+  return v == "native" || v == "t2500" ? v : "jaguar";
+}
 // A key = value from another program's settings file (the PC beta's own: userdata\txkpc_settings.txt, which its
 // helper's menu writes), or def.
 std::string FileSetting(const fs::path& file, const std::string& key, const std::string& def) {
@@ -761,11 +768,23 @@ std::vector<Game> MakeGames(const fs::path& base) {
   const bool txk_pc_there = !FindTxkPc(base).empty();
   for (auto& x : g) {
     if (std::strcmp(x.id, "t2k") == 0 && (fs::exists(base / "t2k_native.exe") || T2kVersion() == "native")) {
-      x.variant = T2kVersion() == "native" ? "NATIVE" : "JAGUAR";
-      if (T2kVersion() == "native") {
+      const std::string v = T2kVersion();
+      x.variant = v == "t2500" ? "TEMPEST 2500" : v == "native" ? "NATIVE" : "JAGUAR";
+      if (v != "jaguar") {
         x.detail = "1994 - ATARI JAGUAR - NATIVE";
         x.by = "LLAMASOFT - NATIVE PORT BY FROGACUDA";
         x.target = "t2k_native.exe";
+      }
+      if (v == "t2500") {
+        x.title = "TEMPEST 2500";
+        x.detail = "NATIVE T2K + VLM-1 LIGHT SYNTH";
+        x.args = L" --t2500";
+        if (!fs::exists(base / "game" / "VirtualLightMachine.jag")) {
+          x.status = "game files needed";
+          x.help = {"Needs VirtualLightMachine.jag (mwenge's free build of the VLM source,",
+                    "github.com/mwenge/vlm releases) in the game folder:", "    " + (base / "game").string(),
+                    "(or UP / DOWN: Tempest 2000 without the light synth)"};
+        }
       }
     }
     if (std::strcmp(x.id, "t81") == 0 && T81Version(base) == "temptube") {
@@ -898,12 +917,12 @@ bool ForceForeground(HWND me) {
 }
 
 // Starts a game program next to the launcher; returns its process handle (nullptr on failure).
-HANDLE StartProgram(const fs::path& exe) {
+HANDLE StartProgram(const fs::path& exe, const std::wstring& args = L"") {
   AllowSetForegroundWindow(ASFW_ANY);   // we have the foreground, so the game may take it
   STARTUPINFOW si{};
   si.cb = sizeof(si);
   PROCESS_INFORMATION pi{};
-  std::wstring cmd = L"\"" + exe.wstring() + L"\" --from-launcher";   // (the game's menu then says "Return to launcher")
+  std::wstring cmd = L"\"" + exe.wstring() + L"\" --from-launcher" + args;   // (the game's menu then says "Return to launcher")
   if (!CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) return nullptr;
   CloseHandle(pi.hThread);
   return pi.hProcess;
@@ -1278,13 +1297,13 @@ int main(int argc, char** argv) {
       return;
     }
     if (std::getenv("LAUNCHER_DRY_URL")) {   // tests: don't really start it (2026-12-08: one started t2k_native.exe)
-      std::fprintf(stderr, "launcher: would run %s --from-launcher\n", PathUtf8(base / g.target).c_str());
+      std::fprintf(stderr, "launcher: would run %s --from-launcher%ls\n", PathUtf8(base / g.target).c_str(), g.args.c_str());
       return;
     }
     // The launcher stays underneath the game: draw "Starting ..." first (a black screen while the game loads).
     starting = std::string("STARTING ") + g.title + "...";
     draw_starting();
-    child = StartProgram(base / g.target);
+    child = StartProgram(base / g.target, g.args);
     if (!child) {
       starting.clear();
       message = std::string("could not start ") + g.target;
@@ -1491,7 +1510,10 @@ int main(int argc, char** argv) {
   // Tempest: rev 3 / Tempest Tubes; Tempest 2000: Jaguar / native).
   auto variant = [&](int d) {
     if (std::strcmp(games[sel].id, "t2k") == 0 && !games[sel].variant.empty()) {   // Jaguar / native
-      settings::Save("t2k_version", T2kVersion() == "native" ? "jaguar" : "native");
+      // Jaguar / native / TEMPEST 2500 (below native)
+      const char* const versions[] = {"jaguar", "native", "t2500"};
+      const int at = int(std::find(std::begin(versions), std::end(versions), T2kVersion()) - std::begin(versions));
+      settings::Save("t2k_version", versions[((at + (d < 0 ? -1 : 1)) % 3 + 3) % 3]);
       reload_games();
       message.clear();
       return;

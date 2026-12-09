@@ -71,8 +71,9 @@ int main(int argc,char** argv){
             if(arg=="--from-launcher")launcher=true;
             else if(arg.starts_with("--userdata="))userdata=fs::u8path(arg.substr(11));
             else if(arg.starts_with("--quit-after="))quit_after=std::atof(arg.c_str()+13);
+            else if(arg=="--t2500")t2k_vlm::tempest2500=true;   // (collection) TEMPEST 2500: the light synth mode
             else if(file.empty() && !arg.starts_with("--"))file=fs::u8path(arg);
-            else throw std::runtime_error("Usage: t2k [cartridge.jag] [--from-launcher] [--userdata=folder]");
+            else throw std::runtime_error("Usage: t2k [cartridge.jag] [--from-launcher] [--userdata=folder] [--t2500]");
         }
         std::vector<uint8_t> rom;
         if(!file.empty())rom=cartridge(file);
@@ -98,7 +99,8 @@ int main(int argc,char** argv){
         volume::Init(userdata,"t2k");
         const auto region=VideoRegion::Ntsc;
         Collection host;host.open(region);
-        t2k_menu::Install(launcher,host.Window::enhanced_graphics());
+        t2k_menu::Install(launcher,host.Window::enhanced_graphics(),t2k_vlm::tempest2500);
+        if(t2k_vlm::tempest2500)SDL_SetWindowTitle(host.window,"Tempest 2500");
         if(settings::Num("fullscreen",0))require(SDL_SetWindowFullscreen(host.window,true));
         host.use_monitor_clock();
         SDL_SetRenderVSync(host.renderer,std::getenv("T2KN_NO_VSYNC_TEST")?0:1);
