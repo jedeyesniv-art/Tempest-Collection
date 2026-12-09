@@ -1068,8 +1068,9 @@ private:
         const bool want=materials.vlm>0 && layer.running && !layer.bonus && now-layer.last_stars_ns<250000000ll;
         vlm_fade_=std::clamp(vlm_fade_+(want?dt:-dt)/.4f,0.f,1.f);
         if(materials.vlm<=0 || !layer.running)vlm_fade_=0;
-        // (owner) leaving a web: the light synth falls into a black hole (k.w below) - in over 1.2 s, out over 0.8 s
-        vlm_pull_=std::clamp(vlm_pull_+(layer.warping?dt/1.2f:-dt/.8f),0.f,1.f);
+        // (owner) leaving a web: the light synth falls into a black hole (k.w below) - in over 2.5 s (owner: "see it
+        // transform"), out over 0.8 s
+        vlm_pull_=std::clamp(vlm_pull_+(layer.warping?dt/2.5f:-dt/.8f),0.f,1.f);
         if(vlm_fade_<=0)return true;
         if(!vlm_ps_){
             // under = the game's light: max channel; the synth fades out over the first quarter of brightness
@@ -1082,18 +1083,22 @@ float4 pixel(float4 pos:SV_Position):SV_Target{
     float under=saturate(1-light*4);under*=under;
     float2 uv=pos.xy/k.yz;
     // (owner) leaving a web, a black hole (k.w 0..1, eased): the edges stay where they are and the picture is drawn
-    // straight in towards the centre - each point shows what lies further out along its own line (radius^(1-0.85p),
-    // 1 at the corners); no swirl (owner)
+    // straight in towards the centre - each point shows what lies further out along its own line (radius^(1-0.5p);
+    // the radius 1 all round the screen's edge, so no edge moves and nothing is read from beyond it; no swirl). Kept granular (owner: the smear was too clean): stretched at most 2x along a line
+    // (0.85 was 7x at the edges), and the light synth's own pixels shown unsmoothed as it goes in
     float p=k.w*k.w*(3-2*k.w);
     float2 aspect=float2(k.y/k.z,1);
-    float2 d=(uv-.5)*aspect;
-    float edge=length(.5*aspect);
-    float r=length(d)/edge;
+    float2 d=uv-.5;
+    float r=2*max(abs(d.x),abs(d.y));
+    float3 c=vlm.Sample(s,uv).rgb;
     if(p>0 && r>0){
-        d*=pow(r,-.85*p);
-        uv=.5+d/aspect;
+        d*=pow(r,-.5*p);
+        uv=.5+d;
+        float w,h;vlm.GetDimensions(w,h);
+        float3 grain=vlm.Load(int3(clamp(int2(uv*float2(w,h)),0,int2(w,h)-1),0)).rgb;
+        c=lerp(vlm.Sample(s,uv).rgb,grain,saturate(p*2));
     }
-    return float4(g.rgb+vlm.Sample(s,uv).rgb*k.x*under,g.a);
+    return float4(g.rgb+c*k.x*under,g.a);
 })";
             Ptr<ID3DBlob> ps;
             D3D11_SAMPLER_DESC sd{};sd.Filter=D3D11_FILTER_MIN_MAG_MIP_LINEAR;

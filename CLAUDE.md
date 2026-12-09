@@ -93,7 +93,8 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   NOTE: plain native never runs the light synth now - test it with --t2500.
   Then (owner): "Web translucency" slider in TEMPEST 2500 (t2k_web_clear, default 30%: the web role's fill darker) and
   a black hole while leaving a web (routine departure / hyperspace -> layer.warping; draw_vlm: edges kept, the picture
-  drawn straight in, radius^(1-0.85p); the owner rejected a zoom-out and a swirl). The save in ud_d3d_deckcfg reaches
+  drawn straight in; the owner rejected a zoom-out, a swirl and a clean smear: now radius^(1-0.5p) to the screen edge,
+  unsmoothed VLM pixels, 2.5 s ramp). The save in ud_d3d_deckcfg reaches
   its level end ~15 s after loading (refresh ~800).
 - 2026-12-09 (night): **T2.5K first try** (PLAN.md "T2point5K plan" FIRST TRY): Lightsynth's native VLM (src/vlm) in
   place of the Remaster stars, menu "Light synth (VLM-1)". Play folder t2k_native refreshed (.2026-12-09f.bak) +
