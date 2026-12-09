@@ -80,6 +80,7 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
 - 2026-12-09 (latest): **T4K spinner / mouse** in its helper (owner): mouse X turns the claw (64 counts a lane,
   patched claw step), left fire / middle Superzapper / right jump via XInput; launcher TEMPEST 4000 settings ->
   t4k_helper.txt. NOTES.md "T4K spinner / mouse". Checked by script; owner to try by hand (real mouse / spinner, Deck).
+  Play folder refreshed: launcher (.2026-12-09m.bak) + Tempest 4000 helper DLLs / README (.2026-12-09.bak).
 - 2026-12-09 (late night): Frogacuda's small patch (logs\frog_patch6\frog.diff) applied as sent: game-over swirl
   drawn like the title logo (smooth, was blocky / doubled), mouse in bonus rounds (relative mode; L = down, R = up),
   Direct analog stick = thrust in bonus rounds (steering slider hidden then), psychedelic bonus feedback preview.
