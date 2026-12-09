@@ -77,6 +77,10 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
 ## Where we are (2026-12-09)
+- 2026-12-09 (late night): Frogacuda's small patch (logs\frog_patch6\frog.diff) applied as sent: game-over swirl
+  drawn like the title logo (smooth, was blocky / doubled), mouse in bonus rounds (relative mode; L = down, R = up),
+  Direct analog stick = thrust in bonus rounds (steering slider hidden then), psychedelic bonus feedback preview.
+  Title / play / bonus pictures identical; state test passes. Not tried: mouse, Direct analog bonus, psychedelic bonus.
 - 2026-12-09 (night): **T2.5K first try** (PLAN.md "T2point5K plan" FIRST TRY): Lightsynth's native VLM (src/vlm) in
   place of the Remaster stars, menu "Light synth (VLM-1)". Play folder t2k_native refreshed (.2026-12-09f.bak) +
   game\VirtualLightMachine.jag added (from C:\Lightsynth). Owner to try on the Deck (VLM thread cost unmeasured).

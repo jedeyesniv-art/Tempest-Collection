@@ -136,6 +136,7 @@ public:
         };
         const double steps=pending_mouse/.375;
         pending_mouse=0;
+        if(settings::Str("stick_mode","lr")=="direct")return {axis(stick.lx),axis(stick.ly),steps,true};
         // (collection) left / right scaled by "Bonus round steering" (owner, 2026-12-08: full speed was much too
         // twitchy; 50% by default)
         const double steer=std::clamp(settings::Num("t2k_bonus_steer",50),10.,100.)/100;

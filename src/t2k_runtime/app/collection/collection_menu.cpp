@@ -50,7 +50,7 @@ void Install(bool from_launcher,bool enhanced_available,bool tempest2500) {
   p.Number("Push needed to aim", "aim_threshold", 0.3, 0.9, 0.05, "%.2f", 0.3)->when = aim;
   p.Sub("");
   // (collection) the stick's left / right speed in the bonus round (collection_input.h bonus_input)
-  p.Number("Bonus round steering", "t2k_bonus_steer", 10, 100, 5, "%.0f%%", 50);
+  p.Number("Bonus round steering", "t2k_bonus_steer", 10, 100, 5, "%.0f%%", 50)->when = [direct] { return !direct(); };
   // A USB spinner / trackball / mouse (or a Deck trackpad as mouse) turns the claw, with the pad (t2k.cpp g_mouse).
   // Mouse buttons: left fire, right jump, middle Superzapper.
   p.Number("Spinner / mouse (0 = off)", "t2k_mouse", 0, 5, 0.05, "%.2fx", 1);

@@ -55,6 +55,7 @@ class NativeBuffers;
 struct BonusInput {
     double horizontal=0, vertical=0; // Signed fractions of the course speed limit.
     double spinner_steps=0; // Relative travel in full-speed cartridge frames.
+    bool proportional_thrust=false;
 };
 class ClawInput {
 public:

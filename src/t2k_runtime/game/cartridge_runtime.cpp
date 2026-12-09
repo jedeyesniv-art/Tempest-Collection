@@ -19,7 +19,7 @@
 namespace tempest2000 {
 namespace {
 bool uses_feedback_history(GameAddress callback){
-    return callback==0x803f04 || callback==0x806052 || callback==0x806086 || callback==0x8058b4;   // (collection) + victory
+    return callback==0x803f04 || callback==0x806052 || callback==0x806086 || callback==0x8058b4 || callback==0x803b66 || callback==0x803cfa;   // (collection) + victory
 }
 }
 CartridgeRuntime::CartridgeRuntime(std::span<const uint8_t> rom,VideoRegion region,
@@ -299,7 +299,29 @@ void CartridgeRuntime::service_presentation(uint64_t cycle){
             m.write_long(axis,uint32_t(trajectory.at(ahead,master_hz_,60)));
         }
         m.write_long(0xf03ff8,m.read_long(0x7fb0));
+        // A preview draws into a private snapshot. Its affine pass may use the
+        // GPU, but must never publish a new interval into the live feedback history.
+        struct PreviewFeedback final:GpuWait{
+            FeedbackShader* shader=nullptr;
+            void completed(GameMemory&,GameAddress,uint32_t)override{}
+            bool history_pass(GameMemory& m,GameAddress src,GameAddress dst,unsigned rows,const FeedbackMap& map)override{
+                if(!shader || !m.native_buffers)return false;
+                auto& buffers=*m.native_buffers;
+                FrameImage source,prior,result;
+                const auto margin=buffers.feedback_margin();
+                buffers.export_picture(m,src,rows,source,margin!=0);
+                buffers.export_picture(m,dst,rows,prior,margin!=0);
+                auto shifted=map;shifted.x+=margin*(1-map.real);shifted.y-=margin*map.imag;
+                if(!shader->begin(source,prior) || !shader->evaluate(shifted,buffers.scale(),result))return false;
+                buffers.store_picture(dst,rows,result);return true;
+            }
+        } preview;
+        if(m.read_long(0xe400)==0x806120 && m.read_word(0xe8c0)){
+            preview.shader=output_.feedback_shader();
+            if(preview.shader)m.set_gpu_wait(&preview);
+        }
         draw_bonus_motion_picture(m,uint32_t(ring_phase));
+        m.set_gpu_wait(nullptr);
         // Publish the private back buffer once, including the original HUD layers.
         m.write_word(0xe368,1);m.write_word(0xe366,1);prepare_frame_display(m,{});
     }else{
@@ -370,7 +392,7 @@ void CartridgeRuntime::capture_history(){
     if(page==feedback_page_)return;
     feedback_page_=page;
     auto& step=pending_history_;
-    if(step.page==page && step.callback==callback && (step.map.cartridge_cells || step.logo_to.x) && now()>last_publication_){
+    if(step.page==page && step.callback==callback && (step.map.cartridge_cells || step.logo_to.x || callback==0x803cfa) && now()>last_publication_){
         // Play completed intervals in order. A shorter interval can queue
         // behind a longer one without cutting off its last part.
         while(!published_history_.empty() && published_history_.front().end<=now())published_history_.pop_front();
@@ -386,13 +408,15 @@ void CartridgeRuntime::capture_history(){
 
 void CartridgeRuntime::paint_logo(FrameImage& image,LogoPose pose){
     if(!pose.x)return;
-    constexpr int w=288,h=108;
-    if(logo_texture_.empty()){
-        logo_texture_.resize(w*h);
+    const int w=pose.game_over?145:288,h=pose.game_over?68:108;
+    const auto source=pose.game_over?0x83f400+2*(21*320+148):0x820000+2*(320+1);
+    auto& art=pose.game_over?game_over_texture_:logo_texture_;
+    if(art.empty()){
+        art.resize(w*h);
         for(int y=0;y<h;++y)for(int x=0;x<w;++x){
-            const auto cry=memory_.read_word(0x820000+2*((1+y)*320+1+x));
+            const auto cry=memory_.read_word(source+2*(y*320+x));
             const auto c=decode_jaguar_colour(cry);
-            logo_texture_[y*w+x]=cry?(0xff000000u|(c.red<<16)|(c.green<<8)|c.blue):0;
+            art[y*w+x]=cry?(0xff000000u|(c.red<<16)|(c.green<<8)|c.blue):0;
         }
     }
     // (collection) a wide history picture ((384 + 2 x margin) cells, wide_title) has the screen's 384 at the margin
@@ -401,7 +425,7 @@ void CartridgeRuntime::paint_logo(FrameImage& image,LogoPose pose){
     const double dx=pose.x*scale,dy=pose.y*scale;
     const auto left=(pose.cx+(image.width/scale-384)/2.)*scale-w*dx/2,top=pose.cy*scale-h*dy/2;
     if(image.gpu){
-        if(auto* shader=output_.feedback_shader();shader && shader->paint_logo(image,logo_texture_,w,h,left,top,dx,dy))return;
+        if(auto* shader=output_.feedback_shader();shader && shader->paint_logo(image,art,w,h,left,top,dx,dy))return;
         image.gpu->download(image.rgb);image.gpu.reset();
     }
     for(int y=std::max(0,int(std::floor(top)));y<std::min(int(image.height),int(std::ceil(top+h*dy)));++y){
@@ -413,7 +437,7 @@ void CartridgeRuntime::paint_logo(FrameImage& image,LogoPose pose){
             double r=0,g=0,b=0,alpha=0;
             for(int j=0;j<2;++j)for(int i=0;i<2;++i){
                 if(ix+i<0 || ix+i>=w || iy+j<0 || iy+j>=h)continue;
-                const auto c=logo_texture_[(iy+j)*w+ix+i];
+                const auto c=art[(iy+j)*w+ix+i];
                 if(!c)continue;
                 const auto weight=(i?u-ix:1-(u-ix))*(j?v-iy:1-(v-iy));
                 alpha+=weight;r+=weight*((c>>16)&255);g+=weight*((c>>8)&255);b+=weight*(c&255);
@@ -445,7 +469,7 @@ bool CartridgeRuntime::present_history(uint64_t deadline){
     if(step.logo_to.x){
         const auto& a=step.logo_from;const auto& b=step.logo_to;
         paint_logo(preview_picture_,{std::lerp(a.x,b.x,t),std::lerp(a.y,b.y,t),
-                                    std::lerp(a.cx,b.cx,t),std::lerp(a.cy,b.cy,t)});
+                                    std::lerp(a.cx,b.cx,t),std::lerp(a.cy,b.cy,t),b.game_over});
     }
     drawing_=memory_;drawing_buffers_=buffers_;
     // (collection) the live pages may have text open (a bonus round ring collected just as the melt starts: the
@@ -545,14 +569,14 @@ void CartridgeRuntime::blit(const BlitWork& work) {
 }
 void CartridgeRuntime::completed(GameMemory& m,GameAddress program,uint32_t selector) {
     if(program==0x81bbfa && selector==1)finish_menu_warp(m);
-    if(program==0x81ca4a && selector==4 && pending_history_.page && pending_history_.callback==0x803f04 &&
-       m.read_long(0xf03f60)==0x820000 && m.read_long(0xf03ff8)==pending_history_.page){
+    if(program==0x81ca4a && selector==4 && pending_history_.page && ((pending_history_.callback==0x803f04 && m.read_long(0xf03f60)==0x820000) ||
+       (pending_history_.callback==0x803b66 && m.read_long(0xf03f60)==0x83f400 && m.read_long(0xf03f64)==0x150094)) && m.read_long(0xf03ff8)==pending_history_.page){
         const auto depth=m.read_long(0xf03f88)>>14;
         // (collection) or the wide history ((384 + 2 x margin) cells, wide_title)
         if(depth && (feedback_picture_.width==384*buffers_->scale() ||
                      feedback_picture_.width==(384+2*buffers_->feedback_margin())*buffers_->scale())){
             const auto project=[&](unsigned offset){return int32_t(m.read_long(0xf03f60+offset))*512./(65536.*depth);};
-            pending_history_.logo_to={project(12),project(16),192+project(32),((m.read_long(0xf03fd0)&32)?140:120)+project(36)};
+            pending_history_.logo_to={project(12),project(16),192+project(32),((m.read_long(0xf03fd0)&32)?140:120)+project(36),pending_history_.callback==0x803b66};
             paint_logo(feedback_picture_,pending_history_.logo_to);
             buffers_->store_picture(pending_history_.page,feedback_picture_.height/buffers_->scale(),feedback_picture_);   // (collection) (width/384 = scale only when not wide)
         }

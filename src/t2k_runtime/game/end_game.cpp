@@ -13,7 +13,7 @@ void game_over_feedback(GameMemory& m,uint32_t scale,uint32_t angle) {
     const uint32_t args[]={m.read_long(0x7fac),384,uint16_t(240+m.read_word(0xea94)),
         scale,scale,angle,0xc00000,0x780000u+m.read_long(0xea9a),0,m.read_long(0x7fd4)};
     for(unsigned i=0;i<10;++i)m.write_long(inputs+4*i,args[i]);
-    m.write_long(mode,2);submit_gpu_draw(m,0x81bbfa);
+    m.write_long(mode,2);submit_gpu_draw(m,0x81bbfa,false,true);
 }
 void draw_game_over(GameMemory& m) {
     m.write_long(0xe3d0,m.read_long(0xe3d0)+0x2000);

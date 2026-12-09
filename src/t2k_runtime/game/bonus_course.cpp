@@ -119,7 +119,7 @@ void draw_victory(GameMemory& m) {
 void draw_gates(GameMemory& m,bool precise_ground=false) {
     const auto frame=m.read_word(0xe37e);
     if(m.read_word(psychedelic)) {
-        feedback(m,468,484);
+        feedback(m,468,484,true);
         const auto pulse=uint32_t(std::abs(int(frame&127)-63));
         const uint32_t args[]={0,0,0x400000,pulse+4,0,frame&255u,128,16,2,8,pulse_color(m,uint8_t(frame))&0xf0u,pulse};
         for(unsigned i=0;i<12;++i)m.write_long(input+4*i,args[i]);
@@ -324,17 +324,18 @@ void sample_bonus_steering(GameMemory& m){
         const int64_t limit=int32_t(m.read_long(axis+24));
         const int64_t previous=int32_t(m.read_long(axis+4));
         const int direction=(buttons&1)?-1:(buttons&2)?1:0;
-        const int64_t accel=direction?direction*int64_t(int32_t(m.read_long(axis+8))):
+        const double stick=index==1?control.vertical:control.horizontal;
+        const double thrust=direction?double(direction):(control.proportional_thrust?stick:0.);
+        const int64_t accel=thrust!=0?std::llround(thrust*int32_t(m.read_long(axis+8))):
             (previous>0?-1:previous<0?1:0)*int64_t(int32_t(m.read_long(axis+12)));
         const auto numerator=m.bonus_accel_remainder[index]+accel*int64_t(elapsed)*60;
         int64_t velocity=previous+numerator/m.motion->clock();
         m.bonus_accel_remainder[index]=numerator%m.motion->clock();
         velocity=std::clamp(velocity,-limit,limit);
-        if(!direction && ((previous<=0 && velocity>=0) || (previous>=0 && velocity<=0))){
+        if(thrust==0 && ((previous<=0 && velocity>=0) || (previous>=0 && velocity<=0))){
             velocity=0;m.bonus_accel_remainder[index]=0;
         }
-        const double stick=index==1?control.vertical:control.horizontal;
-        if(!direction && stick!=0){
+        if(!direction && !control.proportional_thrust && stick!=0){
             velocity=std::llround(stick*limit);
             m.bonus_accel_remainder[index]=0;
         }

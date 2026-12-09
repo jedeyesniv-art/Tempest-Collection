@@ -55,7 +55,7 @@ private:
     bool history_pass(GameMemory&,GameAddress,GameAddress,unsigned,const FeedbackMap&) override;
     bool present_history(uint64_t);
     void capture_history();
-    struct LogoPose { double x=0,y=0,cx=0,cy=0; };
+    struct LogoPose { double x=0,y=0,cx=0,cy=0; bool game_over=false; };
     struct HistoryStep {
         unsigned scale=1;
         FeedbackMap map{};
@@ -72,7 +72,7 @@ private:
     uint64_t last_publication_=0;
     LogoPose last_logo_;
     FrameImage feedback_picture_,preview_picture_,menu_texture_,menu_lines_;
-    std::vector<uint32_t> logo_texture_;
+    std::vector<uint32_t> logo_texture_,game_over_texture_;
     std::array<uint8_t,0xef96-0xeb20> feedback_list_{};
     void cpu_blit_wait() override {wait_until(blitter_ready_);resume_cpu();}
     void resume_cpu();

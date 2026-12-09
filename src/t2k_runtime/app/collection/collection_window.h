@@ -349,13 +349,13 @@ struct Collection : Window {
         const bool gameplay=memory.read_long(0xe374)==0x80f05e && !memory.read_word(0xe9b6);
         const bool mouse=settings::Num("t2k_mouse",1)>0 && SDL_GetKeyboardFocus()==window;
         if(SDL_GetWindowRelativeMouseMode(window)!=(mouse && (gameplay || bonus)))
-            SDL_SetWindowRelativeMouseMode(window,mouse && gameplay);
+            SDL_SetWindowRelativeMouseMode(window,mouse && (gameplay || bonus));
         float dx=0;
         auto buttons=SDL_GetRelativeMouseState(&dx,nullptr);
         blocked_mouse&=buttons;buttons&=~blocked_mouse;
         if(mouse){
-            if(buttons&SDL_BUTTON_LMASK)ports.pads[0].press(B::B,true);
-            if(buttons&SDL_BUTTON_RMASK)ports.pads[0].press(B::A,true);
+            if(buttons&SDL_BUTTON_LMASK)ports.pads[0].press(bonus?B::Down:B::B,true);
+            if(buttons&SDL_BUTTON_RMASK)ports.pads[0].press(bonus?B::Up:B::A,true);
             if(buttons&SDL_BUTTON_MMASK)ports.pads[0].press(B::C,true);
         }
         if(gameplay || (bonus && !memory.read_word(0xe854) && !memory.read_word(0xe382)))input.mouse(mouse?dx:0);

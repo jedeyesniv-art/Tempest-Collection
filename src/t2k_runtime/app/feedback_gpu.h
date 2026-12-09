@@ -34,6 +34,7 @@ class FeedbackGpu final:public tempest2000::FeedbackShader {
 
     Ptr<ID3D11ComputeShader> logo_shader_;
     Ptr<ID3D11ShaderResourceView> logo_view_;
+    unsigned logo_width_=0,logo_height_=0;
     bool failed_=false,menu_texture_loaded_=false;
     bool init(){
         if(shader_)return true;
@@ -193,13 +194,18 @@ float3 rgb(uint p){return float3((p>>16)&255,(p>>8)&255,p&255);}
     uint3 colour=uint3(floor(sum+(1-alpha)*rgb(image[p])+.5));
     image[p]=(colour.r<<16)|(colour.g<<8)|colour.b;
 })";
-            Ptr<ID3DBlob> cs;Ptr<ID3D11Texture2D> tex;
+            Ptr<ID3DBlob> cs;
+            if(FAILED(D3DCompile(code,sizeof(code)-1,nullptr,nullptr,nullptr,"main","cs_5_0",0,0,&cs,nullptr)) ||
+               FAILED(device_->CreateComputeShader(cs->GetBufferPointer(),cs->GetBufferSize(),nullptr,&logo_shader_)))return false;
+        }
+        if(!logo_view_ || w!=logo_width_ || h!=logo_height_){
+            Ptr<ID3D11Texture2D> tex;
             D3D11_TEXTURE2D_DESC d{};d.Width=w;d.Height=h;d.MipLevels=d.SampleDesc.Count=d.ArraySize=1;
             d.BindFlags=D3D11_BIND_SHADER_RESOURCE;d.Format=DXGI_FORMAT_R32_UINT;d.Usage=D3D11_USAGE_IMMUTABLE;
             D3D11_SUBRESOURCE_DATA init{logo.data(),w*4,0};
-            if(FAILED(D3DCompile(code,sizeof(code)-1,nullptr,nullptr,nullptr,"main","cs_5_0",0,0,&cs,nullptr)) ||
-               FAILED(device_->CreateTexture2D(&d,&init,&tex)) || FAILED(device_->CreateShaderResourceView(tex.Get(),nullptr,&logo_view_)) ||
-               FAILED(device_->CreateComputeShader(cs->GetBufferPointer(),cs->GetBufferSize(),nullptr,&logo_shader_)))return false;
+            if(FAILED(device_->CreateTexture2D(&d,&init,&tex)) ||
+               FAILED(device_->CreateShaderResourceView(tex.Get(),nullptr,logo_view_.ReleaseAndGetAddressOf())))return false;
+            logo_width_=w;logo_height_=h;
         }
         struct Params {int x,y,right,bottom;float left,top,dx,dy;unsigned w,h,pad[6];};
         const Params p{std::max(0,int(std::floor(left))),std::max(0,int(std::floor(top))),
