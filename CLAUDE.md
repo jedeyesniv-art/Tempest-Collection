@@ -87,6 +87,10 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   folder t2k_native refreshed (.2026-12-09j.bak).
   Zip for Frogacuda: dist\T2K-Native-for-Frogacuda-v6-2026-12-09.zip (his patch + pause fix + TEMPEST 2500; built
   from the zip; not sent by us).
+  Then: the claw STEERS the light synth (owner): its left / right movement = the VLM's d-pad (interactor, VLM mode;
+  vlm_layer.h steers_vertically: 1-7 / 1-9 get it as up / down). Probe: 34 of 81 effects follow the d-pad, nearly all
+  left / right only (logs\vlm_steer). Test switches T2KN_VLM_EFFECT=B-E, T2KN_PRESS R-E:left / right.
+  NOTE: plain native never runs the light synth now - test it with --t2500.
 - 2026-12-09 (night): **T2.5K first try** (PLAN.md "T2point5K plan" FIRST TRY): Lightsynth's native VLM (src/vlm) in
   place of the Remaster stars, menu "Light synth (VLM-1)". Play folder t2k_native refreshed (.2026-12-09f.bak) +
   game\VirtualLightMachine.jag added (from C:\Lightsynth). Owner to try on the Deck (VLM thread cost unmeasured).
