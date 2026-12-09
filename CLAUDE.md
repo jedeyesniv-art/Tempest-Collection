@@ -94,7 +94,7 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   Then (owner): "Web translucency" slider in TEMPEST 2500 (t2k_web_clear, default 30%: the web role's fill darker) and
   a black hole while leaving a web (routine departure / hyperspace -> layer.warping; draw_vlm: edges kept, the picture
   drawn straight in; the owner rejected a zoom-out, a swirl and a clean smear: now radius^(1-0.5p) to the screen edge,
-  unsmoothed VLM pixels, 2.5 s ramp). The save in ud_d3d_deckcfg reaches
+  unsmoothed VLM pixels, 2.5 s ramp). Play folder t2k_native refreshed (.2026-12-09k.bak). The save in ud_d3d_deckcfg reaches
   its level end ~15 s after loading (refresh ~800).
 - 2026-12-09 (night): **T2.5K first try** (PLAN.md "T2point5K plan" FIRST TRY): Lightsynth's native VLM (src/vlm) in
   place of the Remaster stars, menu "Light synth (VLM-1)". Play folder t2k_native refreshed (.2026-12-09f.bak) +
