@@ -1,10 +1,11 @@
 #include "framebuffer_colour.h"
 #include "render_profile.h"
 #include <thread>
-#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <algorithm>
 #include "native_buffers.h"
+#include "feedback_pass.h"
 #include "object_scanout.h"
 #include <cmath>
 #include "render_workers.h"
@@ -80,21 +81,12 @@ void NativeBuffers::discard_cells(Page& p,unsigned first,unsigned last){
 void NativeBuffers::clear(GameAddress a,unsigned rows){
     rows=std::min(rows,height);
     if(auto* p=page(a);p && a==bases[index(a)]){
-        for(auto& side:p->side_images){
-            if(!side)continue;
-            if(rows*scale_>=side->height){side.reset();continue;}
-            if(side.use_count()>1)side=std::make_shared<FrameImage>(*side);
-            std::fill_n(side->rgb.begin(),size_t(rows)*scale_*side->width,0u);
-        }
-        for(auto& side:p->sides){
-            if(!side || rows*scale_>=side->drawn_rows()){side.reset();continue;}
-            if(side.use_count()>1){side=side->clone_without(0,rows*scale_);continue;}   // (collection)
-            const PageRect rect{0,0,width*scale_,rows*scale_};
-            side->erase(std::span(&rect,1));
-        }
         p->pending.reset();
         if(!p->gpu || rows*scale_>=p->gpu->drawn_rows()){p->gpu.reset();p->erased.clear();p->text.reset();}
-        else invalidate(*p,0,rows*width);
+        else if(rows){
+            p->erased.push_back({0,0,width*scale_,rows*scale_,true});
+            if(p->gpu->margin())prepare_page(*p,true);
+        }
         discard_cells(*p,0,rows*width);
     }
 }
@@ -280,14 +272,15 @@ TextSurface NativeBuffers::text_surface(GameMemory& m,GameAddress dest){
     if(queued_at(dest,bytes))finish_queued(m);
     auto& page=pages_[n];
     if(page.surface && page.surface->used)return {};
+    if(!page.gpu && side_margin && triangle_renderer->wide_pages())page.gpu=triangle_renderer->create_viewport_page(scale_,side_margin);
     TextSurface view{0,width,height,std::span(m.ram_).subspan(dest,bytes),{}};
     if(page.gpu){
         if(!page.text){
             prepare_page(page,true);
-            page.text=page.gpu->begin_text(width,height);
+            page.text=page.gpu->begin_text(width+2*page.gpu->margin(),height);
         }
         if(!page.text)return {};
-        view.texture=page.text.get();view.palette=palette().data();
+        view.texture_margin=int(page.gpu->margin());view.texture=page.text.get();view.palette=palette().data();
     }
     return view;
 }
@@ -301,29 +294,18 @@ void NativeBuffers::prepare_page(Page& p,bool writing){
     if(!p.gpu)return;
     if(p.text){p.gpu->finish_text(*p.text);p.text.reset();}
     if((writing || !p.erased.empty()) && p.gpu.use_count()>1){
-        // (collection) a shared page is copied without the widest band of rows about to be erased whole (that band
-        // starts blank; the erases inside it are dropped). Most copies were mostly erased at once: the copies and the
-        // clears were ~2.7 ms of the Steam Deck's ~10.5 a picture (DXVK runs a copy when the page is next touched,
-        // so the erases carried it).
-        unsigned band_top=0,band_rows=0;
-        if(!p.erased.empty()){
-            std::array<uint8_t,384*280> covered{};
-            for(const auto& r:p.erased){
-                if(r.left%scale_ || r.top%scale_ || r.right%scale_ || r.bottom%scale_)continue;   // whole cells only
-                const unsigned top=std::min(280u,r.top/scale_),bottom=std::min(280u,r.bottom/scale_);
-                const unsigned left=std::min(384u,r.left/scale_),right=std::min(384u,r.right/scale_);
-                for(unsigned y=top;y<bottom;++y)std::fill(covered.begin()+y*384+left,covered.begin()+y*384+right,uint8_t(1));
-            }
-            for(unsigned y=0,run=0;y<280;++y){
-                const bool full=std::all_of(covered.begin()+y*384,covered.begin()+(y+1)*384,[](uint8_t c){return c!=0;});
-                run=full?run+1:0;
-                if(run>band_rows){band_rows=run;band_top=y+1-run;}
-            }
+        PageRect band{},run{};
+        for(const auto r:p.erased){
+            if(r.left!=0 || r.right!=width*scale_ || (p.gpu->margin() && !r.viewport_width))continue;
+            if(run.right && r.top<=run.bottom && r.bottom>=run.top){
+                run.top=std::min(run.top,r.top);
+                run.bottom=std::max(run.bottom,r.bottom);
+            }else run=r;
+            if(run.bottom-run.top>band.bottom-band.top)band=run;
         }
-        if(band_rows){
-            const unsigned top=band_top*scale_,below=(band_top+band_rows)*scale_;
-            p.gpu=p.gpu->clone_without(top,below);
-            std::erase_if(p.erased,[&](const PageRect& r){return r.top>=top && r.bottom<=below;});
+        if(band.bottom>band.top){
+            p.gpu=p.gpu->clone_clearing_rows(band);
+            std::erase_if(p.erased,[&](auto r){return r.top>=band.top && r.bottom<=band.bottom && (!r.viewport_width || band.viewport_width || !p.gpu->margin());});
         }else p.gpu=p.gpu->clone();
     }
     if(!p.erased.empty()){p.gpu->erase(p.erased);p.erased.clear();}
@@ -348,7 +330,7 @@ bool NativeBuffers::draw_blade(GameMemory& m,GameAddress dest,const HeatedBlade&
     if(!gpu_pages){flush(m,dest);return false;}
     auto* p=page(dest);if(!p || dest!=bases[index(dest)])return false;
     finish_queued(m);
-    if(!p->gpu)p->gpu=triangle_renderer->create_page(scale_);
+    if(!p->gpu)p->gpu=triangle_renderer->create_viewport_page(scale_,side_margin);
     if(!p->gpu)return false;
     prepare_page(*p,true);
     return triangle_renderer->draw_blade(*p->gpu,blade);
@@ -361,19 +343,9 @@ bool NativeBuffers::draw_shot(GameMemory& m,GameAddress dest,unsigned variant,fl
     const auto art=m.region_bytes(0x83f400+2*(320*atlas_row+215),2*(320*15+16));
     if(!gpu_pages){flush(m,dest);return false;}
     finish_queued(m);
-    if(!p->gpu)p->gpu=triangle_renderer->create_page(scale_);
+    if(!p->gpu)p->gpu=triangle_renderer->create_viewport_page(scale_,side_margin);
     if(!p->gpu)return false;
     prepare_page(*p,true);
-    if(side_margin){
-        for(unsigned side=0;side<2;++side){
-            const float radius=13*spacing;
-            if(side ? cx+radius<320 : cx-radius>64)continue;
-            auto& target=p->sides[side];
-            if(!target)target=new_side_page(side);
-            else if(target.use_count()>1)target=target->clone();
-            if(target)triangle_renderer->draw_shot(*target,art,variant,cx+(side?-192:192),cy,spacing);
-        }
-    }
     return triangle_renderer->draw_shot(*p->gpu,art,variant,cx,cy,spacing);
 }
 bool NativeBuffers::ground_plane(GameMemory& m,GameAddress dest,GameAddress source,std::span<const GroundRow> rows,
@@ -381,23 +353,10 @@ bool NativeBuffers::ground_plane(GameMemory& m,GameAddress dest,GameAddress sour
     if(!gpu_pages || !web || !triangle_renderer || source!=0x884000)return false;
     auto* p=page(dest);if(!p || dest!=bases[index(dest)])return false;
     finish_queued(m);
-    if(!p->gpu)p->gpu=triangle_renderer->create_page(scale_);
+    if(!p->gpu)p->gpu=triangle_renderer->create_viewport_page(scale_,side_margin);
     if(!p->gpu)return false;
     prepare_page(*p,true);
-    const auto art=m.region_bytes(source,320*129*2);
-    if(!triangle_renderer->ground_plane(*p->gpu,art,rows,scale_,viewport_height,from_top))return false;
-    // (collection) a wide view: the plane continues into the side pages (the bonus round's clouds stopped at the
-    // 4:3 edges). Each row is x + column * step: a side page's column 0 is world column -192 (left) or +192
-    // (right), so its rows start 192 steps earlier / later.
-    if(side_margin)for(unsigned side=0;side<2;++side){
-        std::vector<GroundRow> shifted(rows.begin(),rows.end());
-        for(auto& r:shifted)if(r.light!=256)r.x=int32_t(uint32_t(r.x)+(side?192u:0u-192u)*r.step);
-        auto& target=p->sides[side];
-        if(!target)target=new_side_page(side);
-        else if(target.use_count()>1)target=target->clone();
-        if(target)triangle_renderer->ground_plane(*target,art,shifted,scale_,viewport_height,from_top);
-    }
-    return true;
+    return triangle_renderer->ground_plane(*p->gpu,m.region_bytes(source,320*129*2),rows,scale_,viewport_height,from_top);
 }
 void NativeBuffers::resolve_all(const GameMemory& m){
     for(unsigned n=0;n<pages_.size();++n)resolve(m,n);
@@ -414,72 +373,20 @@ void NativeBuffers::invalidate(Page& p,unsigned first,unsigned last){
         first=end;
     }
 }
-// Side textures share the main page's projection and lifetime. Their local
-// x=0 corresponds to world-screen x=-192 (left) or +192 (right).
-void NativeBuffers::render_sides(Page& page,const PhotonField& field,float horizontal){
-    for(unsigned side=0;side<2;++side){
-        PhotonField batch;
-        const float dx=side ? -192.f : 192.f;
-        auto visible=[&](float lo,float hi){
-            return side ? hi>=320.f && lo<384.f+side_margin : lo<=64.f && hi>=-float(side_margin);
-        };
-        for(auto star:field.stars){
-            const float halo=4*star.weight*horizontal;
-            if(visible(star.x-halo,star.x+halo)){star.x+=dx;batch.stars.push_back(star);}
-        }
-        for(auto beam:field.web.beams){
-            const float halo=4*beam.weight*horizontal;
-            if(!visible(std::min(beam.first.x,beam.last.x)-halo,std::max(beam.first.x,beam.last.x)+halo))continue;
-            beam.first.x+=dx;beam.last.x+=dx;batch.web.beams.push_back(beam);
-        }
-        for(auto tri:field.web.triangles){
-            auto [lo,hi]=std::minmax({tri.points[0].x,tri.points[1].x,tri.points[2].x});
-            if(!visible(lo,hi))continue;
-            for(auto& point:tri.points)point.x+=dx;
-            batch.web.triangles.push_back(tri);
-        }
-        if(batch.stars.empty() && batch.web.beams.empty() && batch.web.triangles.empty())continue;
-        auto& target=page.sides[side];
-        if(!target)target=new_side_page(side);
-        else if(target.use_count()>1)target=target->clone();
-        if(target)triangle_renderer->draw_page(*target,batch,scale_,horizontal);
-    }
-}
 constexpr uint32_t side_cell=0x04000000u;
-// (collection) the columns of a side page the picture shows (extend_line: x = screen column - origin -+ 192, the
-// main page starting 8 columns in from the margin: left 200 - margin .. 200, right 172 .. 172 + margin; measured
-// 1280x800 / 1920x1080 / 3840x1600), with 32 columns either side for glows and other origins. The side pages were
-// full 384-column pages for those few dozen columns (the Steam Deck: 28 a side) - drawn, copied and erased each frame.
-std::pair<unsigned,unsigned> NativeBuffers::side_columns(unsigned side)const{
-    static const bool full=std::getenv("T2KN_SIDE_FULL")!=nullptr;   // (tests: the old full side pages)
-    if(full)return {0,width};
-    const int m=int(side_margin),pad=32;
-    const int first=std::clamp(side?172-pad:200-m-pad,0,int(width)),last=std::clamp(side?172+m+pad:200+pad,0,int(width));
-    return {unsigned(first),unsigned(std::max(1,last-first))};
-}
-std::shared_ptr<RasterPage> NativeBuffers::new_side_page(unsigned side){
-    const auto [first,count]=side_columns(side);
-    return triangle_renderer->create_page_columns(scale_,first,count);
-}
 void NativeBuffers::extend_line(GameAddress data,int first_x,unsigned start_pixel,unsigned bitmap_width,unsigned margin,std::span<GameAddress> line)const{
     const int n=index(data);
     if(n<0 || !side_margin)return;
     const int cell=(data-bases[n])/2;
     const int origin=first_x-int(start_pixel)-cell%int(width);
     for(unsigned side=0;side<2;++side){
-        if(!pages_[n].sides[side] && !pages_[n].side_images[side])continue;
+        if(!(pages_[n].gpu && pages_[n].gpu->margin() && pages_[n].gpu->margin_used()))continue;   // (collection) margin_used
         for(unsigned i=0;i<margin;++i){
             const auto dest=side ? line.size()-margin+i : i;
             if(int(dest)>=first_x && int(dest)<first_x+int(bitmap_width))continue;
             const int x=int(dest)-origin+(side?-192:192);
-            if(x>=0 && x<int(width)){
-                if(side_check){   // (collection) T2KN_SIDE_CHECK=1 (tests): a column outside the side page's window
-                    const auto [first,count]=side_columns(side);
-                    if(unsigned(x)<first || unsigned(x)>=first+count)
-                        std::fprintf(stderr,"side page %u: column %d outside %u..%u (margin %u)\n",side,x,first,first+count-1,side_margin);
-                }
+            if(x>=0 && x<int(width))
                 line[dest]=side_cell|((2*n+side)<<20)|(cell/width*width+unsigned(x));
-            }
         }
     }
 }
@@ -491,8 +398,7 @@ void NativeBuffers::render(const GameMemory& m,GameAddress a,PhotonField& f){
     const bool pal=(m.read_long(0xf03fd0)&32)!=0;
     const float horizontal=cartridge_visible_width(pal)/(pal?280.f*4/3:320.f);
     if(gpu_pages && triangle_renderer){
-        if(side_margin)render_sides(p,f,horizontal);
-        if(!p.gpu)p.gpu=triangle_renderer->create_page(scale_);
+        if(!p.gpu)p.gpu=triangle_renderer->create_viewport_page(scale_,side_margin);
         if(p.gpu){
             prepare_page(p,true);
             if(triangle_renderer->draw_page(*p.gpu,f,scale,horizontal)){f.reset();return;}
@@ -518,41 +424,40 @@ bool NativeBuffers::transfer(GameMemory& m,GameAddress src,GameAddress dst,bool 
     return true;
 }
 bool NativeBuffers::affine(GameMemory& m,GameAddress src,GameAddress dst,unsigned w,unsigned h,unsigned dx,unsigned dy,
-        uint32_t x,uint32_t y,uint32_t ix,uint32_t iy,uint32_t rx,uint32_t ry,int delta){
+        const FeedbackWalk& walk,int delta){
     finish_queued(m);
     if(index(src)<0 || index(dst)<0 || src!=bases[index(src)] || dst!=bases[index(dst)])return false;
     // (collection) only the two pages used come back from the GPU (each read back costs ~9 ms at 4K)
-    if(gpu_pages){resolve(m,index(src));if(index(dst)!=index(src))resolve(m,index(dst));}
+    if(gpu_pages){
+        resolve(m,index(src));
+        if(src!=dst)resolve(m,index(dst));
+    }
     if(!page(src)->surface || !page(src)->surface->used)return false;
     const auto original=page(src)->surface;
     const auto data=std::span<const uint8_t>(m.ram_).subspan(src,bytes);
     const auto count=scale_*scale_;
-    // (collection) The end-of-bonus "Excellent" zoom ran this at 4K in ~37 ms a frame (owner, 2026-12-08: "absolutely
-    // crawling"). Same results, faster: each sample's offset within its cell is the same for every cell, so it is
-    // worked out once (it was two 64-bit divisions per sample); the target cells are prepared here, in order, and
-    // the rows are then shared among threads (each writes only its own cells, reading the snapshot `original`).
-    std::vector<int64_t> off_x(count),off_y(count);
+    std::vector<std::array<int64_t,2>> offsets(count);
     for(unsigned v=0;v<scale_;++v)for(unsigned u=0;u<scale_;++u){
-        off_x[v*scale_+u]=(int64_t(int32_t(ix))*(2*u+1)+int64_t(int32_t(rx))*(2*v+1))/(2*scale_);
-        off_y[v*scale_+u]=(int64_t(int32_t(iy))*(2*u+1)+int64_t(int32_t(ry))*(2*v+1))/(2*scale_);
+        auto offset=[&](uint32_t column,uint32_t row){
+            return (int64_t(int32_t(column))*(2*u+1)+int64_t(int32_t(row))*(2*v+1))/(2*scale_);
+        };
+        offsets[v*scale_+u]={offset(walk.column_x,walk.row_x),offset(walk.column_y,walk.row_y)};
     }
+    // (collection) The end-of-bonus "Excellent" zoom ran this at 4K in ~37 ms a frame (owner, 2026-12-08: "absolutely
+    // crawling"). Same results, faster: the target cells are prepared first, in order (cell() may allocate), then the
+    // rows are shared among threads (each writes only its own cells, reading the snapshot `original`).
     std::vector<uint32_t*> targets(size_t(w)*h,nullptr);
-    {
-        uint32_t row_x=x,row_y=y;
-        for(unsigned row=0;row<h;++row,row_x+=rx,row_y+=ry){
-            uint32_t sx=row_x,sy=row_y;
-            for(unsigned col=0;col<w;++col,sx+=ix,sy+=iy)
-                if((sx>>16)<w && (sy>>16)<h)targets[size_t(row)*w+col]=cell(m,dst,*page(dst),(row+dy)*width+col+dx);
-        }
-    }
+    walk.visit(w,h,[&](unsigned row,unsigned col,uint32_t,uint32_t){
+        targets[size_t(row)*w+col]=cell(m,dst,*page(dst),(row+dy)*width+col+dx);
+    });
     const auto run_rows=[&](unsigned first,unsigned last){
         for(unsigned row=first;row<last;++row){
-            uint32_t sx=x+row*rx,sy=y+row*ry;
-            for(unsigned col=0;col<w;++col,sx+=ix,sy+=iy){
+            uint32_t sx=walk.x+row*walk.row_x,sy=walk.y+row*walk.row_y;
+            for(unsigned col=0;col<w;++col,sx+=walk.column_x,sy+=walk.column_y){
                 auto* target=targets[size_t(row)*w+col];
                 if(!target)continue;
                 for(unsigned k=0;k<count;++k){
-                    const int64_t fx=int32_t(sx)+off_x[k],fy=int32_t(sy)+off_y[k];
+                    const auto fx=int32_t(sx)+offsets[k][0],fy=int32_t(sy)+offsets[k][1];
                     if(fx<0 || fy<0 || fx>=int64_t(w)*65536 || fy>=int64_t(h)*65536)continue;
                     const unsigned index=unsigned(fy>>16)*width+unsigned(fx>>16);
                     uint32_t rgb=original->occupied[index]?(*original->samples)[size_t(index)*count+(((fy&65535)*scale_)>>16)*scale_+(((fx&65535)*scale_)>>16)]:
@@ -576,7 +481,7 @@ bool NativeBuffers::affine(GameMemory& m,GameAddress src,GameAddress dst,unsigne
     return true;
 }
 void NativeBuffers::export_picture(const GameMemory& m,GameAddress base,unsigned rows,FrameImage& out,bool wide){
-    const unsigned margin=wide?width/2:0;
+    const unsigned margin=wide?feedback_margin():0;
     const unsigned stride=width+2*margin;
     if(gpu_pages){
         std::vector<GameAddress> sources(stride*rows);
@@ -590,7 +495,7 @@ void NativeBuffers::export_picture(const GameMemory& m,GameAddress base,unsigned
                 raw[i]=uint16_t(ram[2*cell]*256+ram[2*cell+1]);sources[i]=base+2*cell;
             }else{
                 const unsigned side=x<0?0:1,n=index(base);
-                if(pages_[n].sides[side])sources[i]=side_cell|((2*n+side)<<20)|(row*width+x+(side?-192:192));
+                if((pages_[n].gpu && pages_[n].gpu->margin()))sources[i]=side_cell|((2*n+side)<<20)|(row*width+x+(side?-192:192));
             }
         }
         if(scan_gpu(raw,sources,stride,out))return;
@@ -608,47 +513,28 @@ void NativeBuffers::export_picture(const GameMemory& m,GameAddress base,unsigned
             else std::fill_n(dst,scale_,colour);
         }
     }
-    if(wide)for(unsigned side=0;side<2;++side){
-        const auto& image=p.side_images[side];if(!image)continue;
-        const auto count=margin*scale_;
-        for(unsigned y=0;y<std::min(out.height,image->height);++y)
-            std::copy_n(image->rgb.data()+y*image->width+(side?count:0),count,
-                        out.rgb.data()+y*out.width+(side?out.width-count:0));
-    }
+
 }
 void NativeBuffers::store_picture(GameAddress base,unsigned rows,const FrameImage& image){
-    const bool wide=image.width==2*width*scale_;
-    const unsigned origin=wide?width*scale_/2:0;
+    const bool wide=image.width==(width+2*feedback_margin())*scale_ && image.width!=width*scale_;
+    const unsigned origin=wide?feedback_margin()*scale_:0;
     if((!wide && image.width!=width*scale_) || image.height!=rows*scale_)throw std::logic_error("Feedback image dimensions changed");
-    page(base)->sides={}; // Feedback replaces the scene with a cartridge-sized image.
     if(gpu_pages && !image.gpu){
         FrameImage uploaded{image.width,image.height,{},triangle_renderer->upload_picture(image)};
         if(uploaded.gpu){store_picture(base,rows,uploaded);return;}
     }
     if(gpu_pages && image.gpu){
         auto& p=*page(base);
-        if(!p.gpu)p.gpu=triangle_renderer->create_page(scale_);
+        if(!p.gpu)p.gpu=triangle_renderer->create_viewport_page(scale_,wide?feedback_margin():side_margin);   // (collection)
+        else if(wide)widen_page(base);
         if(p.gpu){
             prepare_page(p,true);
             if(triangle_renderer->store_page(*p.gpu,*image.gpu,width*scale_,image.height,origin)){
-                if(wide)for(unsigned side=0;side<2;++side){
-                    auto target=triangle_renderer->create_page(scale_);
-                    if(target && triangle_renderer->store_page(*target,*image.gpu,width*scale_,image.height,side*width*scale_))
-                        p.sides[side]=std::move(target);
-                }
                 discard_cells(p,0,rows*width);
                 return;
             }
         }
         FrameImage copy=image;copy.gpu->download(copy.rgb);copy.gpu.reset();store_picture(base,rows,copy);return;
-    }
-    auto& sides=page(base)->side_images;
-    sides={};
-    if(wide)for(unsigned side=0;side<2;++side){
-        auto part=std::make_shared<FrameImage>();part->width=width*scale_;part->height=image.height;
-        part->rgb.resize(part->width*part->height);
-        for(unsigned y=0;y<part->height;++y)std::copy_n(image.rgb.data()+y*image.width+side*part->width,part->width,part->rgb.data()+y*part->width);
-        sides[side]=std::move(part);
     }
     invalidate(*page(base),0,rows*width);
     auto& surface=writable(*page(base));
@@ -659,9 +545,35 @@ void NativeBuffers::store_picture(GameAddress base,unsigned rows,const FrameImag
         if(!surface.occupied[i]){surface.occupied[i]=1;++surface.used;}
     }
 }
+// (collection) A wide feedback history (the title's swirl, the melt) keeps at least 192 cells either side, as our wide
+// history did: each pass pulls picture in from beyond the edges, so with only the visible margin the swirl's left
+// edge drew black (Remaster's wide title, 2026-12-09). The history's pages are widened while it runs (widen_page)
+// and narrowed back to the visible margin after (narrow_pages), so play keeps the narrow pages.
+unsigned NativeBuffers::feedback_margin()const{
+    return side_margin?std::max(side_margin,192u):0;
+}
+void NativeBuffers::widen_page(GameAddress base){
+    const int n=index(base);
+    if(n<0 || base!=bases[n] || !triangle_renderer || !triangle_renderer->wide_pages())return;
+    auto& p=pages_[n];
+    if(p.gpu && p.gpu->margin()<feedback_margin()){prepare_page(p,false);p.gpu=p.gpu->reframe(feedback_margin());}
+}
+void NativeBuffers::narrow_pages(){
+    if(!triangle_renderer || !triangle_renderer->wide_pages())return;
+    for(auto& p:pages_)if(p.gpu && p.gpu->margin()>side_margin){prepare_page(p,false);p.gpu=p.gpu->reframe(side_margin);}
+}
+void NativeBuffers::set_side_margin(unsigned margin){
+    if(margin==side_margin)return;
+    if(triangle_renderer && triangle_renderer->wide_pages()){
+        for(auto& p:pages_)if(p.gpu){
+            prepare_page(p,false);
+            p.gpu=p.gpu->reframe(margin);
+        }
+    }
+    side_margin=margin;
+}
 void NativeBuffers::resize(unsigned scale){
     if(!scale || scale==scale_)return;
-    for(auto& p:pages_){p.sides={};p.side_images={};}
     for(auto& p:pages_){
         if(!p.surface || !p.surface->used){p.surface.reset();continue;}
         auto next=std::make_shared<Surface>(scale);
@@ -690,11 +602,7 @@ uint32_t NativeBuffers::sample(GameAddress token,uint32_t colour,unsigned x,unsi
         const auto top=sample(pair[2],pair[3],x,y,mixed);
         return top?top:sample(pair[0],pair[1],x,y,mixed);
     }
-    if((token&side_cell) && !(token&mixed_cell)){
-        const unsigned layer=(token>>20)&7,cell=token&0xfffff;
-        const auto& img=pages_[layer/2].side_images[layer%2];const auto row=(cell/width)*scale_+y;
-        return img && row<img->height?img->rgb[size_t(row)*img->width+(cell%width)*scale_+x]:colour;
-    }
+    if((token&side_cell) && !(token&mixed_cell))return colour;
     if(!token || (!(token&mixed_cell) && !detailed(token&~mirror_cell)))return colour;
     if(token&mixed_cell)return mixed[(token&~mixed_cell)+y*scale_+x];
     if(token&mirror_cell)x=scale_-1-x;
@@ -751,8 +659,7 @@ bool NativeBuffers::scan_gpu(std::span<const uint16_t> raw,std::span<const GameA
             for(unsigned y=r.top/scale_;y<bottom;++y)std::fill_n(mask.data()+width*y+x,right-x,uint8_t(1));
         }
     }
-    if(!layers[0] && !layers[1] && !layers[2] &&
-       std::none_of(pages_.begin(),pages_.end(),[](const Page& page){return page.sides[0] || page.sides[1];}))return false;
+    if(!layers[0] && !layers[1] && !layers[2])return false;
     std::vector<uint32_t> map(raw.size()*2);
     // Each screen cell names either a GPU page, a block of CPU-owned detail,
     // or a transparent object over a second cell. Extras follow the map in
@@ -787,7 +694,6 @@ bool NativeBuffers::scan_gpu(std::span<const uint16_t> raw,std::span<const GameA
         }
         return result;
     };
-    // a layered cell: two records {under, over}; under may itself be layered (collection: nested, see composite)
     const auto layered=[&](auto& self,GameAddress token)->std::array<uint32_t,2>{
         const auto* pair=mixed.data()+(token&~layered_cell);
         const auto under=(pair[0]&layered_cell)?self(self,pair[0]):descriptor(pair[0],pair[1]);
@@ -806,10 +712,7 @@ bool NativeBuffers::scan_gpu(std::span<const uint16_t> raw,std::span<const GameA
             map[2*i]=cell[0];map[2*i+1]=cell[1];
         }
     }
-    std::array<RasterPage*,6> side_pages{};
-    if(side_margin)for(unsigned n=0;n<3;++n)for(unsigned side=0;side<2;++side)
-        side_pages[n*2+side]=pages_[n].sides[side].get();
-    out.gpu=triangle_renderer->scan_pages(layers,side_pages,map,w,unsigned(raw.size()/w),scale_);
+    out.gpu=triangle_renderer->scan_pages(layers,map,w,unsigned(raw.size()/w),scale_);
     if(!out.gpu)return false;
     out.width=w*scale_;out.height=unsigned(raw.size()/w)*scale_;out.rgb.clear();return true;
 }

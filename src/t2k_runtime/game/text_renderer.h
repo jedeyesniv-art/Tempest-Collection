@@ -10,15 +10,19 @@ struct TextSurface {
     std::span<uint8_t> pixels, coverage;
     RasterText* texture=nullptr;
     const uint32_t* palette=nullptr;
-    void put(unsigned x,unsigned y,uint16_t colour) const{
+    int texture_margin=0;
+    void put(int x,unsigned y,uint16_t colour) const{
+        if(x>=0 && x<width){
         const auto cell=size_t(y)*width+x;
         pixels[2*cell]=uint8_t(colour>>8);pixels[2*cell+1]=uint8_t(colour);
         if(!coverage.empty())coverage[cell]=1;
-        if(texture){
+        }
+        if(texture && x>=-texture_margin && x<width+texture_margin){
+            const unsigned tx=unsigned(x+texture_margin);
             auto& bounds=texture->bounds;
-            bounds.left=std::min(bounds.left,x);bounds.top=std::min(bounds.top,y);
-            bounds.right=std::max(bounds.right,x+1);bounds.bottom=std::max(bounds.bottom,y+1);
-            texture->pixels[y*texture->pitch+x]=0xff000000u|palette[colour];
+            bounds.left=std::min(bounds.left,tx);bounds.top=std::min(bounds.top,y);
+            bounds.right=std::max(bounds.right,tx+1);bounds.bottom=std::max(bounds.bottom,y+1);
+            texture->pixels[y*texture->pitch+tx]=0xff000000u|palette[colour];
         }
     }
 };

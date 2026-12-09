@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <bit>
 #include <complex>
+#include <cstdlib>
 #include "timed_world.h"
 #include "display_list.h"
 #include "player_placement.h"
@@ -84,10 +85,11 @@ void CartridgeRuntime::display_refresh(){
     if(buffers_){
         if(buffers_->scale()!=output_.framebuffer_scale())buffers_->resolve_all(memory_);
         buffers_->resize(output_.framebuffer_scale());
-        buffers_->side_margin=(width_-original_width_)/2;
+        buffers_->set_side_margin((width_-original_width_)/2);
         buffers_->solid_models=output_.enhanced_models();
         buffers_->stars=output_.enhanced_stars();buffers_->web=output_.enhanced_web();
         const auto callback=memory_.read_long(0xe400);
+        if(!uses_feedback_history(callback))buffers_->narrow_pages();   // (collection) a wide history's pages done
         if(uses_feedback_history(callback)){
             const auto list=memory_.ram_bytes(0xeb20,uint32_t(feedback_list_.size()));
             std::copy(list.begin(),list.end(),feedback_list_.begin());
@@ -266,7 +268,7 @@ void CartridgeRuntime::service_presentation(uint64_t cycle){
         {profile::Scope copy(profile::Work::snapshot);drawing_buffers_=scene_buffers_;}
         if(drawing_buffers_->scale()!=output_.framebuffer_scale())drawing_buffers_->resolve_all(m);
         drawing_buffers_->resize(output_.framebuffer_scale());
-        drawing_buffers_->side_margin=(width_-original_width_)/2;
+        drawing_buffers_->set_side_margin((width_-original_width_)/2);
         drawing_buffers_->solid_models=output_.enhanced_models();
         drawing_buffers_->stars=output_.enhanced_stars();drawing_buffers_->web=output_.enhanced_web();
         m.native_buffers=&*drawing_buffers_;
@@ -335,16 +337,18 @@ bool CartridgeRuntime::history_pass(GameMemory& m,GameAddress src,GameAddress ds
        !((src==0x100000 && dst==0x134800) || (src==0x134800 && dst==0x100000)))return false;
     auto& step=pending_history_;
     step.page=0;
+    // (collection) wide_title: the title's history wide too (Remaster)
     const bool wide=buffers_->side_margin && (m.read_long(0xe400)!=0x803f04 || output_.wide_title());
     step.scale=buffers_->scale();
+    if(wide){buffers_->widen_page(src);buffers_->widen_page(dst);}   // (collection) feedback_margin
     buffers_->export_picture(m,src,rows,step.source,wide);
     buffers_->export_picture(m,dst,rows,step.prior,wide);
     step.callback=m.read_long(0xe400);
     step.map=map;
     if(wide){
-        // Conjugate the inverse transform by the 192-cell left extension.
-        step.map.x+=192*(1-map.real);
-        step.map.y-=192*map.imag;
+        // Shift the inverse transform into the widened framebuffer.
+        step.map.x+=buffers_->feedback_margin()*(1-map.real);
+        step.map.y-=buffers_->feedback_margin()*map.imag;
     }
     step.map.cartridge_cells=step.callback==0x806052 || step.callback==0x806086;
     if(!shader->begin(step.source,step.prior) || !shader->evaluate(step.map,step.scale,feedback_picture_))return false;
@@ -393,8 +397,9 @@ void CartridgeRuntime::paint_logo(FrameImage& image,LogoPose pose){
             logo_texture_[y*w+x]=cry?(0xff000000u|(c.red<<16)|(c.green<<8)|c.blue):0;
         }
     }
-    // (collection) a wide history picture (768 cells) has the screen's 384 at 192
-    const auto scale=image.width>=768*buffers_->scale() && buffers_->scale()?buffers_->scale():image.width/384;
+    // (collection) a wide history picture ((384 + 2 x margin) cells, wide_title) has the screen's 384 at the margin
+    const auto bs=buffers_?buffers_->scale():0u;
+    const auto scale=bs && image.width%bs==0 && image.width/bs>=384?bs:image.width/384;
     const double dx=pose.x*scale,dy=pose.y*scale;
     const auto left=(pose.cx+(image.width/scale-384)/2.)*scale-w*dx/2,top=pose.cy*scale-h*dy/2;
     if(image.gpu){
@@ -491,7 +496,7 @@ void CartridgeRuntime::finish_menu_warp(GameMemory& m){
         params[2]=std::bit_cast<uint32_t>(float((pal?229.:239.)-line*(pal?.75:1.)));
     }
     const bool rendered=buffers_->side_margin
-        ? shader->wide_menu_warp(menu_texture_,menu_lines_,scale,preview_picture_)
+        ? shader->viewport_menu_warp(menu_texture_,menu_lines_,scale,buffers_->feedback_margin(),preview_picture_)
         : shader->menu_warp(menu_texture_,menu_lines_,scale,preview_picture_);
     if(rendered)buffers_->store_picture(dst,rows,preview_picture_);
 }
@@ -545,8 +550,9 @@ void CartridgeRuntime::completed(GameMemory& m,GameAddress program,uint32_t sele
     if(program==0x81ca4a && selector==4 && pending_history_.page && pending_history_.callback==0x803f04 &&
        m.read_long(0xf03f60)==0x820000 && m.read_long(0xf03ff8)==pending_history_.page){
         const auto depth=m.read_long(0xf03f88)>>14;
-        // (collection) or the wide history (768 cells: 192 each side, wide_title)
-        if(depth && (feedback_picture_.width==384*buffers_->scale() || feedback_picture_.width==768*buffers_->scale())){
+        // (collection) or the wide history ((384 + 2 x margin) cells, wide_title)
+        if(depth && (feedback_picture_.width==384*buffers_->scale() ||
+                     feedback_picture_.width==(384+2*buffers_->feedback_margin())*buffers_->scale())){
             const auto project=[&](unsigned offset){return int32_t(m.read_long(0xf03f60+offset))*512./(65536.*depth);};
             pending_history_.logo_to={project(12),project(16),192+project(32),((m.read_long(0xf03fd0)&32)?140:120)+project(36)};
             paint_logo(feedback_picture_,pending_history_.logo_to);
@@ -581,7 +587,7 @@ void CartridgeRuntime::configure_graphics(){
         buffers_.emplace(scale);
         buffers_->gpu_pages=output_.gpu_frames();
         buffers_->triangle_renderer=output_.triangle_renderer();
-        buffers_->side_margin=(width_-original_width_)/2;
+        buffers_->set_side_margin((width_-original_width_)/2);
         buffers_->solid_models=output_.enhanced_models();
         buffers_->stars=output_.enhanced_stars();buffers_->web=output_.enhanced_web();
         memory_.native_buffers=&*buffers_;
