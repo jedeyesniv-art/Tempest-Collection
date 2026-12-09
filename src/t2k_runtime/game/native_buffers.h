@@ -78,6 +78,10 @@ public:
     void resize(unsigned scale);
     void export_picture(const GameMemory&,GameAddress,unsigned rows,FrameImage&,bool wide=false);
     void store_picture(GameAddress,unsigned rows,const FrameImage&);
+    // (collection) composite() with these arguments only appends to `mixed` (no page read back): the scan may run it
+    // from several threads at once, each with its own `mixed`
+    bool composite_is_local(GameAddress behind,uint16_t backdrop,GameAddress source,bool transparent,bool offset,
+                            std::span<const uint32_t> mixed)const;
     GameAddress composite(GameAddress behind,uint16_t backdrop,GameAddress source,uint16_t colour,
                           bool transparent,bool offset,bool reflected,std::vector<uint32_t>& mixed,const GameMemory* memory=nullptr);
     void scan(std::span<const uint16_t>,std::span<const GameAddress>,unsigned width,FrameImage&,

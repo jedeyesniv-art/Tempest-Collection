@@ -177,6 +177,15 @@ Gains: true per-picture motion at 120 Hz (no blend lag), no ROM addresses, nothi
   vectors shared a cache line - each band now works on its own). Pictures identical (5 screens). NOT threaded: the
   object list walk (objects update their pointers line by line; composite can read pages back). Next Deck sample:
   build in logs\deck_sample2.
+  DECK SAMPLE 2 (logs\deck_sample2\deck_sample_2.log): owner - title 70-80 fps (was 50-60), gameplay almost all 90
+  (60 at one burst of effects), LEVEL SELECT heavy (fans; struggles to keep 90). More time waiting for the display
+  than sample 1. Own time: compose_jaguar_line 15-18%, memcpy 11-14% (57% the RAM snapshots, 36% composite's
+  4-word insert), scan_gpu bands ~20%, GameMemory::readable 5-6% (every read). Sampler now lists the callers of the
+  top functions. -> scan_jaguar_frame in two passes: the list walk in order (0.01-0.02 ms), then the pixels on three
+  threads taking every third line (whole thirds: the blended score rows at the top made one thread do most), own
+  mixed cells joined after; composite_is_local -> a frame needing a page read-back is redrawn on one thread (never
+  seen). Scan here: title 0.96 -> 0.71 ms, play 0.44 -> 0.32. composite's insert -> push_backs. Pictures identical
+  (5 screens). Symbols: logs\deck_sample3. Not measured: the level select screen itself (no state for it).
   2026-12-09 DECK REPORT on the v3 merge (crashes on the third warp pyramid, a ring, a save; 3 then 4 HUD pyramids
   after a load; slow title 50-60 fps, bonus 60 fps ~10 s, Excellent ~70): (1) CRASH = DXVK on one ClearView of ~1900
   rects (a half-scale light page's erase skipped erase_many because unit != scale). Reproduced with the DXVK dlls in

@@ -595,6 +595,17 @@ uint32_t NativeBuffers::sample(GameAddress token,uint32_t colour,unsigned x,unsi
     const auto i=index(a);
     return (*pages_[i].surface->samples)[size_t((a-bases[i])/2)*scale_*scale_+y*scale_+x];
 }
+bool NativeBuffers::composite_is_local(GameAddress behind,uint16_t backdrop,GameAddress source,bool transparent,bool offset,
+                                       std::span<const uint32_t> mixed)const{
+    // mirrors composite(): its resolve()s happen only past the layered early return, for offset or see-through ink
+    if(!gpu_pages || !(offset || (transparent && source && (behind || backdrop))))return true;
+    if(offset)return false;
+    if(!(behind&layered_cell))return true;
+    if(!(triangle_renderer && triangle_renderer->nested_layers()))return false;
+    unsigned d=0;
+    for(auto t=behind;(t&layered_cell) && d<4;++d)t=mixed[t&~layered_cell];
+    return d<4;
+}
 GameAddress NativeBuffers::composite(GameAddress behind,uint16_t backdrop,GameAddress source,uint16_t colour,
         bool transparent,bool offset,bool reflected,std::vector<uint32_t>& mixed,const GameMemory* memory){
     // (collection) A see-through object may also land on one already layered ("Excellent" over "2 MORE FOR
@@ -603,7 +614,8 @@ GameAddress NativeBuffers::composite(GameAddress behind,uint16_t backdrop,GameAd
     if(memory && gpu_pages && transparent && !offset && source && (behind || backdrop) &&
        (!(behind&layered_cell) || (triangle_renderer && triangle_renderer->nested_layers() && depth(behind)<4))){
         const auto first=GameAddress(mixed.size());
-        mixed.insert(mixed.end(),{behind,palette()[backdrop],source|(reflected?mirror_cell:0),palette()[colour]});
+        mixed.push_back(behind);mixed.push_back(palette()[backdrop]);   // (collection) push_backs: insert called memcpy
+        mixed.push_back(source|(reflected?mirror_cell:0));mixed.push_back(palette()[colour]);
         return layered_cell|first;
     }
     if(memory && gpu_pages && (offset || (transparent && source && (behind || backdrop)))){

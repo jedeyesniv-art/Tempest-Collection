@@ -2,6 +2,9 @@
 #include "object_scanout.h"
 #include "photon_field.h"
 #include "native_buffers.h"
+#include "render_workers.h"
+#include <exception>
+#include <vector>
 #include <algorithm>
 #include <bit>
 #include <stdexcept>
@@ -18,8 +21,27 @@ uint16_t offset_jaguar_colour(uint16_t background,uint16_t offset) {
 }
 
 namespace {
-void bitmap(GameMemory& m,GameAddress object,uint32_t high,uint32_t low,
+// (collection) What one line's bitmaps write besides the line itself: its cells' sources, the side columns and the
+// mixed (layered / blended) cells. scan_jaguar_frame gives each band of lines its own (see there).
+struct ScanContext {
+    std::span<GameAddress> line,sides;
+    std::vector<uint32_t>* mixed=nullptr;
+    std::vector<uint32_t>* quads=nullptr;   // where this context's layered entries start (their first word is a token)
+    bool parallel=false,fallback=false;     // parallel: a composite that would read a page back sets fallback instead
+};
+constexpr GameAddress layered_token=0x20000000u,mixed_token=0x80000000u;   // = native_buffers.cpp's layered / mixed_cell
+// The bitmap object's pixels for this line; the object's own pointer update is the caller's (advance_bitmap).
+void bitmap(GameMemory& m,ScanContext& ctx,GameAddress object,uint32_t high,
             const JaguarPalette& palette,JaguarLine& line,int horizontal_offset) {
+    const auto mix=[&](GameAddress dest,uint16_t back,GameAddress source,uint16_t colour,bool transparent,bool modified,bool reflected){
+        if(ctx.parallel && !m.native_buffers->composite_is_local(dest,back,source,transparent,modified,*ctx.mixed)){
+            ctx.fallback=true;return dest;
+        }
+        const auto before=ctx.mixed->size();
+        const auto result=m.native_buffers->composite(dest,back,source,colour,transparent,modified,reflected,*ctx.mixed,&m);
+        if(ctx.quads && (result&layered_token) && ctx.mixed->size()==before+4)ctx.quads->push_back(uint32_t(before));
+        return result;
+    };
     const auto control=m.read_long(object+8),geometry=m.read_long(object+12);
     const auto depth=(geometry>>12)&7;
     if(depth>4)throw std::runtime_error("Unexpected true-colour Jaguar bitmap");
@@ -31,8 +53,8 @@ void bitmap(GameMemory& m,GameAddress object,uint32_t high,uint32_t low,
     const auto data=(high>>8)&0xfffff8;
     const bool reflected=control&0x2000,modified=control&0x4000,transparent=control&0x8000;
     int x=int((geometry&4095)^2048)-2048+horizontal_offset;
-    if(!m.scan_sides.empty() && bits==16 && pitch==1 && stride==96 && !reflected && phrases>=64)
-        m.native_buffers->extend_line(data,x,start_pixel,phrases*per_phrase-start_pixel,horizontal_offset,m.scan_sides);
+    if(!ctx.sides.empty() && bits==16 && pitch==1 && stride==96 && !reflected && phrases>=64)
+        m.native_buffers->extend_line(data,x,start_pixel,phrases*per_phrase-start_pixel,horizontal_offset,ctx.sides);
     const bool hud=horizontal_offset && bits==16 && data>=GameMemory::hud_sheet &&
         data<GameMemory::hud_sheet+2*m.hud_anchors.size();
     // Android composites contiguous 16-bit playfield rows from RAM. Resolve
@@ -41,24 +63,24 @@ void bitmap(GameMemory& m,GameAddress object,uint32_t high,uint32_t low,
     const bool score_sheet=m.native_buffers && m.native_buffers->score_sprite_feed &&
                            data>=0x50000 && data<0x50000+384*280*2;
     std::span<const uint8_t> occupied;
-    if(m.scanout_read && !m.scan_line.empty() && bits==16 && pitch==1 && !reflected && !modified && !hud &&
+    if(m.scanout_read && !ctx.line.empty() && bits==16 && pitch==1 && !reflected && !modified && !hud &&
        m.native_buffers->scan_row_detail(data,phrases*4,occupied)){
         const auto bytes=m.ram_bytes(data,phrases*8);
         const int first=std::max(int(start_pixel),int(start_pixel)-x);
-        const int last=std::min(int(phrases*4),int(m.scan_line.size())-x+int(start_pixel));
+        const int last=std::min(int(phrases*4),int(ctx.line.size())-x+int(start_pixel));
         for(int i=first;i<last;++i){
             const int col=x+i-int(start_pixel);
             const auto colour=uint16_t(bytes[2*i]*256+bytes[2*i+1]);
             const auto source=((!occupied.empty() && occupied[i]) || (score_sheet && colour))?data+2*i:0;
             if(transparent && !colour && !source)continue;
-            auto& dest=m.scan_line[col];
-            if(!m.scan_sides.empty()){
-                auto& behind=m.scan_sides[col];
+            auto& dest=ctx.line[col];
+            if(!ctx.sides.empty()){
+                auto& behind=ctx.sides[col];
                 if(!dest && source && transparent)dest=behind;
                 if(!transparent || colour || dest==behind)behind=0;
             }
             dest=transparent && source && (dest || line[col])?
-                m.native_buffers->composite(dest,line[col],source,colour,true,false,false,*m.scan_mixed,&m):source;
+                mix(dest,line[col],source,colour,true,false,false):source;
             if(!transparent || colour)line[col]=colour;
         }
     }else for(unsigned phrase=0;phrase<phrases;++phrase) {
@@ -73,25 +95,60 @@ void bitmap(GameMemory& m,GameAddress object,uint32_t high,uint32_t low,
             if(dest_x<0 || dest_x>=int(line.size()) || (reflected && x==horizontal_offset))continue;
             const auto pixel=unsigned(packed>>((per_phrase-i-1)*bits))&((1u<<bits)-1);
             const auto colour=bits==16?uint16_t(pixel):palette[base_index|pixel];
-            if(unsigned(dest_x)<m.scan_line.size()){
+            if(unsigned(dest_x)<ctx.line.size()){
                 const bool native=bits==16 && (m.native_buffers->detailed(source) || (score_sheet && pixel));
                 if(!transparent || pixel || native){
-                    auto& dest=m.scan_line[dest_x];
-                    if(!m.scan_sides.empty()){
-                        auto& behind=m.scan_sides[dest_x];
+                    auto& dest=ctx.line[dest_x];
+                    if(!ctx.sides.empty()){
+                        auto& behind=ctx.sides[dest_x];
                         if(!dest && native && transparent && !modified)dest=behind;
                         if(!transparent || pixel || dest==behind)behind=0;
                     }
                     if(!native && !modified)dest=0;
-                    else dest=m.native_buffers->composite(dest,line[dest_x],native?source:0,colour,transparent,modified,reflected,*m.scan_mixed,&m);
+                    else dest=mix(dest,line[dest_x],native?source:0,colour,transparent,modified,reflected);
                 }
             }
             if(transparent&&!pixel)continue;
             line[dest_x]=modified?offset_jaguar_colour(line[dest_x],colour):colour;
         }
     }
+}
+// The bitmap object after drawing a line: its data pointer one stride on, one line fewer left.
+void advance_bitmap(GameMemory& m,GameAddress object,uint32_t high,uint32_t low){
+    const auto stride=(m.read_long(object+12)>>18)&1023,data=(high>>8)&0xfffff8;
     m.write_long(object,((data+8*stride)<<8)|(high&0x7ff));
     m.write_long(object+4,low-0x4000);
+}
+struct LineObject { GameAddress object; uint32_t high; };
+// (collection) scan_jaguar_frame's working lists, kept between frames (the main thread's)
+std::vector<LineObject> scan_objects_;
+std::vector<uint32_t> scan_first_;
+std::array<std::vector<uint32_t>,3> band_mixed_,band_quads_;
+// The list walk for one line (compose_jaguar_line's), with each bitmap drawn by `draw`.
+template<class Draw> GameAddress walk_line(GameMemory& m,GameAddress list,uint16_t vc,Draw&& draw){
+    auto object=list;
+    for(unsigned visits=0;visits<1024;++visits){
+        const auto high=m.read_long(object),low=m.read_long(object+4);
+        const auto y=(low>>3)&2047;
+        const auto link=(list&0xc00000u)|((high&0x7ff)<<11)|((low>>21)&0x7f8);
+        switch(low&7){
+        case 0:
+            if(vc>=y && ((low>>14)&1023)){draw(object,high);advance_bitmap(m,object,high,low);}
+            object=link;break;
+        case 2:
+            if(y==2047||y==vc)return object+8;
+            object+=8;break;
+        case 3:{
+            const auto condition=(low>>14)&7;
+            if(condition>2)throw std::runtime_error("Unexpected Jaguar branch condition");
+            const bool take=condition==0?(vc==y||y==2047):condition==1?y>vc:y<vc;
+            object=take?link:object+8;break;
+        }
+        case 4:return 0;
+        default:throw std::runtime_error("Unexpected Jaguar display object");
+        }
+    }
+    throw std::runtime_error("Jaguar scanline did not reach its stop object");
 }
 }
 JaguarRgb decode_jaguar_colour(uint16_t cry) {
@@ -142,53 +199,87 @@ JaguarRgb decode_jaguar_colour(uint16_t cry) {
 
 GameAddress compose_jaguar_line(GameMemory& m,GameAddress list,uint16_t vc,
                          const JaguarPalette& palette,JaguarLine& line,int horizontal_offset) {
-    auto object=list;
-    for(unsigned visits=0;visits<1024;++visits){
-        const auto high=m.read_long(object),low=m.read_long(object+4);
-        const auto y=(low>>3)&2047;
-        const auto link=(list&0xc00000u)|((high&0x7ff)<<11)|((low>>21)&0x7f8);
-        switch(low&7){
-        case 0:
-            if(vc>=y && ((low>>14)&1023))bitmap(m,object,high,low,palette,line,horizontal_offset);
-            object=link;break;
-        case 2:
-            if(y==2047||y==vc)return object+8;
-            object+=8;break;
-        case 3:{
-            const auto condition=(low>>14)&7;
-            if(condition>2)throw std::runtime_error("Unexpected Jaguar branch condition");
-            const bool take=condition==0?(vc==y||y==2047):condition==1?y>vc:y<vc;
-            object=take?link:object+8;break;
-        }
-        case 4:return 0;
-        default:throw std::runtime_error("Unexpected Jaguar display object");
-        }
-    }
-    throw std::runtime_error("Jaguar scanline did not reach its stop object");
+    ScanContext ctx{m.scan_line,m.scan_sides,m.scan_mixed};
+    return walk_line(m,list,vc,[&](GameAddress object,uint32_t high){bitmap(m,ctx,object,high,palette,line,horizontal_offset);});
 }
 void scan_jaguar_frame(GameMemory& m,GameAddress list,uint16_t first_vc,
                        const JaguarPalette& palette,uint16_t background,unsigned width,
                        std::span<uint16_t> pixels,int horizontal_offset) {
     profile::Timer timer(profile::object_scan);
-    JaguarLine line;
-    if (!width || width>line.size() || pixels.size()%width)
+    if (!width || width>JaguarLine{}.size() || pixels.size()%width)
         throw std::invalid_argument("Invalid Jaguar frame dimensions");
-    std::array<GameAddress,720> sides;
-    auto vc=first_vc;
-    for(size_t i=0;i<pixels.size();i+=width,vc+=2) {
-        if(m.scan_sources)m.scan_line=std::span<GameAddress>(*m.scan_sources).subspan(i,width);
-        if(horizontal_offset && !m.scan_line.empty()){
-            m.scan_sides=std::span(sides).first(width);
-            std::fill(m.scan_sides.begin(),m.scan_sides.end(),0u);
+    const unsigned rows=unsigned(pixels.size()/width);
+    // (collection) In two passes, so the pixels can be drawn on three threads at once (render_batch): on the Steam
+    // Deck this scan was ~30% of the game step (T2KN_SAMPLE, 2026-12-09). (1) The list walk, in order: it notes each
+    // line's bitmaps and moves their pointers on (each line reads what the one before left). (2) The pixels, which
+    // need only those notes: each thread takes every third line (the costly blended score rows sit together at the
+    // top, so thirds of the screen left one thread with most of the work) with its own line, side columns and mixed
+    // cells; the mixed cells are then joined in thread order and the tokens pointing into them moved on. A frame
+    // whose blends would read a page back (composite_is_local) is drawn again on one thread, as before.
+    auto& objects=scan_objects_;auto& first=scan_first_;
+    objects.clear();first.assign(rows+1,0);
+    {
+        auto vc=first_vc;
+        for(unsigned row=0;row<rows;++row,vc+=2){
+            first[row]=uint32_t(objects.size());
+            if(walk_line(m,list,vc,[&](GameAddress object,uint32_t high){objects.push_back({object,high});}))
+                throw std::runtime_error("GPU interrupt in retail display list");
         }
-        line.fill(background);
-        if(compose_jaguar_line(m,list,vc,palette,line,horizontal_offset))
-            throw std::runtime_error("GPU interrupt in retail display list");
-        for(unsigned x=0;x<m.scan_sides.size();++x)
-            if(m.scan_sides[x] && !m.scan_line[x] && line[x]==background)m.scan_line[x]=m.scan_sides[x];
-        std::copy_n(line.begin(),width,pixels.begin()+i);
+        first[rows]=uint32_t(objects.size());
     }
-    m.scan_line={};m.scan_sides={};
+    const bool sources=m.scan_sources!=nullptr;
+    const auto draw_rows=[&](ScanContext& ctx,unsigned from,unsigned step){
+        JaguarLine line;
+        std::array<GameAddress,720> sides;
+        for(unsigned row=from;row<rows;row+=step){
+            const size_t i=size_t(row)*width;
+            ctx.line=sources?std::span<GameAddress>(*m.scan_sources).subspan(i,width):std::span<GameAddress>{};
+            ctx.sides={};
+            if(horizontal_offset && !ctx.line.empty()){
+                ctx.sides=std::span(sides).first(width);
+                std::fill(ctx.sides.begin(),ctx.sides.end(),0u);
+            }
+            line.fill(background);
+            for(auto k=first[row];k<first[row+1];++k)bitmap(m,ctx,objects[k].object,objects[k].high,palette,line,horizontal_offset);
+            for(unsigned x=0;x<ctx.sides.size();++x)
+                if(ctx.sides[x] && !ctx.line[x] && line[x]==background)ctx.line[x]=ctx.sides[x];
+            std::copy_n(line.begin(),width,pixels.begin()+i);
+        }
+    };
+    const auto serial=[&]{
+        ScanContext ctx{{},{},m.scan_mixed};
+        draw_rows(ctx,0,1);
+    };
+    if(!sources || !m.scan_mixed || !m.native_buffers || rows<48){serial();return;}
+    m.native_buffers->finish_queued(m);   // nothing left for a read to finish from a thread
+    const size_t mixed_before=m.scan_mixed->size();
+    std::array<ScanContext,3> bands{};
+    std::array<std::exception_ptr,3> failed{};
+    const auto band=[&](unsigned b){
+        // this thread's own vectors (thread_local: the bands always run on the same three threads), moved in and out
+        static thread_local std::vector<uint32_t> mixed,quads;
+        mixed.clear();quads.clear();
+        auto& ctx=bands[b];ctx.mixed=&mixed;ctx.quads=&quads;ctx.parallel=true;
+        try{draw_rows(ctx,b,3);}catch(...){failed[b]=std::current_exception();}
+        band_mixed_[b].swap(mixed);band_quads_[b].swap(quads);
+    };
+    render_batch([&]{band(0);},[&]{band(1);},[&]{band(2);});
+    for(auto& f:failed)if(f)std::rethrow_exception(f);
+    if(std::any_of(bands.begin(),bands.end(),[](auto& c){return c.fallback;})){
+        std::fill(m.scan_sources->begin(),m.scan_sources->begin()+size_t(rows)*width,0u);
+        m.scan_mixed->resize(mixed_before);
+        serial();return;
+    }
+    // join: a band's tokens into its own mixed cells move on by where those cells now start
+    const auto move=[](GameAddress& t,uint32_t by){if(t&(layered_token|mixed_token))t+=by;};
+    for(unsigned b=0;b<3;++b){
+        const auto by=uint32_t(m.scan_mixed->size());
+        m.scan_mixed->insert(m.scan_mixed->end(),band_mixed_[b].begin(),band_mixed_[b].end());
+        if(!by || band_mixed_[b].empty())continue;
+        for(unsigned row=b;row<rows;row+=3)
+            for(size_t i=size_t(row)*width;i<size_t(row+1)*width;++i)move((*m.scan_sources)[i],by);
+        for(const auto at:band_quads_[b])move((*m.scan_mixed)[by+at],by);
+    }
 }
 
 }

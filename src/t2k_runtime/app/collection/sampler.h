@@ -31,6 +31,7 @@ struct State {
     DWORD64 stack_low=0,stack_high=0;   // the main thread's stack
     unsigned samples=0,kept=0,waited=0;
     std::unordered_map<DWORD64,unsigned> self,total;
+    std::unordered_map<DWORD64,std::unordered_map<DWORD64,unsigned>> callers;   // own-time function -> its callers
 };
 inline State& state(){static State s;return s;}
 // the start of the function holding pc (from its unwind table entry); pc itself when it has none
@@ -84,7 +85,9 @@ inline void take(State& s){
     if(!depth || !(session || s.all))return;
     if(waiting){++s.waited;return;}
     ++s.kept;
-    s.self[function_start(stack[0])]++;
+    const auto leaf=function_start(stack[0]);
+    s.self[leaf]++;
+    for(int i=1;i<depth;++i)if(const auto f=function_start(stack[i]);f!=leaf){s.callers[leaf][f]++;break;}
     DWORD64 seen[48];int n=0;
     for(int i=0;i<depth;++i){
         const auto f=function_start(stack[i]);
@@ -140,8 +143,22 @@ inline void Report(){
     std::fprintf(stderr,"sample: GPU read-backs %u page reads, %u picture downloads\n",profile::gpu_reads.load(),profile::gpu_downloads.load());
     print("own time",s.self,s.kept,40);
     print("total time",s.total,s.kept,60);
+    {   // who calls the 8 functions with the most own time
+        std::vector<std::pair<DWORD64,unsigned>> v(s.self.begin(),s.self.end());
+        std::sort(v.begin(),v.end(),[](auto a,auto b){return a.second>b.second;});
+        char at[300];
+        for(size_t i=0;i<v.size() && i<8;++i){
+            where(v[i].first,at,sizeof at);std::fprintf(stderr,"sample callers of %s:\n",at);
+            std::vector<std::pair<DWORD64,unsigned>> c(s.callers[v[i].first].begin(),s.callers[v[i].first].end());
+            std::sort(c.begin(),c.end(),[](auto a,auto b){return a.second>b.second;});
+            for(size_t j=0;j<c.size() && j<4;++j){
+                where(c[j].first,at,sizeof at);
+                std::fprintf(stderr,"  %5.1f%% %6u %s\n",100.0*c[j].second/std::max(1u,v[i].second),c[j].second,at);
+            }
+        }
+    }
     std::fflush(stderr);
-    s.samples=s.kept=s.waited=0;s.self.clear();s.total.clear();profile::gpu_reads=0;profile::gpu_downloads=0;
+    s.samples=s.kept=s.waited=0;s.self.clear();s.total.clear();s.callers.clear();profile::gpu_reads=0;profile::gpu_downloads=0;
 }
 inline void Stop(){
     auto& s=state();
