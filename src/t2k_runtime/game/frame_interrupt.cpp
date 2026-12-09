@@ -312,6 +312,16 @@ void finish_video_tick(GameMemory& m,FrameDevices& devices){
 }
 }
 
+void leave_pause(GameMemory& m) {
+    if (!m.read_word(paused)) return;
+    set_volume(m,m.read_byte(volume));
+    set_effects_enabled(m,true,{});
+    m.write_word(0xe388,m.read_word(0xe388)&~0xfeu);
+    m.write_long(routine,m.read_long(saved_routine));
+    m.write_long(saved_routine,0);
+    m.write_word(paused,0);
+}
+
 void play_module(GameMemory& m, FrameDevices& devices, uint16_t index) {
     stop_module_voices(m);
     const auto offset = std::bit_cast<int16_t>(uint16_t(index << 2));

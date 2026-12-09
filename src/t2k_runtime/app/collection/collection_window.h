@@ -3,6 +3,7 @@
 #include "collection_crt.h"
 #include "bonus_course.h"
 #include "collection_input.h"
+#include "frame_interrupt.h"
 #include "controls.h"
 #include "menu.h"
 #include "pads.h"
@@ -293,6 +294,23 @@ struct Collection : Window {
     // (tests) T2KN_VLM_REROLL=N: one reroll at refresh N
     bool reroll_test(){static const char* e=SDL_getenv("T2KN_VLM_REROLL");static bool done=false;
         if(!e || done || refreshes<uint64_t(SDL_atoi(e)))return false;done=true;return true;}
+    // (tests) T2KN_PRESS=R:fn,... (fn = fire / jump / zap / option / pause / camera): that function held for 4
+    // refreshes from refresh R, as a keyboard key would be
+    uint32_t press_test(){
+        static const char* e=SDL_getenv("T2KN_PRESS");
+        if(!e)return 0;
+        static const char* names[]={"","fire","jump","zap","option","pause","camera"};
+        uint32_t bits=0;
+        for(const char* p=e;*p;){
+            const auto at=uint64_t(SDL_atoi(p));
+            const char* colon=SDL_strchr(p,':');if(!colon)break;
+            const char* end=SDL_strchr(colon,',');
+            const std::string name(colon+1,end?end:colon+1+SDL_strlen(colon+1));
+            for(int f=1;f<7;++f)if(name==names[f] && refreshes>=at && refreshes<at+4)bits|=1u<<(f+controls::kKeyBit);
+            if(!end)break;p=end+1;
+        }
+        return bits;
+    }
     void sample_input(GameMemory& memory,ControllerMatrix& ports) override {
         pump();
         auto* pad=pads::Current();
@@ -310,7 +328,7 @@ struct Collection : Window {
             if(locked)pad=locked;
             else multiplayer_primary=pad?SDL_GetGamepadID(pad):0;
         }else multiplayer_primary=0;
-        const auto raw=controls::Held(pad);
+        const auto raw=controls::Held(pad)|press_test();
         blocked&=raw;
         const auto held=raw&~blocked;
         const auto pressed=held&~previous;
@@ -326,6 +344,7 @@ struct Collection : Window {
         {const auto name=t2k_vlm::layer().reroll();std::fprintf(stderr,"light synth: %s\n",name.c_str());
             menu::Toast("Light synth: "+name,SDL_GetTicksNS());}
         if(memory.read_word(0xe854) && controls::FnHeld(pressed,t2k_menu::kOption)){
+            tempest2000::leave_pause(memory);   // (collection) the fade to the title must not start paused (owner: crash, 2026-12-09)
             memory.write_word(0xe9b0,1);
             memory.write_word(0xe9b6,0);
         }
