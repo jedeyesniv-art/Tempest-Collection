@@ -77,6 +77,9 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
 ## Where we are (2026-12-09)
+- 2026-12-09 (later): owner's Deck report on v3 -> fixed the DXVK crash (one ClearView of ~1900 rects on a light page;
+  reproduced with logs\dxvk_run) + HUD pyramids after a load (3 then 4); 192-cell history strip dropped; 5 old logs kept.
+  Play folder t2k_native refreshed (.2026-12-09b.bak). Open: the Deck's game step 13-15 ms (CPU; PLAN.md "DECK REPORT").
 - 2026-12-09: **Native T2K version 3** from Frogacuda (no page MSAA, one wide page) merged with our fixes put back
   (branch frog-t2k-v3 = as received; PLAN.md "FROGACUDA'S AA FIX"). Pictures = the previous build; GPU 15-35% less.
   Play folder t2k_native refreshed (.2026-12-09.bak); owner to try on the Deck. Tell Frog: overlay margin bug, title
