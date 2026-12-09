@@ -82,6 +82,8 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   game\VirtualLightMachine.jag added (from C:\Lightsynth). Owner to try on the Deck (VLM thread cost unmeasured).
   Owner: "unbearably sick" -> Y rerolls, no VLM in bonus rounds, random effect each level, veto list (bank 9 in
   minus 9-5 / 9-6 - assumed, owner to confirm). Play folder refreshed (.2026-12-09g.bak).
+  Zip for Frogacuda: dist\T2K-Native-for-Frogacuda-v5-T2point5K-2026-12-09.zip (+ src\vlm, diff since zip 4;
+  built from the zip; not sent by us).
 - 2026-12-09 (evening): Deck game step: T2KN_SAMPLE profiler (PLAN.md "DECK GAME STEP"; exe + pdb in logs\deck_sample),
   title scan -35% CPU; Deck sample 1 -> scan_gpu table in 3 bands; sample 2 (title 70-80, play ~90, level select heavy)
   -> frame scan pixels on 3 threads. Play folder t2k_native refreshed (.2026-12-09e.bak; symbols logs\deck_sample3).
