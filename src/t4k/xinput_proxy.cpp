@@ -500,14 +500,16 @@ int TestMouseButtons() {
 // then wraps it on a closed web or stops it at an open web's ends ([game + 0x7384] - 1). We add the mouse's lanes to
 // that step (cvtps2pd xmm1,xmm0 / addsd xmm1,[esi+0x28] / movsd [esi+0x28],xmm1 -> a jump to ClawStub), so the game's
 // own wrap / stop code takes it from there. Mouse counts go into travel still to do (capped at 3 lanes), spent at up to
-// 0.75 lanes a 60 Hz frame ([game + 0x24] = the frame step in 60ths), stopped at an open web's ends (the rest dropped,
-// so turning back answers at once); counts from menus / pause (no claw update for 0.15 s) are dropped.
+// "mouse_top_speed" lanes a second (default 45 = 0.75 lanes a 60 Hz frame; [game + 0x24] = the frame step in 60ths;
+// 0 = uncapped: all of it at once, no 3-lane cap), stopped at an open web's ends (the rest dropped, so turning back
+// answers at once); counts from menus / pause (no claw update for 0.15 s) are dropped.
 // Mouse input: raw input on the game's window (CreateWindowExA hooked, the window subclassed for WM_INPUT).
 constexpr int kGameStep = 0x24, kGameWeb = 0x6474, kGameWebEnds = 0x7384, kGameClosed = 0x735b;
 constexpr int kWebClosedMask = 0xc0, kClawGame = 0x20, kClawPos = 0x28;
 int g_stick_factor_off = 0x7388;   // (read from the code)
 double g_mouse_rate = 1.0;         // lanes per 64 counts; 0 = off
 bool g_mouse_reverse = false;
+double g_mouse_top_speed = 45;  // lanes a second; 0 = uncapped
 volatile LONG g_mouse_dx = 0;      // counts since the last claw update
 volatile LONG g_mouse_buttons = 0; // 1 left, 2 right, 4 middle
 bool g_mouse_pressed_once = false; // a mouse button seen: may stand in for a pad
@@ -529,10 +531,15 @@ void ReadHelperSettings() {
       if (std::sscanf(line, " %63[a-z_] = %lf", key, &v) != 2) continue;
       if (std::strcmp(key, "mouse") == 0) g_mouse_rate = std::max(0.0, std::min(5.0, v));
       if (std::strcmp(key, "mouse_reverse") == 0) g_mouse_reverse = v != 0;
+      if (std::strcmp(key, "mouse_top_speed") == 0) g_mouse_top_speed = std::max(0.0, std::min(1000.0, v));
     }
     std::fclose(f);
   }
-  Log("spinner / mouse: %.2fx%s\n", g_mouse_rate, g_mouse_reverse ? ", reversed" : "");
+  if (g_mouse_top_speed > 0)
+    Log("spinner / mouse: %.2fx%s, top speed %.0f lanes/s\n", g_mouse_rate, g_mouse_reverse ? ", reversed" : "",
+        g_mouse_top_speed);
+  else
+    Log("spinner / mouse: %.2fx%s, uncapped\n", g_mouse_rate, g_mouse_reverse ? ", reversed" : "");
 }
 
 // The lanes to add to this update's claw step. Runs on the game thread, from ClawStub.
@@ -551,18 +558,31 @@ extern "C" double __cdecl ClawMouseC(const BYTE* claw) {
     const float step = *reinterpret_cast<const float*>(game + kGameStep);
     const double sign = (factor < 0 ? -1.0 : 1.0) * (g_mouse_reverse ? -1.0 : 1.0);
     g_travel += double(dx) / 64.0 * g_mouse_rate * sign;
-    g_travel = std::max(-3.0, std::min(3.0, g_travel));
-    const double most = 0.75 * std::max(0.1, std::min(4.0, double(step)));
-    add = std::max(-most, std::min(most, g_travel));
+    if (g_mouse_top_speed > 0) {
+      g_travel = std::max(-3.0, std::min(3.0, g_travel));
+      const double most = g_mouse_top_speed / 60.0 * std::max(0.1, std::min(4.0, double(step)));
+      add = std::max(-most, std::min(most, g_travel));
+    } else {
+      add = g_travel;   // (uncapped)
+    }
     const BYTE* web = *reinterpret_cast<const BYTE* const*>(game + kGameWeb);
     const bool closed = (game[kGameClosed] & web[kWebClosedMask]) != 0;
-    if (!closed) {   // an open web: stop at its ends, and drop what is left
+    if (closed) {   // a closed web: wrap round ourselves (the game wraps only while its own velocity points that way,
+                    // so with the mouse alone the position went below 0: a negative lane)
+      const double pos = *reinterpret_cast<const double*>(claw + kClawPos);
+      const double round = double(*reinterpret_cast<const float*>(game + kGameWebEnds)) + 1.0;   // (the game's)
+      g_travel -= add;   // (before the wrap: a lap is not travel)
+      if (round > 1) {
+        if (pos + add < 0) add += round * std::ceil(-(pos + add) / round);
+        if (pos + add >= round) add -= round * std::floor((pos + add) / round);
+      }
+    } else {   // an open web: stop at its ends, and drop what is left
       const double pos = *reinterpret_cast<const double*>(claw + kClawPos);
       const double top = double(*reinterpret_cast<const float*>(game + kGameWebEnds)) - 1.0;
       if (pos + add < 0) { add = std::min(0.0, -pos); g_travel = add; }
       if (pos + add > top) { add = std::max(0.0, top - pos); g_travel = add; }
+      g_travel -= add;
     }
-    g_travel -= add;
     if (g_test_pad) {
       static double next = 0;
       const double pos = *reinterpret_cast<const double*>(claw + kClawPos);

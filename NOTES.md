@@ -1484,6 +1484,12 @@ aarch64 + DXVK 2.7.1, v1.6.5)
   window property). One-time "diag:" log line at 13 s (procedure ours, messages, raw events, registration, focus).
   The scripted mdx= steps skip the window path - test real input with SendInput (scratchpad mousemove.ps1; the
   INPUT struct is 40 bytes on x64) or by hand. Owner then swiped during a test run: claw moved (fixed).
+- TOP SPEED SETTING (owner, same evening): launcher "  Top speed" t4k_mouse_speed 15 / 30 / 45 (default) / 60 / 90
+  lanes a second or Uncapped (0) -> mouse_top_speed in t4k_helper.txt; uncapped = all counts at once, no 3-lane cap.
+  BUG FOUND with it (also in the first build): the game wraps a closed web only while ITS OWN velocity points that
+  way ([claw + 0x40]), so with the mouse alone the position went below 0 (-1.6 logged: a negative lane). The helper
+  now wraps closed webs itself by the game's lap ([game + 0x7384] + 1 = 23.99 on level 1). Checked: uncapped 8 - 10 ->
+  21.99, + 20 -> 18.00; 15 lanes/s = 0.125 an update at 120 Hz; 45 as before.
 - NOT TESTED: a real mouse / spinner by hand, a real pad + mouse buttons together, jump (needs the power-up), the
   Win7-8 build and Proton / the Deck (raw input there), bonus rounds / warp (the claw update's other states skip us).
 

@@ -382,9 +382,11 @@ std::string PrepareT4K(const fs::path& base, const fs::path& own = {}) {
           return "could not copy the helper into Tempest 4000's folder";
     break;
   }
-  char cfg[160];
-  std::snprintf(cfg, sizeof(cfg), "# Written by the Tempest Collection launcher.\nmouse = %.2f\nmouse_reverse = %d\n",
-                settings::Num("t4k_mouse", 1), settings::Num("t4k_mouse_reverse", 0) != 0 ? 1 : 0);
+  char cfg[200];
+  std::snprintf(cfg, sizeof(cfg),
+                "# Written by the Tempest Collection launcher.\nmouse = %.2f\nmouse_reverse = %d\nmouse_top_speed = %.0f\n",
+                settings::Num("t4k_mouse", 1), settings::Num("t4k_mouse_reverse", 0) != 0 ? 1 : 0,
+                settings::Num("t4k_mouse_speed", 45));
   for (const fs::path& dir : dirs) {
     const fs::path file = dir / "t4k_helper.txt";
     if (ReadFile(file) == cfg) continue;
@@ -1583,9 +1585,12 @@ int main(int argc, char** argv) {
     // A USB spinner / trackball / mouse turns the claw, with the pad. Mouse buttons: left fire, right jump, middle
     // Superzapper.
     p.Number("Spinner / mouse (0 = off)", "t4k_mouse", 0, 5, 0.05, "%.2fx", 1);
-    p.Choice("  Spinner direction", "t4k_mouse_reverse", {"0", "1"}, {"Normal", "Reversed"})->when = [] {
-      return settings::Num("t4k_mouse", 1) > 0;
-    };
+    auto t4k_mouse_on = [] { return settings::Num("t4k_mouse", 1) > 0; };
+    p.Choice("  Spinner direction", "t4k_mouse_reverse", {"0", "1"}, {"Normal", "Reversed"})->when = t4k_mouse_on;
+    // The claw's top speed from the mouse (lanes a second; 45 = 0.75 a 60 Hz frame, as T2K's), or none.
+    p.Choice("  Top speed", "t4k_mouse_speed", {"15", "30", "45", "60", "90", "0"},
+             {"15 lanes/s", "30 lanes/s", "45 lanes/s", "60 lanes/s", "90 lanes/s", "Uncapped"})->def_value = "45";
+    p.items.back().when = t4k_mouse_on;
     p.Header("GAMES FROM OUTSIDE STEAM");   // (Amazon, GOG, a backup: the launcher runs the program itself)
     p.Button("Space Giraffe: choose its program (.exe)", kPickSG, true);
     p.Button("  Space Giraffe: use Steam's again", kSteamSG)->when = [] { return !settings::Str("sg_exe", "").empty(); };
