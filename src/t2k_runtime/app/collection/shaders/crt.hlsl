@@ -27,13 +27,6 @@ Texture2D u_glow4 : register(t4);
 SamplerState u_glow4_sampler : register(s4);
 Texture2D u_glow5 : register(t5);
 SamplerState u_glow5_sampler : register(s5);
-// (collection) CRT_PREPASS (collection_crt.cpp, the supersampled picture - Remaster, CRT++): the work that does not
-// depend on the screen pixel is done once beforehand, the result unchanged (bar rounding). u_rows: each source line's
-// two vertical taps already averaged (CRT_ROWS_PASS: the picture's width x src.y), so a beam tap is one bilinear read,
-// not two; u_halo: the halation's five tent-read levels already summed (CRT_HALO_PASS, 640 x 400 over the curved
-// picture), read once. The Steam Deck spent ~3 ms a picture here (2026-12-08).
-Texture2D u_rows : register(t6);
-Texture2D u_halo : register(t7);
 
 // SDL's own shaders are compiled with SDL_shadercross, which names every vertex output TEXCOORDn: the inputs
 // have to match those names or D3D12 rejects the pipeline.
@@ -65,12 +58,6 @@ float3 Fetch(int x, int y) {
 float3 FetchSmooth(float x, int y) {
   y = clamp(y, 0, int(src.y) - 1);
   float u = clamp(x, 0.0, src.x) * src.z;
-#ifdef CRT_PREPASS
-  {
-    float3 m = u_rows.SampleLevel(u_sampler, float2(u, (y + 0.5) * src.w), 0).rgb;
-    return m * m * (0.8 + 0.2 * m);
-  }
-#endif
   float3 c = u_texture.SampleLevel(u_sampler, float2(u, (y + 0.25) * src.w), 0).rgb +
              u_texture.SampleLevel(u_sampler, float2(u, (y + 0.75) * src.w), 0).rgb;
   c *= 0.5;
@@ -161,10 +148,6 @@ PSOutput main(PSInput input) {
   // (0: mostly the tight ones; 1: even over all five - a long tail). Added after the colour and contrast curves
   // (below), as light: the S-curve would steepen its faint edge into a visible rim.
   float3 halo = 0;
-#ifdef CRT_PREPASS
-  if (glow.z > 0) {
-    halo = u_halo.SampleLevel(u_sampler, uv, 0).rgb;
-#else
   if (glow.z > 0) {
     float t = saturate(glow.w);
     float w1 = lerp(0.40, 0.14, t), w2 = lerp(0.27, 0.17, t), w3 = lerp(0.17, 0.20, t), w4 = lerp(0.10, 0.23, t),
@@ -174,7 +157,6 @@ PSOutput main(PSInput input) {
            Tent(u_glow3, u_glow3_sampler, uv, float2(40, 25)) * w3 +
            Tent(u_glow4, u_glow4_sampler, uv, float2(20, 13)) * w4 +
            Tent(u_glow5, u_glow5_sampler, uv, float2(10, 7)) * w5;
-#endif
     halo *= glow.z * kGlowGain * float3(1.0 + 0.08 * colour.z, 1.0, 1.0 - 0.12 * colour.z);  // warm, as the picture
   }
 
@@ -195,29 +177,3 @@ PSOutput main(PSInput input) {
   output.o_color = float4(saturate(g), 1.0) * float4(input.v_color.rgb, 1.0);
   return output;
 }
-
-#ifdef CRT_ROWS_PASS
-// One texel a picture column and source line: the line's two vertical taps (FetchSmooth's), averaged.
-float4 rows_main(PSInput input) : SV_Target {
-  float w, h;
-  u_texture.GetDimensions(w, h);
-  float u = input.screen_position.x / w;
-  float y = floor(input.screen_position.y);
-  return float4(0.5 * (u_texture.SampleLevel(u_sampler, float2(u, (y + 0.25) * src.w), 0).rgb +
-                       u_texture.SampleLevel(u_sampler, float2(u, (y + 0.75) * src.w), 0).rgb), 1);
-}
-#endif
-#ifdef CRT_HALO_PASS
-// The halation's levels summed with their weights, at a point of the curved picture (main's uv).
-float4 halo_main(PSInput input) : SV_Target {
-  float2 uv = input.v_uv;
-  float t = saturate(glow.w);
-  float w1 = lerp(0.40, 0.14, t), w2 = lerp(0.27, 0.17, t), w3 = lerp(0.17, 0.20, t), w4 = lerp(0.10, 0.23, t),
-        w5 = lerp(0.06, 0.26, t);
-  return float4(Tent(u_glow1, u_glow1_sampler, uv, float2(160, 100)) * w1 +
-                Tent(u_glow2, u_glow2_sampler, uv, float2(80, 50)) * w2 +
-                Tent(u_glow3, u_glow3_sampler, uv, float2(40, 25)) * w3 +
-                Tent(u_glow4, u_glow4_sampler, uv, float2(20, 13)) * w4 +
-                Tent(u_glow5, u_glow5_sampler, uv, float2(10, 7)) * w5, 1);
-}
-#endif

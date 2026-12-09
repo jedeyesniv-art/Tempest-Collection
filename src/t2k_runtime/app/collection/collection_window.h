@@ -47,24 +47,21 @@ struct Collection : Window {
     Clock::time_point last_picture{};
     bool repaint_requested=true;
     bool remaster()const{return settings::Num("t2k_enhanced",1)==2;}
-    // (collection) Antialiasing (Enhanced / Remaster pages): 4x (his), 2x, Off - a third less GPU time off (the
-    // Steam Deck). Read at start; T2KN_MSAA=4/2/1 overrides (tests).
-    unsigned page_samples()const override{
-        if(const char* e=SDL_getenv("T2KN_MSAA"))return unsigned(std::clamp(SDL_atoi(e),1,4));
-        const int n=int(settings::Num("t2k_antialias",4));return n>=4?4u:n>=2?2u:1u;
-    }
-    bool wide_title()const override{return remaster();}   // (collection) owner: Remaster's title wide, as ours was
     void update_materials(){
 #ifdef _WIN32
         auto& m=(private_renderer?*private_renderer:triangles).materials;
-        m.remaster=remaster();
-        m.enhanced_crt=settings::Num("t2k_enhanced",1)==1 && settings::Num("t2k_enhanced_crt",0)==2;
-        m.light_trails=m.remaster && settings::Num("crt",2)==2 && settings::Num("t2k_trail_layers",1)!=0;
+        const int graphics=int(settings::Num("t2k_enhanced",1));
+        const int mode=t2k_menu::CrtMode(graphics);
+        m.remaster=graphics==2;
+        const auto aa=mode==0?settings::Num("t2k_antialias",4):1;
+        m.polygon_samples=aa>=4?4u:aa>=2?2u:1u;
+        m.enhanced_crt=graphics==1 && mode==2;
+        m.light_trails=m.remaster && mode==2 && settings::Num("t2k_trail_layers",1)!=0;
         if(m.enhanced_crt){
             SDL_FRect view{};
             if(SDL_GetRenderLogicalPresentationRect(renderer,&view) && view.w>0 && view.h>0 && picture_columns){
-                m.polygon_width=std::max(1,int(std::lround(384.*view.w*picture_spill/picture_columns)));   // (collection) the picture's width
-                m.polygon_height=std::max(1,int(std::lround(280.*view.h/shown_rows())));   // (collection) the rows shown
+                m.polygon_width=std::max(1,int(std::lround(384.*view.w/picture_columns)));
+                m.polygon_height=std::max(1,int(std::lround(280.*view.h/(pal?280:240))));
             }
         }
         if(!m.remaster)return;
@@ -151,9 +148,8 @@ struct Collection : Window {
     SDL_Texture* filter_picture(SDL_Texture* picture)override{
         int graphics=int(settings::Num("t2k_enhanced",1));
         if(crt_graphics!=graphics){crt.reset();crt_graphics=graphics;}
-        int mode=graphics==2?int(settings::Num("crt",2)):graphics==0?int(settings::Num("t2k_original_crt",0)):0;
-        const bool layered=graphics==1 && settings::Num("t2k_enhanced_crt",0)==2;
-        if(layered)mode=2;
+        const int mode=t2k_menu::CrtMode(graphics);
+        const bool layered=graphics==1 && mode==2;
         const bool light_layer=graphics==2 && mode==2 && settings::Num("t2k_trail_layers",1)!=0;
         ID3D11Texture2D* lights=nullptr;
         ID3D11Texture2D *raster=nullptr,*web=nullptr,*stars=nullptr;
@@ -164,61 +160,18 @@ struct Collection : Window {
             if(frame && frame->has_light_feed)lights=frame->light_texture.Get();
         }
 #endif
-        crt.zoom=float(picture_zoom());crt.spill=float(picture_spill);   // (collection) the picture is drawn larger than the presentation (present)
-        {int ow=0,oh=0;SDL_GetRenderOutputSize(renderer,&ow,&oh);crt.fraction=float(render_fraction(oh));}   // (collection) Render resolution
-        return crt.filter(renderer,picture,lights,mode,picture_columns,pal?280:240,light_layer || layered,layered,raster,web,stars);
+        return crt.filter(renderer,picture,lights,mode,picture_columns,pal?280:240,light_layer || layered,layered,raster,web,stars,graphics==2);
     }
     void overlay() override {
         if(menu::Shown())menu::Draw(renderer,960,720);
         menu::DrawToast(renderer,960,720,SDL_GetTicksNS());
-        take_winshot();
     }
-    // (collection) T2KN_WINSHOT=N:file.bmp,... (tests): the window as presented after N vertical blanks.
-    std::vector<std::pair<uint64_t,std::string>> winshots;
-    void take_winshot(){
-        if(winshots.empty() || refreshes<winshots.front().first)return;
-        SDL_SetRenderViewport(renderer,nullptr);
-        if(SDL_Surface* s=SDL_RenderReadPixels(renderer,nullptr)){
-            SDL_SaveBMP(s,winshots.front().second.c_str());SDL_DestroySurface(s);
-            std::fprintf(stderr,"winshot %llu: %s\n",(unsigned long long)refreshes,winshots.front().second.c_str());
-        }
-        winshots.erase(winshots.begin());
-    }
-    // (collection) T2KN_FRAMETIMES[=MS] (tests): each gap between presented pictures over MS (default 20) logged,
-    // with a count at exit.
-    uint64_t ft_last=0,ft_frames=0,ft_slow=0;
-    const bool ft_on=SDL_getenv("T2KN_FRAMETIMES")!=nullptr;
-    const uint64_t ft_limit=uint64_t((ft_on && SDL_atof(SDL_getenv("T2KN_FRAMETIMES"))>1?SDL_atof(SDL_getenv("T2KN_FRAMETIMES")):20)*1e6);
-    void did_present() override{
-        if(!ft_on)return;
-        const uint64_t now=SDL_GetTicksNS();
-        ++ft_frames;
-        namespace pf=tempest2000::profile;
-        if(!pf::active){pf::active=true;pf::since=pf::Clock::now();pf::current=pf::Work::other;}
-        pf::charge(pf::Clock::now());
-        if(ft_last && now-ft_last>ft_limit){
-            ++ft_slow;std::fprintf(stderr,"frametime: %.1f ms at %.2f s\n",(now-ft_last)/1e6,now/1e9);
-            // where the frame's time went (the game thread's work kinds, ms; stages, ms)
-            static const char* work[]={"other","session","device_step","presentation","snapshot","world","objects","web","effects","raster","measured"};
-            static const char* stage[]={"logic_wait","picture_wait","photons","worker_join","object_scan","expand","upload","present","text","worker_a","worker_b"};
-            std::fprintf(stderr,"  work:");
-            for(unsigned i=0;i<unsigned(pf::Work::count);++i){const double ms=(pf::counters.exclusive_ns[i]-ft_work[i])/1e6;if(ms>=1)std::fprintf(stderr," %s %.1f",work[i],ms);}
-            std::fprintf(stderr,"\n  stage:");
-            for(unsigned i=0;i<pf::count;++i){const double ms=(pf::counters.us[i]-ft_stage[i])/1e3;if(ms>=1)std::fprintf(stderr," %s %.1f",stage[i],ms);}
-            std::fprintf(stderr,"\n");
-        }
-        ft_work=pf::counters.exclusive_ns;ft_stage=pf::counters.us;
-        ft_last=now;
-    }
-    std::array<int64_t,unsigned(tempest2000::profile::Work::count)> ft_work{};
-    std::array<int64_t,tempest2000::profile::count> ft_stage{};
     void fullscreen(){
         const bool on=!(SDL_GetWindowFlags(window)&SDL_WINDOW_FULLSCREEN);
         require(SDL_SetWindowFullscreen(window,on));
         settings::Save("fullscreen",on?"1":"0");
     }
     void pump(){
-        render_cap=std::clamp(int(settings::Num("t2k_render_res",0)),0,4320);   // (collection) Render resolution
         SDL_Event e;
         while(SDL_PollEvent(&e)){
             pads::HandleEvent(e);
@@ -333,11 +286,6 @@ struct Collection : Window {
         if(gameplay){
             memory.write_word(0xe350,uint16_t(std::clamp(int(settings::Num("camera_view",0)),0,2)));
         }
-        // (collection) Bonus round height, as the emulated T2K (t2k.cpp BeforeFrame): pushing stops at +-40 in the
-        // original (iycon limits +-$1400000) though rings go up to +-112; Full range = +-120. Static data the game
-        // never writes, so written every frame (turning it off restores the original at once).
-        const int32_t height=settings::Num("t2k_bonus_height",0)!=0?0x3C00000:0x1400000;
-        memory.write_long(0x7d0c,uint32_t(height));memory.write_long(0x7d10,uint32_t(-height));
     }
 };
 

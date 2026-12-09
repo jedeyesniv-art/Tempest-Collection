@@ -142,18 +142,17 @@ void render_scale_rotate(GameMemory&m,GameAddress fb,bool history){
  auto x=p[6]-half(xx)-half(yx),y=p[7]-half(xy)-half(yy);
  m.issue_blit(BlitTransfer::CopyPixels,width,height);
 
+ const FeedbackWalk walk{x,y,incx,incy,stepx+width*incx,stepy+width*incy};
  const auto raw_delta=p[9]&0xffffffu;
  const auto delta=int64_t(raw_delta&0x800000u?int32_t(raw_delta|0xff000000u):int32_t(raw_delta));
  if(history && width==384 && dx==0 && dy==0 && src.bytes==2 && src.width==384 && dst.width==384){
-    const FeedbackMap map{int32_t(incx)/65536.,int32_t(incy)/65536.,int32_t(x)/65536.,int32_t(y)/65536.,delta/65536.,int32_t(stepx+width*incx),int32_t(stepy+width*incy)};
+    const FeedbackMap map{int32_t(incx)/65536.,int32_t(incy)/65536.,int32_t(x)/65536.,int32_t(y)/65536.,delta/65536.,int32_t(walk.row_x),int32_t(walk.row_y)};
     if(m.history_pass(p[0],fb,height,map))return;
  }
  if(m.native_buffers && src.bytes==2 && src.width==384 && dst.width==384 &&
-    m.native_buffers->affine(m,p[0],fb,width,height,dx,dy,x,y,incx,incy,stepx+width*incx,stepy+width*incy,int(delta)))return;
- for(uint32_t row=0;row<height;++row){
-  for(uint32_t column=0;column<width;++column){
-   const auto sx=x>>16,sy=y>>16;
-   if(sx<width&&sy<height){
+    m.native_buffers->affine(m,p[0],fb,width,height,dx,dy,walk,int(delta)))return;
+ walk.visit(width,height,[&](unsigned row,unsigned column,uint32_t fixed_x,uint32_t fixed_y){
+    const auto sx=fixed_x>>16,sy=fixed_y>>16;
     const auto source=p[0]+(sy*src.width+sx)*src.bytes,dest=fb+((dy+row)*dst.width+dx+column)*dst.bytes;
     if(!p[9])copy_pixel(m,source,dest,src.bytes);
     else{
@@ -162,11 +161,7 @@ void render_scale_rotate(GameMemory&m,GameAddress fb,bool history){
      const auto shaded=(colour&0xff00u)|uint32_t(intensity);
      if(dst.bytes==1)m.write_byte(dest,uint8_t(shaded));else m.write_word(dest,uint16_t(shaded));
     }
-   }
-   x+=incx;y+=incy;
-  }
-  x+=stepx;y+=stepy;
- }
+ });
 }
 
 }

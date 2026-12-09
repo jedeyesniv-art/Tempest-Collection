@@ -110,7 +110,6 @@ void draw_victory_picture(GameMemory& m,uint16_t frame) {
 }
 void draw_victory(GameMemory& m) {
     const auto frame=m.read_word(0xe37e);
-    // (collection) through the GPU feedback history, as the title: on the CPU at 4K this zoom took 35-45 ms a frame
     draw_title_feedback(m,uint8_t(std::abs(int((frame>>2)&127)-63)-31),true);
     m.write_long(0xe3d0,0x220000);m.write_byte(0xe3d4,m.read_byte(0xe3d4)+1);
     m.write_byte(0xe3d5,m.read_byte(0xe3d4)+64);

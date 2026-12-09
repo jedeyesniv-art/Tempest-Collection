@@ -52,7 +52,7 @@ struct TriangleTile {
 };
 struct PhotonField;
 struct FrameImage;
-struct PageRect {unsigned left,top,right,bottom;};
+struct PageRect {unsigned left,top,right,bottom; bool viewport_width=false;};
 struct GroundRow {
     int32_t x=0;
     uint32_t step=0,row=0;
@@ -67,13 +67,13 @@ struct RasterText {
 struct RasterPage {
     virtual ~RasterPage()=default;
     virtual std::shared_ptr<RasterPage> clone()=0;
-    // (collection) a copy whose sample rows [top, bottom) are blank: only the rest is copied (most copies are mostly
-    // erased at once - the Steam Deck's GPU time went to them).
-    virtual std::shared_ptr<RasterPage> clone_without(unsigned top,unsigned bottom){
+    virtual std::shared_ptr<RasterPage> clone_clearing_rows(PageRect band){
         auto copy=clone();
-        if(top<bottom){const PageRect band{0,top,0xffffu,bottom};copy->erase(std::span(&band,1));}
+        copy->erase(std::span(&band,1));
         return copy;
     }
+    virtual std::shared_ptr<RasterPage> reframe(unsigned){return clone();}
+    virtual unsigned margin()const{return 0;}
     virtual unsigned drawn_rows() const=0;
     virtual std::shared_ptr<RasterText> begin_text(unsigned,unsigned){return {};}
     virtual void finish_text(RasterText&){}
@@ -87,19 +87,19 @@ struct RasterPicture {
 class TriangleRasterizer {
 public:
     virtual std::shared_ptr<RasterPage> create_page(unsigned){return {};}
-    // (collection) a side page holding only columns [first, first + count) of its 384: the rest is never shown
-    virtual std::shared_ptr<RasterPage> create_page_columns(unsigned scale,unsigned,unsigned){return create_page(scale);}
+    virtual bool wide_pages()const{return false;}
+    virtual std::shared_ptr<RasterPage> create_viewport_page(unsigned scale,unsigned){return create_page(scale);}
     virtual bool draw_blade(RasterPage&,const HeatedBlade&){return false;}
     virtual bool draw_shot(RasterPage&,std::span<const uint8_t>,unsigned,float,float,float){return false;}
     virtual bool ground_plane(RasterPage&,std::span<const uint8_t>,std::span<const GroundRow>,
                               unsigned,unsigned,bool){return false;}
+    virtual bool nested_layers()const{return false;}
     virtual bool layered_crt()const{return false;}
     virtual bool groups_adjacent_faces()const{return false;}
     virtual std::shared_ptr<RasterPicture> upload_picture(const FrameImage&){return {};}
     virtual bool store_page(RasterPage&,const RasterPicture&,unsigned,unsigned,unsigned source_x=0){return false;}
     virtual bool draw_page(RasterPage&,const PhotonField&,unsigned,float){return false;}
-    virtual bool nested_layers() const {return false;}   // (collection) scan_pages walks layered cells under layered
-    virtual std::shared_ptr<RasterPicture> scan_pages(const std::array<RasterPage*,3>&,const std::array<RasterPage*,6>&,
+    virtual std::shared_ptr<RasterPicture> scan_pages(const std::array<RasterPage*,3>&,
         std::span<const uint32_t>,unsigned,unsigned,unsigned){return {};}
     virtual ~TriangleRasterizer()=default;
 };

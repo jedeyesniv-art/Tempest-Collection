@@ -18,7 +18,7 @@
 namespace tempest2000 {
 namespace {
 bool uses_feedback_history(GameAddress callback){
-    return callback==0x803f04 || callback==0x806052 || callback==0x806086 || callback==0x8058b4;   // (collection) + victory
+    return callback==0x803f04 || callback==0x806052 || callback==0x806086 || callback==0x8058b4;
 }
 }
 CartridgeRuntime::CartridgeRuntime(std::span<const uint8_t> rom,VideoRegion region,
@@ -84,7 +84,7 @@ void CartridgeRuntime::display_refresh(){
     if(buffers_){
         if(buffers_->scale()!=output_.framebuffer_scale())buffers_->resolve_all(memory_);
         buffers_->resize(output_.framebuffer_scale());
-        buffers_->side_margin=(width_-original_width_)/2;
+        buffers_->set_side_margin((width_-original_width_)/2);
         buffers_->solid_models=output_.enhanced_models();
         buffers_->stars=output_.enhanced_stars();buffers_->web=output_.enhanced_web();
         const auto callback=memory_.read_long(0xe400);
@@ -266,7 +266,7 @@ void CartridgeRuntime::service_presentation(uint64_t cycle){
         {profile::Scope copy(profile::Work::snapshot);drawing_buffers_=scene_buffers_;}
         if(drawing_buffers_->scale()!=output_.framebuffer_scale())drawing_buffers_->resolve_all(m);
         drawing_buffers_->resize(output_.framebuffer_scale());
-        drawing_buffers_->side_margin=(width_-original_width_)/2;
+        drawing_buffers_->set_side_margin((width_-original_width_)/2);
         drawing_buffers_->solid_models=output_.enhanced_models();
         drawing_buffers_->stars=output_.enhanced_stars();drawing_buffers_->web=output_.enhanced_web();
         m.native_buffers=&*drawing_buffers_;
@@ -335,16 +335,16 @@ bool CartridgeRuntime::history_pass(GameMemory& m,GameAddress src,GameAddress ds
        !((src==0x100000 && dst==0x134800) || (src==0x134800 && dst==0x100000)))return false;
     auto& step=pending_history_;
     step.page=0;
-    const bool wide=buffers_->side_margin && (m.read_long(0xe400)!=0x803f04 || output_.wide_title());
+    const bool wide=buffers_->side_margin && m.read_long(0xe400)!=0x803f04;
     step.scale=buffers_->scale();
     buffers_->export_picture(m,src,rows,step.source,wide);
     buffers_->export_picture(m,dst,rows,step.prior,wide);
     step.callback=m.read_long(0xe400);
     step.map=map;
     if(wide){
-        // Conjugate the inverse transform by the 192-cell left extension.
-        step.map.x+=192*(1-map.real);
-        step.map.y-=192*map.imag;
+        // Shift the inverse transform into the widened framebuffer.
+        step.map.x+=buffers_->feedback_margin()*(1-map.real);
+        step.map.y-=buffers_->feedback_margin()*map.imag;
     }
     step.map.cartridge_cells=step.callback==0x806052 || step.callback==0x806086;
     if(!shader->begin(step.source,step.prior) || !shader->evaluate(step.map,step.scale,feedback_picture_))return false;
@@ -393,10 +393,9 @@ void CartridgeRuntime::paint_logo(FrameImage& image,LogoPose pose){
             logo_texture_[y*w+x]=cry?(0xff000000u|(c.red<<16)|(c.green<<8)|c.blue):0;
         }
     }
-    // (collection) a wide history picture (768 cells) has the screen's 384 at 192
-    const auto scale=image.width>=768*buffers_->scale() && buffers_->scale()?buffers_->scale():image.width/384;
+    const auto scale=image.width/384;
     const double dx=pose.x*scale,dy=pose.y*scale;
-    const auto left=(pose.cx+(image.width/scale-384)/2.)*scale-w*dx/2,top=pose.cy*scale-h*dy/2;
+    const auto left=pose.cx*scale-w*dx/2,top=pose.cy*scale-h*dy/2;
     if(image.gpu){
         if(auto* shader=output_.feedback_shader();shader && shader->paint_logo(image,logo_texture_,w,h,left,top,dx,dy))return;
         image.gpu->download(image.rgb);image.gpu.reset();
@@ -445,8 +444,6 @@ bool CartridgeRuntime::present_history(uint64_t deadline){
                                     std::lerp(a.cx,b.cx,t),std::lerp(a.cy,b.cy,t)});
     }
     drawing_=memory_;drawing_buffers_=buffers_;
-    // (collection) the live pages may have text open (a bonus round ring collected just as the melt starts: the
-    // melt's copy finished the game's text layer, which then crashed writing to it)
     drawing_buffers_->forget_open_text();
     auto& m=*drawing_;
     m.set_gpu_wait(nullptr);m.native_buffers=&*drawing_buffers_;
@@ -491,7 +488,7 @@ void CartridgeRuntime::finish_menu_warp(GameMemory& m){
         params[2]=std::bit_cast<uint32_t>(float((pal?229.:239.)-line*(pal?.75:1.)));
     }
     const bool rendered=buffers_->side_margin
-        ? shader->wide_menu_warp(menu_texture_,menu_lines_,scale,preview_picture_)
+        ? shader->viewport_menu_warp(menu_texture_,menu_lines_,scale,buffers_->feedback_margin(),preview_picture_)
         : shader->menu_warp(menu_texture_,menu_lines_,scale,preview_picture_);
     if(rendered)buffers_->store_picture(dst,rows,preview_picture_);
 }
@@ -545,12 +542,11 @@ void CartridgeRuntime::completed(GameMemory& m,GameAddress program,uint32_t sele
     if(program==0x81ca4a && selector==4 && pending_history_.page && pending_history_.callback==0x803f04 &&
        m.read_long(0xf03f60)==0x820000 && m.read_long(0xf03ff8)==pending_history_.page){
         const auto depth=m.read_long(0xf03f88)>>14;
-        // (collection) or the wide history (768 cells: 192 each side, wide_title)
-        if(depth && (feedback_picture_.width==384*buffers_->scale() || feedback_picture_.width==768*buffers_->scale())){
+        if(depth && feedback_picture_.width==384*buffers_->scale()){
             const auto project=[&](unsigned offset){return int32_t(m.read_long(0xf03f60+offset))*512./(65536.*depth);};
             pending_history_.logo_to={project(12),project(16),192+project(32),((m.read_long(0xf03fd0)&32)?140:120)+project(36)};
             paint_logo(feedback_picture_,pending_history_.logo_to);
-            buffers_->store_picture(pending_history_.page,feedback_picture_.height/buffers_->scale(),feedback_picture_);   // (collection) (width/384 = scale only when not wide)
+            buffers_->store_picture(pending_history_.page,feedback_picture_.height/(feedback_picture_.width/384),feedback_picture_);
         }
     }
     if((program==0x81a526 || program==0x81afae) && selector==3){
@@ -581,7 +577,7 @@ void CartridgeRuntime::configure_graphics(){
         buffers_.emplace(scale);
         buffers_->gpu_pages=output_.gpu_frames();
         buffers_->triangle_renderer=output_.triangle_renderer();
-        buffers_->side_margin=(width_-original_width_)/2;
+        buffers_->set_side_margin((width_-original_width_)/2);
         buffers_->solid_models=output_.enhanced_models();
         buffers_->stars=output_.enhanced_stars();buffers_->web=output_.enhanced_web();
         memory_.native_buffers=&*buffers_;
@@ -632,40 +628,7 @@ void CartridgeRuntime::load_state(std::span<const uint8_t> data){
         throw;
     }
     reset_graphics();
-    restore_hud_pyramids();
     next_picture_=now();display_remainder_=0;   // show the loaded game at once
-}
-// (collection) The HUD's earned warp pyramids are drawn once, when earned, as smooth triangles on the overlay's
-// GPU page. A state keeps only RAM, so after a load they showed as the original pixels beside a newly earned
-// smooth one (owner, 2026-12-08). Redrawn here as the game draws them (draw_score_overlay) on a scratch copy of
-// the memory (no game state or timing changes); their RAM pixels cleared so no stair edges show under them.
-void CartridgeRuntime::restore_hud_pyramids(){
-    if(!buffers_ || !buffers_->gpu_pages || !buffers_->triangle_renderer || !buffers_->solid_models)return;
-    const auto remaining=memory_.read_word(0xe8c4);
-    if(remaining>1 && remaining!=0xffff)return;   // none earned this level
-    constexpr GameAddress overlay=0x50000;
-    constexpr unsigned top=5,rows=26,cols=35,pitch=384*2;
-    const auto drawn=[&](unsigned cx){
-        for(unsigned y=top;y<top+rows;++y)
-            for(auto b:memory_.ram_bytes(overlay+y*pitch+(cx-17)*2,cols*2))if(b)return true;
-        return false;
-    };
-    std::vector<unsigned> centres;
-    for(unsigned cx:{320u,352u})if(drawn(cx))centres.push_back(cx);   // the two places (352-(2-remaining)*32)
-    if(centres.empty())return;
-    const std::vector<uint8_t> blank(cols*2);
-    for(auto cx:centres){
-        for(unsigned y=top;y<top+rows;++y)memory_.restore_ram(overlay+y*pitch+(cx-17)*2,blank);
-        memory_.anchor_hud(cx-17,top,cols,rows,1);
-    }
-    GameMemory scratch=memory_;
-    scratch.set_gpu_wait(nullptr);scratch.photons=nullptr;scratch.native_buffers=&*buffers_;
-    for(auto cx:centres){
-        scratch.write_long(0xf03ff8,overlay);
-        scratch.write_long(0xe844,0x40000);scratch.write_long(0xe848,0x560100);
-        draw_pyramid(scratch,31,20,uint16_t(cx),20);
-    }
-    buffers_->finish_queued(scratch);
 }
 void CartridgeRuntime::reset_graphics(){
     memory_.photons=nullptr;memory_.native_buffers=nullptr;

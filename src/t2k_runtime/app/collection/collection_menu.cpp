@@ -8,6 +8,12 @@
 
 namespace t2k_menu {
 
+int CrtMode(int graphics){
+  if(graphics==2)return int(settings::Num("crt",2));
+  if(graphics==0)return int(settings::Num("t2k_original_crt",0));
+  return settings::Num("t2k_enhanced_crt",0)==2?2:0;
+}
+
 void Install(bool from_launcher,bool enhanced_available) {
   //                                  a      b     x      y        lb       rb    lt     rt     start   ls     rs
   const int defaults[controls::kButtonCount] = {kFire, kZap, kJump, kOption, kCamera, kZap, kJump, kJump, kPause, kNone, kNone};
@@ -31,8 +37,6 @@ void Install(bool from_launcher,bool enhanced_available) {
            {"Off", "25%", "50%", "75%", "100%", "125%", "150%"})->def_value = "1";
   p.Button("Return to title", menu::kReturnToTitle, true);
   p.Choice("Camera view", "camera_view", {"0", "1", "2"}, {"Standard", "Whole web", "Close-up"});
-  // (collection) as t2k_menu.cpp: the original stops pushing at +-40 though rings go up to +-112
-  p.Choice("Bonus round height", "t2k_bonus_height", {"0", "1"}, {"Original", "Full range"});
   p.Header("CONTROLS");
   p.Choice("Controller", "controller", {"auto"}, {"Any (last used)"})->refresh = pads::FillChoice;
   p.Choice("Stick mode", "stick_mode", {"lr", "direct", "aim"}, {"Left / right", "Direct analog", "Aim (point at lane)"});
@@ -49,8 +53,6 @@ void Install(bool from_launcher,bool enhanced_available) {
   p.Number("Closing speed", "aim_gain", 0.1, 1.0, 0.05, "%.2f", 0.1)->when = aim;
   p.Number("Push needed to aim", "aim_threshold", 0.3, 0.9, 0.05, "%.2f", 0.3)->when = aim;
   p.Sub("");
-  // (collection) the stick's left / right speed in the bonus round (collection_input.h bonus_input)
-  p.Number("Bonus round steering", "t2k_bonus_steer", 10, 100, 5, "%.0f%%", 50);
   // A USB spinner / trackball / mouse (or a Deck trackpad as mouse) turns the claw, with the pad (t2k.cpp g_mouse).
   // Mouse buttons: left fire, right jump, middle Superzapper.
   p.Number("Spinner / mouse (0 = off)", "t2k_mouse", 0, 5, 0.05, "%.2fx", 1);
@@ -63,14 +65,8 @@ void Install(bool from_launcher,bool enhanced_available) {
   p.Header(enhanced_available?"PICTURE":"PICTURE - ORIGINAL GRAPHICS");
   if(enhanced_available)p.Choice("Graphics", "t2k_enhanced", {"1","0","2"}, {"Enhanced","Original","Remaster"});
   p.Choice("Frame cap", "t2k_frame_cap", {"0","30","60","120"}, {"Native refresh","30","60","120"});
-  // (collection) lower = less work for the graphics card (the picture and the CRT made smaller, then scaled up)
-  p.Choice("Render resolution", "t2k_render_res", {"0","1440","1080","720"}, {"Screen's own","1440p","1080p","720p"});
   auto enhanced = [enhanced_available] { return enhanced_available && settings::Num("t2k_enhanced",1)==1; };
   auto rem = [enhanced_available]{return enhanced_available && settings::Num("t2k_enhanced",1)==2;};
-  // (collection) the Enhanced / Remaster pages' antialiasing: Off = about a third less work for the graphics card
-  // (the Steam Deck). Takes effect at the next start (collection_window.h page_samples).
-  p.Choice("Antialiasing (next start)", "t2k_antialias", {"4","2","1"}, {"4x","2x","Off"})->when =
-      [enhanced_available] { return enhanced_available && settings::Num("t2k_enhanced",1)!=0; };
   p.Sub("Fine-tune remaster");
   p.Number("Beam width", "remaster_line_width", .5, 5, .1, "%.1f", 1.5)->when = rem;
   p.Number("Particle size (x original)", "remaster_particle_size", 0.5, 3.0, 0.1, "%.1f", 1.4)->when = rem;
@@ -82,7 +78,10 @@ void Install(bool from_launcher,bool enhanced_available) {
   p.Number("Power-up min brightness (0 = original)", "remaster_pup_floor", 0.0, 1.0, 0.05, "%.2f", 0.7)->when = rem;
   p.Number("Power-up glow (0 = off)", "remaster_pup_glow", 0.0, 3.0, 0.1, "%.1f", 1.0)->when = rem;
   p.Sub("");
-  p.Choice("Solid models", "t2k_solid_models", {"1", "0"}, {"Antialiased triangles", "Original pixels"})->when = enhanced;
+  p.Choice("Solid models", "t2k_solid_models", {"1", "0"}, {"GPU triangles", "Original pixels"})->when = enhanced;
+  p.Choice("Polygon antialiasing", "t2k_antialias", {"4","2","1"}, {"4x","2x","Off"})->when =
+      [enhanced,rem]{return (rem() || (enhanced() && settings::Num("t2k_solid_models",1)!=0))
+                             && CrtMode(int(settings::Num("t2k_enhanced",1)))==0;};
   p.Choice("Wireframes and webs", "t2k_vector_web", {"1", "0"}, {"Vector beams", "Original pixels"})->when = enhanced;
   p.Choice("Stars and particles", "t2k_photon_stars", {"1", "0"}, {"Glowing photons", "Original pixels"})->when = enhanced;
   p.Choice("Title and Melt-O-Vision", "t2k_bicubic_feedback", {"1", "0"}, {"Hi-Res", "Original"})->when = enhanced;

@@ -34,12 +34,9 @@ float projected(uint32_t value,uint32_t divisor){
  return divisor?float(int32_t(value))/(128.f*divisor):0.f;
 }
 bool photons(const GameMemory& m){return m.photons && m.photons->glowing_stars;}
-// (collection) A point's column is on screen: the original 0 <= x < limit, or with photons in a wide view the side
-// margins too (bursts and spheres were cut at the 4:3 edges).
-bool on_screen_x(const GameMemory& m,uint32_t x,uint32_t limit){
- if(!photons(m) || !m.photons->side_margin)return !negative(x)&&negative(x-limit);
- const auto margin=int32_t(m.photons->side_margin);
- return int32_t(x)>=-margin && int32_t(x)<int32_t(limit)+margin;
+bool visible_x(const GameMemory& m,uint32_t x,unsigned right){
+ const int margin=photons(m)?int(m.photons->side_margin):0;
+ return int32_t(x)>=-margin && int32_t(x)<int(right)+margin;
 }
 void ring(GameMemory&m,GameAddress fb,const std::array<uint32_t,12>&p,unsigned kind=0){
  const auto count=p[0],divisor=p[3]>>14,raw_radius=kind?p[5]:absolute(p[5]);
@@ -54,7 +51,7 @@ void ring(GameMemory&m,GameAddress fb,const std::array<uint32_t,12>&p,unsigned k
  for(uint32_t i=0;i<=count;++i){
   const auto x=cx+asr(product(sine(m,phase),radius),8);
   const auto y=cy+asr(product(sine(m,phase+64),radius),8);
-  if(on_screen_x(m,x,382u)&&!negative(y)&&negative(y-ymax)){
+  if(visible_x(m,x,382)&&!negative(y)&&negative(y-ymax)){
    float px=float(x),py=float(y);
    if(photons(m) && divisor){
     const float r=projected(raw_radius,divisor);
@@ -82,7 +79,7 @@ void sphere(GameMemory&m,GameAddress fb,const std::array<uint32_t,12>&p,bool ox=
     const auto divisor=asr(z,14)+1;
     const auto x=asr(divide(x3,divisor),7)+xmid;
     const auto y=asr(divide(y3,divisor),7)+ymid;
-    if(on_screen_x(m,x,383u)&&!negative(y)&&negative(y-ymax)){
+    if(visible_x(m,x,383)&&!negative(y)&&negative(y-ymax)){
      const auto intensity=(((255u-((divisor>>4)&255u))&0xffffu)*(p[11]&0xffffu))>>8;
      point(m,fb,photons(m)?xmid+projected(x3,divisor):float(x),
          photons(m)?ymid+projected(y3,divisor):float(y),uint16_t((p[10]<<8)|intensity),1);
@@ -108,7 +105,7 @@ void render_xcamel_particles(GameMemory&m,GameAddress fb,uint32_t selector){
  const auto depth=p[2]>>14;
  const auto x=asr(divide(p[0],depth),7)+192u;
  const auto y=asr(divide(p[1],depth),7)+((m.read_long(0xf03fd0)&32u)?140u:120u);
- if(on_screen_x(m,x,382u)&&!negative(y)&&negative(y-278u)){
+ if(visible_x(m,x,382)&&!negative(y)&&negative(y-278u)){
   const auto colour=uint16_t((p[3]<<8)|depth_intensity(m,depth,true));
   point(m,fb,photons(m)?192.f+projected(p[0],depth):float(x),
         photons(m)?((m.read_long(0xf03fd0)&32u)?140.f:120.f)+projected(p[1],depth):float(y),colour,2);
@@ -201,14 +198,14 @@ void render_ox_tunnel_arcs(GameMemory& m,GameAddress framebuffer,uint16_t travel
             for(unsigned i=0;i<pixels;++i,phase+=step) {
                 const auto px=center_x+asr(product(sine(m,phase>>8),radius),8);
                 const auto py=center_y+asr(product(sine(m,(phase>>8)+64),radius),8);
-                if(px<384 && py<height){
+                if(visible_x(m,px,384) && py<height){
                     float x=float(px),y=float(py);
                     if(photons(m)){
                         const float r=int32_t(project(uint32_t(signed_radius)<<16))/128.f;
                         x=192.f+int32_t(project(x_offset))/128.f+int32_t(sine(m,phase>>8))*r/256;
                         y=height*.5f+int32_t(project(y_offset))/128.f+int32_t(sine(m,(phase>>8)+64))*r/256;
                     }
-                    point(m,framebuffer,x,y,colour,1);++plotted;
+                    point(m,framebuffer,x,y,colour,1);plotted+=px<384;
                 }
             }
             m.spend_gpu_cycles(52*pixels+10*plotted);
@@ -236,7 +233,7 @@ void render_ox_point_model(GameMemory& m,GameAddress framebuffer) {
         const auto rotated_y=y_offset+((product(y,cos)+product(0u-x,sin))<<6);
         const auto px=191+asr(divide(rotated_x,divisor),7);
         const auto py=(max_y>>1)+asr(divide(rotated_y,divisor),7);
-        if(px>=383 || py>=max_y)continue;
+        if(!visible_x(m,px,383) || py>=max_y)continue;
         const auto value=uint16_t(colour|(255-((divisor>>2)&255)));
         point(m,framebuffer,photons(m)?191.f+projected(rotated_x,divisor):float(px),
               photons(m)?float(max_y>>1)+projected(rotated_y,divisor):float(py),value,2);

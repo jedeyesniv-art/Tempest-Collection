@@ -4,7 +4,6 @@
 #define NOMINMAX
 #endif
 #include "feedback_pass.h"
-#include "gpu_timer.h"
 #include "d3d_picture.h"
 #include <optional>
 #include <d3d11.h>
@@ -164,7 +163,7 @@ public:
         history_bound_=true;return true;
     }
     bool evaluate(tempest2000::FeedbackMap m,unsigned scale,tempest2000::FrameImage& image)override{
-        GPU_TIME(feedback);struct Params {float a,b,x,y;unsigned w,h;float fade;unsigned cellScale;int origin[2],column[2],row[2];float phase,pad;};
+        struct Params {float a,b,x,y;unsigned w,h;float fade;unsigned cellScale;int origin[2],column[2],row[2];float phase,pad;};
         // Title history uses one attenuation per published pass. Previewing a
         // fractional orbit must keep the strength of that history fixed.
         const double fade=m.cartridge_cells?m.fade*m.phase:m.fade;
@@ -217,6 +216,9 @@ float3 rgb(uint p){return float3((p>>16)&255,(p>>8)&255,p&255);}
     }
     bool menu_warp(const tempest2000::FrameImage& texture,const tempest2000::FrameImage& lines,unsigned scale,tempest2000::FrameImage& image,int origin=0)override{
         return draw_menu(texture,lines,scale,image,origin,384);
+    }
+    bool viewport_menu_warp(const tempest2000::FrameImage& texture,const tempest2000::FrameImage& lines,unsigned scale,unsigned margin,tempest2000::FrameImage& image)override{
+        return draw_menu(texture,lines,scale,image,-int(margin),384+2*margin);
     }
     bool wide_menu_warp(const tempest2000::FrameImage& texture,const tempest2000::FrameImage& lines,unsigned scale,tempest2000::FrameImage& image)override{
         return draw_menu(texture,lines,scale,image,-192,768);
