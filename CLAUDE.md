@@ -78,7 +78,8 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
 
 ## Where we are (2026-12-09)
 - 2026-12-09 (evening): Deck game step: T2KN_SAMPLE profiler (PLAN.md "DECK GAME STEP"; exe + pdb in logs\deck_sample),
-  title scan -35% CPU. Play folder t2k_native refreshed (.2026-12-09c.bak). Waiting for the owner's Deck sample log
+  title scan -35% CPU; Deck sample 1 -> scan_gpu table in 3 bands. Play folder t2k_native refreshed (.2026-12-09d.bak;
+  symbols logs\deck_sample2). Waiting for the owner's 2nd Deck sample log
   (launch option T2KN_SAMPLE=1 T2KN_SAMPLE_FOR=20 %command%).
 - 2026-12-09 (later): owner's Deck report on v3 -> fixed the DXVK crash (one ClearView of ~1900 rects on a light page;
   reproduced with logs\dxvk_run) + HUD pyramids after a load (3 then 4); 192-cell history strip dropped; 5 old logs kept.
