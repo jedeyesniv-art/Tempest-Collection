@@ -1478,6 +1478,12 @@ aarch64 + DXVK 2.7.1, v1.6.5)
 - CHECKED: 64 = 1.000 lane, same way as stick right; -128 = 2 back; 640 = 3 (cap); 32 = half (stays); level 3
   (open): stops at 13.99 (the game's own end), leftover dropped, 64 back answers at once; mouse-only: menus by left
   button, fire, Superzapper (logs\t4k_shots\s2_sheet.png); settings file 0.5x reversed / off read.
+- OWNER'S FIRST TRY (same evening, wireless keyboard / trackpad): nothing. The log had no "first mouse input": the
+  game DESTROYS ITS FIRST WINDOW and makes another (same class OVRAppWindow; CreateWindowExA at 0x4907f2 / 0x490a71),
+  and only the first had been subclassed / registered. Now every top-level window is (original procedure kept in a
+  window property). One-time "diag:" log line at 13 s (procedure ours, messages, raw events, registration, focus).
+  The scripted mdx= steps skip the window path - test real input with SendInput (scratchpad mousemove.ps1; the
+  INPUT struct is 40 bytes on x64) or by hand. Owner then swiped during a test run: claw moved (fixed).
 - NOT TESTED: a real mouse / spinner by hand, a real pad + mouse buttons together, jump (needs the power-up), the
   Win7-8 build and Proton / the Deck (raw input there), bonus rounds / warp (the claw update's other states skip us).
 

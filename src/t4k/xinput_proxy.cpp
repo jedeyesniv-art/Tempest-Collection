@@ -514,7 +514,6 @@ bool g_mouse_pressed_once = false; // a mouse button seen: may stand in for a pa
 double g_travel = 0;               // lanes still to move
 uintptr_t g_claw_return = 0;
 double g_claw_add = 0;
-WNDPROC g_game_proc = nullptr;
 HWND g_game_window = nullptr;
 LONG g_raw_events = 0;
 
@@ -660,7 +659,9 @@ void PatchClawStep() {
   Log("spinner / mouse: claw step at %08x, stick factor [game + %x]\n", unsigned(uintptr_t(site)), g_stick_factor_off);
 }
 
+LONG g_proc_msgs = 0;
 LRESULT CALLBACK GameWindowProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+  InterlockedIncrement(&g_proc_msgs);
   if (msg == WM_INPUT) {
     RAWINPUT ri;
     UINT size = sizeof(ri);
@@ -683,15 +684,23 @@ LRESULT CALLBACK GameWindowProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
   } else if (msg == WM_ACTIVATE && LOWORD(wp) == WA_INACTIVE) {
     InterlockedExchange(&g_mouse_buttons, 0);   // (a button held while leaving the window would stay down)
   }
-  return CallWindowProcW(g_game_proc, w, msg, wp, lp);
+  const auto proc = reinterpret_cast<WNDPROC>(GetPropW(w, L"t4k_helper_proc"));
+  if (msg == WM_NCDESTROY) {
+    RemovePropW(w, L"t4k_helper_proc");
+    SetWindowLongPtrW(w, GWLP_WNDPROC, LONG_PTR(proc));
+  }
+  return proc ? CallWindowProcW(proc, w, msg, wp, lp) : DefWindowProcW(w, msg, wp, lp);
 }
 
 HWND WINAPI HookCreateWindowExA(DWORD ex, LPCSTR cls, LPCSTR name, DWORD style, int x, int y, int w, int h,
                                 HWND parent, HMENU menu, HINSTANCE inst, LPVOID param) {
   HWND wnd = g_real_create(ex, cls, name, style, x, y, w, h, parent, menu, inst, param);
-  if (wnd && !g_game_window && !parent && !(style & WS_CHILD) && g_mouse_rate > 0) {
+  // Every top-level window it makes: the game destroys its first window and makes another (2026-12-09: the owner's
+  // trackpad did nothing - only the first, soon gone, window had the mouse). Each window keeps its own procedure.
+  if (wnd && !parent && !(style & WS_CHILD) && g_mouse_rate > 0) {
     g_game_window = wnd;
-    g_game_proc = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(wnd, GWLP_WNDPROC, LONG_PTR(&GameWindowProc)));
+    SetPropW(wnd, L"t4k_helper_proc", reinterpret_cast<HANDLE>(GetWindowLongPtrW(wnd, GWLP_WNDPROC)));
+    SetWindowLongPtrW(wnd, GWLP_WNDPROC, LONG_PTR(&GameWindowProc));
     RAWINPUTDEVICE rid{0x01, 0x02, 0, wnd};   // generic desktop, mouse; only while the window has the focus
     const BOOL ok = RegisterRawInputDevices(&rid, 1, sizeof(rid));
     Log("spinner / mouse: game window %p, raw mouse %s\n", static_cast<void*>(wnd), ok ? "on" : "refused");
@@ -717,6 +726,21 @@ extern "C" {
 DWORD WINAPI XInputGetState(DWORD user, void* state) {
   static auto f = reinterpret_cast<DWORD(WINAPI*)(DWORD, void*)>(Real("XInputGetState"));
   if (g_test_dump_count) TestDumps();
+  {   // (diagnostic, once 13 s in)
+    static bool done = false;
+    if (!done && g_game_window && Seconds() > 13) {
+      done = true;
+      RAWINPUTDEVICE devs[8];
+      UINT n = 8;
+      const UINT got = GetRegisteredRawInputDevices(devs, &n, sizeof(RAWINPUTDEVICE));
+      Log("diag: proc ours %d, msgs %ld, raw events %ld, registered %d", int(GetWindowLongPtrW(g_game_window,
+          GWLP_WNDPROC) == LONG_PTR(&GameWindowProc)), g_proc_msgs, g_raw_events, int(got));
+      for (UINT i = 0; i < got && i < 8; ++i) Log(" [%x/%x flags %lx target %p]", devs[i].usUsagePage, devs[i].usUsage,
+                                                  devs[i].dwFlags, static_cast<void*>(devs[i].hwndTarget));
+      Log(", foreground %p focus-thread %lu game-thread %lu\n", static_cast<void*>(GetForegroundWindow()),
+          GetWindowThreadProcessId(GetForegroundWindow(), nullptr), GetWindowThreadProcessId(g_game_window, nullptr));
+    }
+  }
   DWORD r;
   if (g_test_pad) {
     r = ERROR_DEVICE_NOT_CONNECTED;
