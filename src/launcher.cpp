@@ -772,7 +772,7 @@ std::vector<Game> MakeGames(const fs::path& base) {
       x.variant = v == "t2500" ? "TEMPEST 2500" : v == "native" ? "NATIVE" : "JAGUAR";
       if (v != "jaguar") {
         x.detail = "1994 - ATARI JAGUAR - NATIVE";
-        x.by = "LLAMASOFT - NATIVE PORT BY FROGACUDA";
+        x.by = "LLAMASOFT - NATIVE PORT BY FROGACUDA AND JEDEYESNIV";
         x.target = "t2k_native.exe";
       }
       if (v == "t2500") {
