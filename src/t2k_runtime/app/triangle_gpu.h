@@ -43,6 +43,9 @@ public:
         bool enhanced_crt=false,remaster=false,bolt_glow=true,light_trails=false;
         float particle=1.4f,spawn=2.5f,bolt=2.f,shot_glow=.5f,shot_size=.5f,power_floor=.7f,power_glow=1.f,line=1.5f;
         unsigned polygon_width=0,polygon_height=0;
+        // (collection, Frogacuda 2026-12-09) the polygons' antialiasing samples (4 / 2 / 1): only the solid faces are
+        // multisampled, in their own layer; the pages are not (see new_page). Set live from the menu.
+        unsigned polygon_samples=4;
     } materials;
 private:
     Ptr<ID3D11ShaderResourceView> glow_texture_,disc_texture_;
@@ -65,10 +68,6 @@ private:
     Ptr<ID3D11Buffer> buffer_;
     std::vector<Vertex> vertices_;
     unsigned capacity_=0,samples_=4;
-public:
-    // (collection) the pages' antialiasing samples, set before the renderer starts (the Antialiasing setting).
-    void request_samples(unsigned n){if(!attempted_)samples_=std::clamp(n,1u,4u);}
-private:
 
     Ptr<ID3D11DeviceContext1> context1_;
     Ptr<ID3DDeviceContextState> private_state_;
@@ -502,7 +501,10 @@ float4 main(float4 pos:SV_Position):SV_Target{
     }
     std::shared_ptr<Page> new_page(unsigned scale,ID3D11Texture2D* source=nullptr,unsigned samples=0,
                                    unsigned unit=0,unsigned first_col=0,unsigned cols=384){
-        if(!samples)samples=samples_;
+        // (collection, Frogacuda 2026-12-09) pages are never multisampled: 4x MSAA pages made every copy, clear and
+        // resolve 4x the memory traffic (with CRT++ ~1.5 GB a frame at 4K; the Steam Deck's bandwidth ran out) for
+        // no visible gain - glows, beams and textures are smooth already. Only the polygons are (draw, polygon_samples).
+        if(!samples)samples=1;
         if(!unit)unit=scale;
         // (collection) a spare texture of the same size first: side / light pages are smaller than pages, and taking
         // any spare one reallocated a texture on nearly every copy (1920 x 1080: 120 -> 15 pictures a second)
@@ -1067,17 +1069,26 @@ private:
     Ptr<ID3D11ShaderResourceView> polygon_texture_;
     Ptr<ID3D11PixelShader> polygon_copy_;
     Ptr<ID3D11Buffer> polygon_scale_;
-    unsigned polygon_width_=0,polygon_height_=0;
-    bool native_polygon_target(unsigned w,unsigned h){
-        if(polygon_copy_ && w==polygon_width_ && h==polygon_height_)return true;
+    unsigned polygon_width_=0,polygon_height_=0,polygon_samples_=0;
+    // (collection, Frogacuda 2026-12-09) samples > 1: the faces' own antialiased layer, averaged as it is copied over
+    // the page (its alpha = coverage). Offset = the target page's window start (a side page), in its pixels.
+    bool native_polygon_target(unsigned w,unsigned h,unsigned samples){
+        if(polygon_copy_ && w==polygon_width_ && h==polygon_height_ && samples==polygon_samples_)return true;
         D3D11_TEXTURE2D_DESC desc{};
-        desc.Width=w;desc.Height=h;desc.MipLevels=desc.ArraySize=desc.SampleDesc.Count=1;
+        desc.Width=w;desc.Height=h;desc.MipLevels=desc.ArraySize=1;desc.SampleDesc.Count=samples;
         desc.Format=DXGI_FORMAT_B8G8R8A8_UNORM;
         desc.BindFlags=D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE;
         Ptr<ID3D11Texture2D> texture;
-        constexpr char shader[]=R"(Texture2D faces;cbuffer Scale{float2 ratio;};
+        constexpr char single[]=R"(Texture2D faces;cbuffer Scale{float2 ratio;float offset;};
             float4 main(float4 p:SV_Position):SV_Target{
-                float4 face=faces.Load(int3(uint2(p.xy*ratio),0));clip(face.a-.5);return face;
+                float4 face=faces.Load(int3(uint2((p.xy+float2(offset,0))*ratio),0));clip(face.a-.5);return face;
+            })";
+        constexpr char multi[]=R"(Texture2DMS<float4> faces;cbuffer Scale{float2 ratio;float offset;};
+            float4 main(float4 p:SV_Position):SV_Target{
+                uint w,h,n;faces.GetDimensions(w,h,n);
+                int2 pos=int2((p.xy+float2(offset,0))*ratio);float4 sum=0;
+                for(uint i=0;i<n;++i)sum+=faces.Load(pos,i);
+                return sum/n;
             })";
         Ptr<ID3DBlob> code;D3D11_BUFFER_DESC buffer{};buffer.ByteWidth=16;buffer.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
         Ptr<ID3D11RenderTargetView> target;Ptr<ID3D11ShaderResourceView> srv;
@@ -1085,10 +1096,12 @@ private:
            FAILED(device_->CreateRenderTargetView(texture.Get(),nullptr,&target)) ||
            FAILED(device_->CreateShaderResourceView(texture.Get(),nullptr,&srv)))return false;
         polygon_target_=std::move(target);polygon_texture_=std::move(srv);polygon_width_=w;polygon_height_=h;
-        if(polygon_copy_)return true;
-        return fullscreen_vertex() &&
+        polygon_samples_=samples;
+        const char* shader=samples>1?multi:single;
+        polygon_copy_.Reset();polygon_scale_.Reset();
+        return init_emissive_blend() && fullscreen_vertex() &&
             SUCCEEDED(device_->CreateBuffer(&buffer,nullptr,&polygon_scale_)) &&
-            SUCCEEDED(D3DCompile(shader,sizeof(shader)-1,nullptr,nullptr,nullptr,"main","ps_5_0",0,0,&code,nullptr)) &&
+            SUCCEEDED(D3DCompile(shader,std::char_traits<char>::length(shader),nullptr,nullptr,nullptr,"main","ps_5_0",0,0,&code,nullptr)) &&
             SUCCEEDED(device_->CreatePixelShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&polygon_copy_));
     }
     bool draw(Page& page,std::span<const tempest2000::WebTriangle> triangles,std::span<const tempest2000::Photon> stars,
@@ -1241,9 +1254,12 @@ private:
         if(!vertices_.empty()){
             D3D11_RECT box{LONG(std::clamp(std::floor(left),0.f,width)),LONG(std::clamp(std::floor(top),0.f,height)),
                            LONG(std::clamp(std::ceil(right),0.f,width)),LONG(std::clamp(std::ceil(face_bottom),0.f,height))};
-            if(materials.enhanced_crt){
-                if(!native_polygon_target(materials.polygon_width?materials.polygon_width:unsigned(width)*scale,
-                                          materials.polygon_height?materials.polygon_height:unsigned(height)*scale))return false;
+            // (collection, Frogacuda 2026-12-09) a separate layer for CRT++'s polygons or for antialiased ones
+            const unsigned samples=materials.enhanced_crt?1u:std::clamp(std::min(samples_,materials.polygon_samples),1u,4u);
+            const bool separate=materials.enhanced_crt || samples>1;
+            if(separate){
+                if(!native_polygon_target(materials.enhanced_crt && materials.polygon_width?materials.polygon_width:unsigned(width)*scale,
+                                          materials.enhanced_crt && materials.polygon_height?materials.polygon_height:unsigned(height)*scale,samples))return false;
                 const float sx=polygon_width_/width,sy=polygon_height_/height;
                 const D3D11_RECT region{LONG(std::floor(box.left*sx)),LONG(std::floor(box.top*sy)),
                     LONG(std::ceil(box.right*sx)),LONG(std::ceil(box.bottom*sy))};
@@ -1256,15 +1272,16 @@ private:
             context_->IASetInputLayout(layout_.Get());context_->IASetVertexBuffers(0,1,buffer_.GetAddressOf(),&stride,&offset);
             context_->VSSetShader(vs_.Get(),nullptr,0);context_->PSSetShader(ps_.Get(),nullptr,0);
             context_->Draw(unsigned(vertices_.size()),0);
-            if(materials.enhanced_crt){
+            if(separate){
+                context_->OMSetBlendState(emissive_blend_.Get(),nullptr,~0u);
                 if(box.right>box.left && box.bottom>box.top){
-                    const D3D11_VIEWPORT area{float(box.left*scale),float(box.top*scale),
+                    const D3D11_VIEWPORT area{float(int(box.left*scale)-page.x0()),float(box.top*scale),
                         float((box.right-box.left)*scale),float((box.bottom-box.top)*scale),0,1};
                     context_->RSSetViewports(1,&area);
                     context_->OMSetRenderTargets(1,page.target.view.GetAddressOf(),nullptr);
                     context_->IASetInputLayout(nullptr);context_->VSSetShader(scan_vs_.Get(),nullptr,0);
                     context_->PSSetShader(polygon_copy_.Get(),nullptr,0);
-                    const float params[4]={polygon_width_/(width*scale),polygon_height_/(height*scale)};context_->UpdateSubresource(polygon_scale_.Get(),0,nullptr,params,0,0);
+                    const float params[4]={polygon_width_/(width*scale),polygon_height_/(height*scale),float(page.x0())};context_->UpdateSubresource(polygon_scale_.Get(),0,nullptr,params,0,0);
                     context_->PSSetConstantBuffers(0,1,polygon_scale_.GetAddressOf());
                     context_->PSSetShaderResources(0,1,polygon_texture_.GetAddressOf());context_->Draw(3,0);
                     if(page.raster){

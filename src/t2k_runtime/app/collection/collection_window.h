@@ -47,12 +47,6 @@ struct Collection : Window {
     Clock::time_point last_picture{};
     bool repaint_requested=true;
     bool remaster()const{return settings::Num("t2k_enhanced",1)==2;}
-    // (collection) Antialiasing (Enhanced / Remaster pages): 4x (his), 2x, Off - a third less GPU time off (the
-    // Steam Deck). Read at start; T2KN_MSAA=4/2/1 overrides (tests).
-    unsigned page_samples()const override{
-        if(const char* e=SDL_getenv("T2KN_MSAA"))return unsigned(std::clamp(SDL_atoi(e),1,4));
-        const int n=int(settings::Num("t2k_antialias",4));return n>=4?4u:n>=2?2u:1u;
-    }
     bool wide_title()const override{return remaster();}   // (collection) owner: Remaster's title wide, as ours was
     void update_materials(){
 #ifdef _WIN32
@@ -60,6 +54,13 @@ struct Collection : Window {
         m.remaster=remaster();
         m.enhanced_crt=settings::Num("t2k_enhanced",1)==1 && settings::Num("t2k_enhanced_crt",0)==2;
         m.light_trails=m.remaster && settings::Num("crt",2)==2 && settings::Num("t2k_trail_layers",1)!=0;
+        // (collection, Frogacuda 2026-12-09) Polygon antialiasing, live: off under a CRT (it brings the picture down to
+        // the old lines, so the AA can't be seen). T2KN_MSAA=4/2/1 overrides (tests).
+        {
+            const bool crt_on=m.remaster?settings::Num("crt",2)!=0:m.enhanced_crt;
+            const int n=SDL_getenv("T2KN_MSAA")?SDL_atoi(SDL_getenv("T2KN_MSAA")):crt_on?1:int(settings::Num("t2k_antialias",4));
+            m.polygon_samples=n>=4?4u:n>=2?2u:1u;
+        }
         if(m.enhanced_crt){
             SDL_FRect view{};
             if(SDL_GetRenderLogicalPresentationRect(renderer,&view) && view.w>0 && view.h>0 && picture_columns){

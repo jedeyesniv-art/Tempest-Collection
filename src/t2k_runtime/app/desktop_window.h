@@ -29,15 +29,13 @@ struct Window : CartridgeOutput {
     bool shared_renderer=false;
     std::unique_ptr<TriangleGpu> private_renderer;
     bool enhanced_graphics() const override{return gpu_frames();}
-    virtual unsigned page_samples() const{return 4;}   // (collection) antialiasing of the enhanced pages
     void open_windows_renderer(ID3D11Device* display){
         gpu_timer::Init(display);   // (collection) T2KN_GPU_TIMES
-        triangles.request_samples(page_samples());
         shared_renderer=triangles.use_display_device(display);
         if(shared_renderer){feedback.use_display_device(display);return;}
         // A display backend can present frames without lending us its D3D context.
         for(auto driver:{D3D_DRIVER_TYPE_HARDWARE,D3D_DRIVER_TYPE_WARP}){
-            auto candidate=std::make_unique<TriangleGpu>();candidate->request_samples(page_samples());
+            auto candidate=std::make_unique<TriangleGpu>();
             if(auto* device=candidate->open_private_device(driver)){
                 feedback.use_display_device(device);
                 private_renderer=std::move(candidate);

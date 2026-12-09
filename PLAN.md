@@ -163,6 +163,15 @@ Gains: true per-picture motion at 120 Hz (no blend lag), no ROM addresses, nothi
   game step ~15 ms; in play a few "world" 18-24 ms = particles on the CPU). Owner: "largely holds 90 in gameplay, some
   drops but not many" - done for now. Next if wanted: a longer FRAMETIMES log on a busy level (world / particles);
   the CRT main pass (1.9 ms on the Deck).
+  2026-12-09 FROGACUDA'S AA FIX (his Source.zip, built on our v3 zip; NOT merged whole - it also undid the wide title,
+  the 231-line screen height, HUD pyramids after a load, Excellent threads, nearest scale, CRT pre-passes, light half
+  scale, bonus steering / height, test hooks). Taken: pages are never multisampled; only the polygons are, in their
+  own MSAA layer averaged over the page (triangle_gpu.h new_page / native_polygon_target, side-page window offset);
+  "Polygon antialiasing" 4x / 2x / Off is live and off under a CRT (CRT++ hides it). Default 4x now costs what Off did:
+  this PC 1280x800 Remaster 0.36-0.40 -> 0.32-0.37 ms, CRT++ 0.73-0.78 -> 0.63-0.69 (copies 0.07 -> 0.02, scan 0.15 -> 0.11).
+  Pictures: 4x new = 4x old (1920x1080, Remaster + Enhanced, no pixel > 16 off). Not taken (ours already covers it):
+  his CRT++ inputs shrunk to window size (= our nearest page scale + 1280x800 layered shrink); his one-wide-page
+  viewport refactor (replaces our side pages; big, and it carried the reverts).
 His new version (Tempest-2000-Enhanced-CRT-Star-Trails-Source.zip) built on our zip (d4f2048): branch frog-t2k-v2
 (fd5085a as received), merged as f3da367. Owner: take it whole - Remaster / CRT+ / CRT++ on his Direct3D 11
 renderer, our SDL GPU back end retired. ctest t2kn_state passes; picture check (Original) identical to his.
