@@ -284,6 +284,9 @@ struct Collection : Window {
         start+=Clock::now()-paused;
         require(SDL_ResumeAudioStreamDevice(stream));
     }
+    // (tests) T2KN_VLM_REROLL=N: one reroll at refresh N
+    bool reroll_test(){static const char* e=SDL_getenv("T2KN_VLM_REROLL");static bool done=false;
+        if(!e || done || refreshes<uint64_t(SDL_atoi(e)))return false;done=true;return true;}
     void sample_input(GameMemory& memory,ControllerMatrix& ports) override {
         pump();
         auto* pad=pads::Current();
@@ -310,6 +313,12 @@ struct Collection : Window {
         const bool in_menu=input.MenuScreen(memory);
         if(in_menu && ((pressed&2) || (bksp && !last_bksp)))input.MenuBack(memory);
         last_bksp=bksp;
+        // (collection) T2.5K: Option (Y) in play = another light synth effect, at random
+        if(t2k_vlm::layer().running && remaster() && settings::Num("t2k_vlm",0)!=0 && !memory.read_word(0xe854) &&
+           memory.read_long(0xe374)==0x80f05e && !memory.read_word(0xe9b6) &&
+           (controls::FnHeld(pressed,t2k_menu::kOption) || reroll_test()))
+        {const auto name=t2k_vlm::layer().reroll();std::fprintf(stderr,"light synth: %s\n",name.c_str());
+            menu::Toast("Light synth: "+name,SDL_GetTicksNS());}
         if(memory.read_word(0xe854) && controls::FnHeld(pressed,t2k_menu::kOption)){
             memory.write_word(0xe9b0,1);
             memory.write_word(0xe9b6,0);
@@ -320,6 +329,7 @@ struct Collection : Window {
             menu::Toast(std::array{"Camera: standard","Camera: whole web","Camera: close-up"}[next],SDL_GetTicksNS());
         }
         const bool bonus=bonus_motion_picture(memory) && !memory.read_word(0xe9b6);
+        t2k_vlm::layer().bonus=bonus_motion_picture(memory);   // (collection) T2.5K: no light synth in bonus rounds
         input.stick=read_pad(ports.pads[0],pad,in_menu?held&~2u:held,true,!bonus);
         auto* other=pads::Other(pad);
         second_input.stick=read_pad(ports.pads[1],other,other?controls::Held(other)&0xffff:0,false);

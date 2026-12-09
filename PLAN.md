@@ -1293,6 +1293,9 @@ FIRST TRY (2026-12-09, owner: "victory lap"): steps 1-4 in a first form.
 - Menu (Remaster): "Light synth (VLM-1)" Off / In place of stars (t2k_vlm), brightness 0.05-1 (t2k_vlm_bright, 0.6).
 Shots (logs-userdata states): gameplay, bonus round, CRT++, title fine. NOT measured: VLM thread cost on the Deck
 (Lightsynth: 1.4-1.6 ms a frame at 16:10-16:9 on this PC). Open for the owner: brightness, effects per level, warp.
+Owner (Deck): "unbearably sick". Then: Option (Y) in play = another effect at random (Layer::reroll, toast with
+its name, kept until the next level; T2KN_VLM_REROLL=N tests); bonus rounds keep their own stars, no VLM (owner:
+"more chill as intended"; bonus_motion_picture -> Layer::bonus).
 
 ## VLM-1 Mode plan (owner 2026-12-01: instead of Neon - "period accurate, like T3K is")
 Idea: Jeff Minter's Virtual Light Machine (VLM-1, the Jaguar CD's built-in light synth, 1994) as a live background in

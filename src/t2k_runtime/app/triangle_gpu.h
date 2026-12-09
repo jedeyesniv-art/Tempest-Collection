@@ -1064,7 +1064,7 @@ private:
         auto& layer=t2k_vlm::layer();
         const long long now=t2k_vlm::now_ns();
         const float dt=vlm_last_ns_?float(std::min(now-vlm_last_ns_,100000000ll))/1e9f:0;vlm_last_ns_=now;
-        const bool want=materials.vlm>0 && layer.running && now-layer.last_stars_ns<250000000ll;
+        const bool want=materials.vlm>0 && layer.running && !layer.bonus && now-layer.last_stars_ns<250000000ll;
         vlm_fade_=std::clamp(vlm_fade_+(want?dt:-dt)/.4f,0.f,1.f);
         if(materials.vlm<=0 || !layer.running)vlm_fade_=0;
         if(vlm_fade_<=0)return true;
@@ -1231,7 +1231,7 @@ float4 pixel(float4 pos:SV_Position):SV_Target{
             unsigned shade=p.colour&255;
             const auto colour=palette[p.colour>>8];
             // (collection) T2.5K: the stars hidden, the light synth shown where they were (vlm_layer.h)
-            if(materials.remaster && materials.vlm>0 && (p.role==DrawRole::starfield || p.role==DrawRole::star_plane)){hid_stars=true;continue;}
+            if(materials.remaster && materials.vlm>0 && !t2k_vlm::layer().bonus && (p.role==DrawRole::starfield || p.role==DrawRole::star_plane)){hid_stars=true;continue;}
             if(materials.remaster){
                 if(p.role==DrawRole::starfield)weight=-weight;
                 else{

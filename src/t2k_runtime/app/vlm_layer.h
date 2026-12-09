@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <mutex>
+#include <random>
 #include <string>
 #include <thread>
 #include <vector>
@@ -30,10 +31,29 @@ inline int side_for(float aspect){
     return std::clamp((cols-326+1)/2,0,vlm_engine::Engine::kMaxSide);
 }
 
-// The effect for a level: banks 1-8 without the near-black ones (Lightsynth vlm_fx::Dark), stepping by 7 so
-// neighbouring levels differ and every effect comes round (66 effects; 7 shares no factor with 66).
+// The effects in play: banks 1-8 without the near-black ones (Lightsynth vlm_fx::Dark). Names: Lightsynth vlm_fx.
 struct Effect{int bank,effect;};
-inline Effect effect_for_level(int level){
+inline std::string effect_name(Effect e){
+    static const char* const names[8][9]={
+        {"Pink Star Mandala","Blue Flower Wheel","Jewelled Kaleidoscope","Violet Starburst","Cyan Diamond Rings",
+         "Golden Lattice","Orange Bloom","Green Fireflies","Ember Pentagram"},
+        {"Purple Star Blades","Spark Scatter","Red Moth","Blue Lotus Pool","Pink Sunwheel","Neon Horizon",
+         "Teal Star Lattice","Lime Hexagram","Octagon Ring"},
+        {"Spinning Star","Colour Bars","Shattered Rainbow","Rainbow Frames","Melting Spectrum","Light Beam",
+         "Blue Whirlpool","Psychedelic Vortex","Flower Power Swirl"},
+        {"Green Pulse Tunnel","Confetti Cloud","Rainbow Nautilus","Comet Streak","Paint Splash","Blue Spider Web",
+         "Magenta Pinwheel","Blue Petal Cross","Pink Tidal Smear"},
+        {"Ice Fountain","Fire Fern","Rainbow Wheel","Pink Pentacle","Wave Strata","Teal Starburst Grid",
+         "Golden Arch","Blue Cascade","Spectrum Curtain"},
+        {"Butterfly Dots","Dot Wings","Dot Globe","Sunflower","Mirror Twins","Yellow Propeller",
+         "Coral Kaleidoscope","Spiral Galaxy","Sun Swirl"},
+        {"Fountain Glow","Twisting Ribbon","Rose Cross","Dot Whirlwind","Phoenix Wings","Fire Cross",
+         "Rising Streams","Blue Pinwheel","Golden Quartet"},
+        {"Amethyst Fronds","Sunflower Rays","Neon Eye","Dust Storm","Spirograph Rings","Pink Mosaic","Lace Wings",
+         "Pinwheel Knot","Cyan Knotwork"}};
+    return std::to_string(e.bank+1)+"-"+std::to_string(e.effect)+"  "+names[e.bank][e.effect-1];
+}
+inline const std::vector<Effect>& effects(){
     static const std::vector<Effect> list=[]{
         std::vector<Effect> l;
         const Effect dark[]={{2,1},{5,1},{1,3},{0,9},{5,6},{6,8}};   // 3-1 6-1 2-3 1-9 6-6 7-8
@@ -42,15 +62,19 @@ inline Effect effect_for_level(int level){
                 l.push_back({b,e});
         return l;
     }();
-    const size_t n=list.size();
-    return list[(size_t(std::max(level,0))*7)%n];
+    return list;
 }
+// A level's own effect: stepping by 7 so neighbouring levels differ and every effect comes round (66 effects; 7
+// shares no factor with 66).
+inline int effect_for_level(int level){return int((size_t(std::max(level,0))*7)%effects().size());}
 
 struct Layer{
     // Set by the front end
     std::vector<std::filesystem::path> search;   // folders that may hold VirtualLightMachine.jag
     std::atomic<int> level{0},side{0};
     std::atomic<long long> last_stars_ns{0};      // the renderer: when stars were last hidden
+    std::atomic<bool> bonus{false};               // a bonus round: its own stars, no light synth (owner: chill)
+    std::atomic<int> chosen{0};                   // the effect shown (index in effects())
     // The newest picture (0x00RRGGBB, width x 240)
     std::mutex picture_mutex;
     std::vector<uint32_t> picture;
@@ -74,7 +98,8 @@ struct Layer{
         vlm_cart::Info info;
         if(vlm_cart::Build(jag,&info,&error).empty())return false;
         core_=std::move(info.core);
-        const auto first=effect_for_level(level);
+        chosen=effect_for_level(level);
+        const auto first=effects()[size_t(chosen.load())];
         if(!engine_.Start(core_,first.bank,first.effect,&error))return false;
         shown_level_=level;
         running=true;
@@ -100,6 +125,14 @@ struct Layer{
         constexpr size_t keep=3*735*2;   // at most three frames waiting (Lightsynth's line-in)
         if(audio_.size()>keep)audio_.erase(audio_.begin(),audio_.end()-keep);
     }
+    // Y in play: another effect, at random (not the one shown); it stays until the next level. Returns its name.
+    std::string reroll(){
+        const int n=int(effects().size());
+        std::uniform_int_distribution<int> pick(0,n-2);
+        int i=pick(random_);if(i>=chosen)++i;
+        want_=i;++want_seq_;
+        return effect_name(effects()[size_t(i)]);
+    }
     ~Layer(){
         stop_=true;
         if(worker_.joinable())worker_.join();
@@ -109,6 +142,10 @@ private:
     vlm_engine::Engine engine_;
     std::vector<uint8_t> core_;
     int shown_level_=-1;
+    std::mt19937 random_{std::random_device{}()};
+    std::atomic<int> want_{0};
+    std::atomic<unsigned> want_seq_{0};
+    unsigned taken_seq_=0;
     std::thread worker_;
     std::atomic<bool> stop_{false};
     std::mutex audio_mutex_;
@@ -124,7 +161,10 @@ private:
             next+=period;
             if(Clock::now()>next+std::chrono::milliseconds(100))next=Clock::now();
             const int l=level;
-            if(l!=shown_level_){const auto e=effect_for_level(l);engine_.Select(e.bank,e.effect);shown_level_=l;}
+            int select=-1;
+            if(l!=shown_level_){select=effect_for_level(l);shown_level_=l;}
+            if(want_seq_!=taken_seq_){taken_seq_=want_seq_;select=want_;}
+            if(select>=0){const auto e=effects()[size_t(select)];engine_.Select(e.bank,e.effect);chosen=select;}
             if(side!=engine_.Side())engine_.SetWide(side);
             {std::lock_guard lock(audio_mutex_);taken_.swap(audio_);audio_.clear();}
             if(!taken_.empty())engine_.Push(taken_.data(),taken_.size()/2);
