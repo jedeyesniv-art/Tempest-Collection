@@ -56,6 +56,7 @@ public:
     // empty ones, not a copy of these.
     struct ScanScratch{
         std::vector<uint32_t> map;std::array<std::vector<uint8_t>,3> overwritten;
+        std::array<std::vector<uint32_t>,3> extras,descriptors;   // per band of rows
         ScanScratch()=default;ScanScratch(const ScanScratch&){}ScanScratch& operator=(const ScanScratch&){return *this;}
         ScanScratch(ScanScratch&&)=default;ScanScratch& operator=(ScanScratch&&)=default;
     } scan_scratch_;

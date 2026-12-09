@@ -648,11 +648,15 @@ bool NativeBuffers::scan_gpu(std::span<const uint16_t> raw,std::span<const GameA
         }
     }
     if(!layers[0] && !layers[1] && !layers[2])return false;
-    auto& map=scan_scratch_.map;map.assign(raw.size()*2,0);
+    auto& map=scan_scratch_.map;map.resize(raw.size()*2);
     // Each screen cell names either a GPU page, a block of CPU-owned detail,
     // or a transparent object over a second cell. Extras follow the map in
     // the same upload, so a small score strip never reads back the playfield.
-    auto descriptor=[&](GameAddress token,uint32_t base){
+    // (collection) Built in three bands of rows at once (render_batch): on the Steam Deck this table was ~40% of the
+    // game step (T2KN_SAMPLE, 2026-12-09). Each band appends its extras to its own list with indices counted from 0
+    // and notes where its descriptors are; the lists are then joined after the cells and those indices moved on.
+    struct Band{std::vector<uint32_t>& extra;std::vector<uint32_t>& pairs;};
+    const auto descriptor=[&](Band& band,GameAddress token,uint32_t base){
         std::array<uint32_t,2> result{base,0};
         if((token&side_cell) && !(token&(mixed_cell|layered_cell))){result[1]=token;return result;}
         if(!token)return result;
@@ -671,34 +675,61 @@ bool NativeBuffers::scan_gpu(std::span<const uint16_t> raw,std::span<const GameA
             if(score_art && !pixels)result[1]|=0x02000000u;
         }
         if(pixels){
-            const auto block=uint32_t(map.size()/2);
+            const auto block=uint32_t(band.extra.size()/2);
             if(result[1]&0x00300000u){
                 result[0]=block;result[1]|=0x08000000u;
             }else result[1]=sample_block|(token&mirror_cell)|block;
             for(unsigned j=0;j<scale_*scale_;j+=2){
-                map.push_back(pixels[j]);
-                map.push_back(j+1<scale_*scale_?pixels[j+1]:0);
+                band.extra.push_back(pixels[j]);
+                band.extra.push_back(j+1<scale_*scale_?pixels[j+1]:0);
             }
         }
         return result;
     };
-    const auto layered=[&](auto& self,GameAddress token)->std::array<uint32_t,2>{
+    const auto layered=[&](auto& self,Band& band,GameAddress token)->std::array<uint32_t,2>{
         const auto* pair=mixed.data()+(token&~layered_cell);
-        const auto under=(pair[0]&layered_cell)?self(self,pair[0]):descriptor(pair[0],pair[1]);
-        const auto over=descriptor(pair[2],pair[3]);
-        const auto at=uint32_t(map.size()/2);
-        map.push_back(under[0]);map.push_back(under[1]);map.push_back(over[0]);map.push_back(over[1]);
+        const auto under=(pair[0]&layered_cell)?self(self,band,pair[0]):descriptor(band,pair[0],pair[1]);
+        const auto over=descriptor(band,pair[2],pair[3]);
+        const auto at=uint32_t(band.extra.size()/2);
+        band.pairs.push_back(at);band.pairs.push_back(at+1);
+        band.extra.push_back(under[0]);band.extra.push_back(under[1]);band.extra.push_back(over[0]);band.extra.push_back(over[1]);
         return {0u,layered_cell|at};
     };
-    for(size_t i=0;i<raw.size();++i){
-        const auto token=sources[i];
-        if(token&layered_cell){
-            const auto cell=layered(layered,token);
-            map[2*i+1]=cell[1];
-        }else{
-            const auto cell=descriptor(token,palette()[raw[i]]);
-            map[2*i]=cell[0];map[2*i+1]=cell[1];
+    auto& extras=scan_scratch_.extras;auto& descriptors=scan_scratch_.descriptors;
+    const auto cells=[&](unsigned b,size_t first,size_t last){
+        // each band works on vectors of its own (moved in and back): the three vectors side by side in the scratch
+        // share a cache line, and appending from three threads at once made each band 2-3x slower than all on one
+        std::vector<uint32_t> extra=std::move(extras[b]),pairs=std::move(descriptors[b]);extra.clear();pairs.clear();
+        Band band{extra,pairs};
+        for(size_t i=first;i<last;++i){
+            const auto token=sources[i];
+            if(token&layered_cell){
+                map[2*i]=0;map[2*i+1]=layered(layered,band,token)[1];
+            }else{
+                const auto cell=descriptor(band,token,palette()[raw[i]]);
+                map[2*i]=cell[0];map[2*i+1]=cell[1];
+            }
         }
+        extras[b]=std::move(extra);descriptors[b]=std::move(pairs);
+    };
+    const size_t rows=raw.size()/w,third=raw.size()<65536?raw.size():(rows/3)*w;
+    std::array<size_t,4> edge{0,third,std::min(raw.size(),2*third),raw.size()};
+    if(third==raw.size())cells(0,0,raw.size());
+    else render_batch([&]{cells(0,edge[0],edge[1]);},[&]{cells(1,edge[1],edge[2]);},[&]{cells(2,edge[2],edge[3]);});
+    // an index field of a descriptor, moved by `by`: layered -> its second word; detail over a page -> its first;
+    // a detail block alone -> its second word's low bits
+    const auto move=[](uint32_t* d,uint32_t by){
+        if(d[1]&layered_cell)d[1]+=by;
+        else if(d[1]&0x08000000u)d[0]+=by;
+        else if(d[1]&sample_block)d[1]+=by;
+    };
+    for(unsigned b=0;b<3;++b){
+        if(b && third==raw.size())break;
+        const auto by=uint32_t(map.size()/2);
+        map.insert(map.end(),extras[b].begin(),extras[b].end());
+        if(!by || (extras[b].empty()))continue;
+        for(size_t i=edge[b];i<edge[b+1];++i)move(map.data()+2*i,by);
+        for(const auto at:descriptors[b])move(map.data()+2*(size_t(by)+at),by);
     }
     out.gpu=triangle_renderer->scan_pages(layers,map,w,unsigned(raw.size()/w),scale_);
     if(!out.gpu)return false;

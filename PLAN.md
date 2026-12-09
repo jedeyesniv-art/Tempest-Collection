@@ -170,6 +170,13 @@ Gains: true per-picture motion at 120 Hz (no blend lag), no ROM addresses, nothi
   pictures (title busy -35%, pictures identical). No per-picture GPU read-backs (3 per state load). The 10-20x Deck gap
   is NOT reproduced here (DXVK on this PC looks the same) -> run the sampler ON THE DECK: launch option
   'T2KN_SAMPLE=1 T2KN_SAMPLE_FOR=20 %command%'; exe + pdb for that build kept in logs\deck_sample (symbolize there).
+  DECK SAMPLE 1 (logs\deck_sample\deck_sample_1.log, report.txt): 55-90% of each 20 s busy in the game step; ~71-76% of
+  it CartridgeRuntime::scan = scan_gpu ~40% + scan_jaguar_frame / compose_jaguar_line ~30-37%; memcpy 10% (two 2 MB
+  RAM snapshots a picture: scene_ / drawing_); CRT shader compile once. -> scan_gpu's table built in 3 bands of rows
+  (render_batch; per-band extras joined, indices moved): 0.84 -> 0.38 ms here (first try was SLOWER: the per-band
+  vectors shared a cache line - each band now works on its own). Pictures identical (5 screens). NOT threaded: the
+  object list walk (objects update their pointers line by line; composite can read pages back). Next Deck sample:
+  build in logs\deck_sample2.
   2026-12-09 DECK REPORT on the v3 merge (crashes on the third warp pyramid, a ring, a save; 3 then 4 HUD pyramids
   after a load; slow title 50-60 fps, bonus 60 fps ~10 s, Excellent ~70): (1) CRASH = DXVK on one ClearView of ~1900
   rects (a half-scale light page's erase skipped erase_many because unit != scale). Reproduced with the DXVK dlls in
