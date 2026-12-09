@@ -74,6 +74,11 @@ void Install(bool from_launcher,bool enhanced_available) {
     return enhanced_available && ((g==2 && settings::Num("crt",2)==0) ||
                                   (g==1 && settings::Num("t2k_solid_models",1)!=0 && settings::Num("t2k_enhanced_crt",0)!=2));
   };
+  // (collection) T2.5K: Jeff Minter's VLM-1 light synth in place of the stars (needs VirtualLightMachine.jag)
+  p.Choice("Light synth (VLM-1)", "t2k_vlm", {"0", "1"}, {"Off", "In place of stars"})->when = rem;
+  p.Number("  Light synth brightness", "t2k_vlm_bright", 0.05, 1.0, 0.05, "%.2f", 0.6)->when = [rem] {
+    return rem() && settings::Num("t2k_vlm", 0) != 0;
+  };
   p.Sub("Fine-tune remaster");
   p.Number("Beam width", "remaster_line_width", .5, 5, .1, "%.1f", 1.5)->when = rem;
   p.Number("Particle size (x original)", "remaster_particle_size", 0.5, 3.0, 0.1, "%.1f", 1.4)->when = rem;

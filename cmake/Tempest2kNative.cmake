@@ -19,6 +19,15 @@ foreach(name crt glow psy_trail psy_mix)
 endforeach()
 file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/t2kn_generated/crt_programs.h" CONTENT "${T2KN_CRT_PROGRAMS}")
 
+# (collection) T2.5K: Lightsynth's native Virtual Light Machine (src/vlm, MIT-0, ours: no emulator), the light synth
+# in place of the stars (app/vlm_layer.h). Its core comes from the player's VirtualLightMachine.jag at run time.
+add_library(t2kn_vlm STATIC src/vlm/vlm_cart.cpp src/vlm/vlm_beta.cpp src/vlm/vlm_params.cpp src/vlm/vlm_audio.cpp
+  src/vlm/vlm_alpha.cpp src/vlm/vlm_delta.cpp src/vlm/vlm_sigma.cpp src/vlm/vlm_epsilon.cpp src/vlm/vlm_theta.cpp
+  src/vlm/vlm_gamma.cpp src/vlm/vlm_fft.cpp src/vlm/vlm_machine.cpp src/vlm/vlm_picture.cpp src/vlm/vlm_pad.cpp
+  src/vlm/vlm_engine.cpp src/vlm/vlm_blit.cpp src/vlm/vlm_frame.cpp)
+target_include_directories(t2kn_vlm PUBLIC "${CMAKE_SOURCE_DIR}/src/vlm")
+target_compile_definitions(t2kn_vlm PRIVATE _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES)
+
 add_executable(t2k_native WIN32 src/t2k_runtime/app/collection/main.cpp src/t2k_runtime/app/collection/collection_menu.cpp
   src/t2k_runtime/app/collection/collection_crt.cpp
   src/settings.cpp src/volume.cpp src/runlog.cpp src/menu.cpp src/pixfont.cpp src/controls.cpp src/pads.cpp
@@ -34,7 +43,7 @@ endif()
 target_include_directories(t2k_native PRIVATE "${CMAKE_SOURCE_DIR}/src/t2k_runtime/app/collection"
   "${CMAKE_SOURCE_DIR}/src/t2k_runtime/app" "${CMAKE_SOURCE_DIR}/src" "${CMAKE_BINARY_DIR}/t2kn_generated")
 target_compile_definitions(t2k_native PRIVATE _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES)
-target_link_libraries(t2k_native PRIVATE t2kn_game SDL3::SDL3-static)
+target_link_libraries(t2k_native PRIVATE t2kn_game t2kn_vlm SDL3::SDL3-static)
 if(WIN32)
   target_link_libraries(t2k_native PRIVATE d3d11 d3dcompiler winmm)
   # Microsoft's redistributable shader compiler beside the exe under its own name (app/shader_compiler.h: under

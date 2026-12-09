@@ -68,6 +68,17 @@ struct Collection : Window {
                 m.polygon_height=std::max(1,int(std::lround(280.*view.h/shown_rows())));   // (collection) the rows shown
             }
         }
+        // (collection) T2.5K: the light synth in place of the Remaster stars (vlm_layer.h), started on first use
+        m.vlm=0;
+        if(m.remaster && settings::Num("t2k_vlm",0)!=0){
+            auto& vlm=t2k_vlm::layer();
+            if(!vlm.tried && !vlm.start())menu::Toast(vlm.error.empty()?"Light synth failed to start":vlm.error.c_str(),SDL_GetTicksNS());
+            if(vlm.running){
+                m.vlm=float(std::clamp(settings::Num("t2k_vlm_bright",.6),.05,1.));
+                int ww=0,wh=0;
+                if(SDL_GetWindowSizeInPixels(window,&ww,&wh) && wh>0)vlm.side=t2k_vlm::side_for(float(ww)/float(wh));
+            }
+        }
         if(!m.remaster)return;
         auto read=[](const char* key,double value,double lo,double hi){return float(std::clamp(settings::Num(key,value),lo,hi));};
         m.particle=read("remaster_particle_size",1.4,.5,3);
@@ -146,6 +157,7 @@ struct Collection : Window {
             interleaved.push_back(sample.right);
         }
         volume::Put(stream,interleaved.data(),interleaved.size());
+        t2k_vlm::layer().push(interleaved.data(),samples.size(),mix_rate);   // (collection) T2.5K: the light synth hears T2K
     }
     CollectionCrt crt;
     int crt_graphics=-1;
@@ -281,6 +293,7 @@ struct Collection : Window {
         if(menu::IsOpen()){pause_menu(memory);pad=pads::Current();}
         if(quit)return;
         memory.effects.spatial=settings::Num("t2k_spatial_audio",1)!=0;
+        t2k_vlm::layer().level=memory.read_word(0x83ee);   // (collection) T2.5K: cwave, the light synth's effect
         memory.effects.limit_effects(settings::Num("t2k_two_effects",0)!=0);
         const bool duel=memory.read_word(0xe99e)!=0;
         if(memory.read_word(0xe384)==2 || duel){

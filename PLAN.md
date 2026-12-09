@@ -1279,6 +1279,20 @@ Steps:
    (Lightsynth vlm_fx::Dark). Small.
 5. Owner tunes by eye: effects per level, how bright before the web is hard to read, title / bonus rounds / warp.
 First playable: about 1-2 sessions (mostly step 3). Start in a fresh session.
+FIRST TRY (2026-12-09, owner: "victory lap"): steps 1-4 in a first form.
+- src/vlm = Lightsynth's native VLM as at its 88d2f7c (17 .cpp + headers, its MIT-0 LICENSE), library t2kn_vlm.
+  Not yet checked frame-for-frame against Lightsynth's vlm.exe (step 1's check).
+- app/vlm_layer.h: core from VirtualLightMachine.jag (game\ beside the exe, the exe's folder, the cartridge's folder);
+  the engine on its OWN THREAD at 60 Hz (the Deck's main thread is full); T2K's mixed sound (music + effects, before
+  volume) resampled to 44.1 kHz -> Push (<= 3 frames kept); SetWide from the window's aspect; effect per level =
+  cwave ($83ee) stepping by 7 through banks 1-8 minus the dark six.
+- triangle_gpu.h: Remaster only. Photons with role starfield (bonus / warp, programs 0x81a526 / 0x81afae sel 3) AND
+  star_plane (gameplay stars, 0x81f6a2 sel 1) are not drawn; draw_vlm after the scan: a copy of the picture, the VLM
+  added where the picture is dark (under=(1-4*max(rgb))^2) so the bonus ground / web / HUD stay; faded in 0.4 s while
+  stars are being hidden (last 250 ms), out when they stop (title has none). Goes through CRT / CRT++ as the picture.
+- Menu (Remaster): "Light synth (VLM-1)" Off / In place of stars (t2k_vlm), brightness 0.05-1 (t2k_vlm_bright, 0.6).
+Shots (logs-userdata states): gameplay, bonus round, CRT++, title fine. NOT measured: VLM thread cost on the Deck
+(Lightsynth: 1.4-1.6 ms a frame at 16:10-16:9 on this PC). Open for the owner: brightness, effects per level, warp.
 
 ## VLM-1 Mode plan (owner 2026-12-01: instead of Neon - "period accurate, like T3K is")
 Idea: Jeff Minter's Virtual Light Machine (VLM-1, the Jaguar CD's built-in light synth, 1994) as a live background in

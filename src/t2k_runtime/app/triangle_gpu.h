@@ -11,6 +11,7 @@
 #include "gpu_timer.h"
 #include <d3d11_1.h>
 #include "shader_compiler.h"   // (collection) Microsoft's compiler under Proton too
+#include "vlm_layer.h"         // (collection) T2.5K: the light synth in place of the stars
 #include <wrl/client.h>
 #include <cmath>
 #include <cstring>
@@ -43,6 +44,7 @@ public:
         bool enhanced_crt=false,remaster=false,bolt_glow=true,light_trails=false;
         float particle=1.4f,spawn=2.5f,bolt=2.f,shot_glow=.5f,shot_size=.5f,power_floor=.7f,power_glow=1.f,line=1.5f;
         unsigned polygon_width=0,polygon_height=0,polygon_samples=4;
+        float vlm=0;   // (collection) T2.5K: the light synth's brightness in place of the Remaster stars (0 = stars)
     } materials;
 private:
     Ptr<ID3D11ShaderResourceView> glow_texture_,disc_texture_;
@@ -685,6 +687,7 @@ float4 pixel(float4 p:SV_Position):SV_Target{
         context_->IASetInputLayout(nullptr);context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         context_->VSSetShader(scan_vs_.Get(),nullptr,0);context_->PSSetShader(scan_ps_.Get(),nullptr,0);
         context_->PSSetShaderResources(0,7,srvs);context_->Draw(3,0);
+        if(!draw_vlm(*picture,d))return {};
         picture->has_raster=materials.enhanced_crt;
         if(materials.enhanced_crt){
             if(!picture->raster_texture && (FAILED(device_->CreateTexture2D(&d,nullptr,&picture->raster_texture)) ||
@@ -1049,6 +1052,81 @@ float4 main(float4 pos:SV_Position):SV_Target{uint c=tex.Load(int3(int2(pos.xy)+
         page.bottom=std::max(page.bottom,h);return true;
     }
 private:
+    // (collection) T2.5K: the light synth's newest picture laid under the scanned picture: it shows only where the
+    // game's picture is dark (a copy of it read back in the pass), so the web, enemies, HUD and the bonus ground stay
+    // as they are. Faded in while stars are being hidden and out when they stop (the title).
+    Ptr<ID3D11Texture2D> vlm_texture_,vlm_under_;Ptr<ID3D11ShaderResourceView> vlm_srv_,vlm_under_srv_;
+    Ptr<ID3D11PixelShader> vlm_ps_;Ptr<ID3D11SamplerState> vlm_sampler_;
+    Ptr<ID3D11Buffer> vlm_params_;
+    uint64_t vlm_version_=0;int vlm_width_=0;float vlm_fade_=0;long long vlm_last_ns_=0;
+    bool draw_vlm(Picture& picture,const D3D11_TEXTURE2D_DESC& desc){
+        const unsigned width=desc.Width,height=desc.Height;
+        auto& layer=t2k_vlm::layer();
+        const long long now=t2k_vlm::now_ns();
+        const float dt=vlm_last_ns_?float(std::min(now-vlm_last_ns_,100000000ll))/1e9f:0;vlm_last_ns_=now;
+        const bool want=materials.vlm>0 && layer.running && now-layer.last_stars_ns<250000000ll;
+        vlm_fade_=std::clamp(vlm_fade_+(want?dt:-dt)/.4f,0.f,1.f);
+        if(materials.vlm<=0 || !layer.running)vlm_fade_=0;
+        if(vlm_fade_<=0)return true;
+        if(!vlm_ps_){
+            // under = the game's light: max channel; the synth fades out over the first quarter of brightness
+            constexpr char program[]=R"(
+Texture2D vlm:register(t0);Texture2D game:register(t1);SamplerState s:register(s0);
+cbuffer Params:register(b0){float4 k;};
+float4 pixel(float4 pos:SV_Position):SV_Target{
+    float4 g=game.Load(int3(pos.xy,0));
+    float light=max(g.r,max(g.g,g.b));
+    float under=saturate(1-light*4);under*=under;
+    return float4(g.rgb+vlm.Sample(s,pos.xy/k.yz).rgb*k.x*under,g.a);
+})";
+            Ptr<ID3DBlob> ps;
+            D3D11_SAMPLER_DESC sd{};sd.Filter=D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+            sd.AddressU=sd.AddressV=sd.AddressW=D3D11_TEXTURE_ADDRESS_CLAMP;sd.MaxLOD=D3D11_FLOAT32_MAX;
+            D3D11_BUFFER_DESC bd{};bd.ByteWidth=16;bd.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
+            if(!fullscreen_vertex() ||
+               FAILED(D3DCompile(program,sizeof(program)-1,nullptr,nullptr,nullptr,"pixel","ps_5_0",0,0,&ps,nullptr)) ||
+               FAILED(device_->CreatePixelShader(ps->GetBufferPointer(),ps->GetBufferSize(),nullptr,&vlm_ps_)) ||
+               FAILED(device_->CreateSamplerState(&sd,&vlm_sampler_)) ||
+               FAILED(device_->CreateBuffer(&bd,nullptr,&vlm_params_)))return false;
+        }
+        {
+            std::lock_guard lock(layer.picture_mutex);
+            if(layer.version!=vlm_version_ && layer.width>0 && layer.picture.size()>=size_t(layer.width)*240){
+                if(layer.width!=vlm_width_){
+                    D3D11_TEXTURE2D_DESC t{};t.Width=unsigned(layer.width);t.Height=240;t.MipLevels=t.ArraySize=1;
+                    t.Format=DXGI_FORMAT_B8G8R8X8_UNORM;t.SampleDesc.Count=1;t.BindFlags=D3D11_BIND_SHADER_RESOURCE;
+                    if(FAILED(device_->CreateTexture2D(&t,nullptr,vlm_texture_.ReleaseAndGetAddressOf())) ||
+                       FAILED(device_->CreateShaderResourceView(vlm_texture_.Get(),nullptr,vlm_srv_.ReleaseAndGetAddressOf())))return false;
+                    vlm_width_=layer.width;
+                }
+                context_->UpdateSubresource(vlm_texture_.Get(),0,nullptr,layer.picture.data(),unsigned(layer.width)*4,0);
+                vlm_version_=layer.version;
+            }
+        }
+        if(!vlm_srv_)return true;
+        if(vlm_under_){D3D11_TEXTURE2D_DESC have;vlm_under_->GetDesc(&have);
+            if(have.Width!=width || have.Height!=height){vlm_under_.Reset();vlm_under_srv_.Reset();}}
+        if(!vlm_under_){
+            auto u=desc;u.BindFlags=D3D11_BIND_SHADER_RESOURCE;
+            if(FAILED(device_->CreateTexture2D(&u,nullptr,&vlm_under_)) ||
+               FAILED(device_->CreateShaderResourceView(vlm_under_.Get(),nullptr,&vlm_under_srv_)))return false;
+        }
+        context_->OMSetRenderTargets(0,nullptr,nullptr);
+        context_->CopyResource(vlm_under_.Get(),picture.texture.Get());
+        context_->OMSetRenderTargets(1,picture.rtv.GetAddressOf(),nullptr);
+        const float params[4]={materials.vlm*vlm_fade_,float(width),float(height),0};
+        context_->UpdateSubresource(vlm_params_.Get(),0,nullptr,params,0,0);
+        ID3D11ShaderResourceView* none[7]{};context_->PSSetShaderResources(0,7,none);
+        context_->PSSetShader(vlm_ps_.Get(),nullptr,0);
+        context_->PSSetConstantBuffers(0,1,vlm_params_.GetAddressOf());
+        context_->PSSetSamplers(0,1,vlm_sampler_.GetAddressOf());
+        ID3D11ShaderResourceView* both[2]={vlm_srv_.Get(),vlm_under_srv_.Get()};
+        context_->PSSetShaderResources(0,2,both);
+        context_->Draw(3,0);
+        context_->PSSetShaderResources(0,7,none);
+        context_->PSSetShader(scan_ps_.Get(),nullptr,0);
+        return true;
+    }
     bool fullscreen_vertex(){
         if(scan_vs_)return true;
         constexpr char source[]="float4 main(uint id:SV_VertexID):SV_Position{return float4(id==1?3:-1,id==2?-3:1,0,1);}";
@@ -1147,10 +1225,13 @@ private:
         if(materials.remaster && !init_emissive_blend())return false;
         std::vector<std::pair<unsigned,unsigned>> star_ranges;
         photons_.clear();photons_.reserve(stars.size());
+        bool hid_stars=false;
         for(const auto& p:stars){
             float weight=p.weight;
             unsigned shade=p.colour&255;
             const auto colour=palette[p.colour>>8];
+            // (collection) T2.5K: the stars hidden, the light synth shown where they were (vlm_layer.h)
+            if(materials.remaster && materials.vlm>0 && (p.role==DrawRole::starfield || p.role==DrawRole::star_plane)){hid_stars=true;continue;}
             if(materials.remaster){
                 if(p.role==DrawRole::starfield)weight=-weight;
                 else{
@@ -1170,6 +1251,7 @@ private:
             }
             photons_.push_back({p.x,p.y,weight,colour|(shade<<24)});
         }
+        if(hid_stars)t2k_vlm::layer().last_stars_ns=t2k_vlm::now_ns();
         std::vector<std::pair<unsigned,unsigned>> web_ranges;
         for(const auto& b:beams){
             const unsigned first=unsigned(glow_vertices_.size());
