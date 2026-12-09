@@ -8,6 +8,8 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
@@ -37,6 +39,11 @@ inline int side_for(float aspect){
 
 // The effects in play: banks 1-9 without the near-black ones and the owner's vetoes (below). Names: Lightsynth vlm_fx.
 struct Effect{int bank,effect;};
+// (owner, 2026-12-09: "play will also affect the background") the claw's left / right movement is the VLM's d-pad
+// (its interactor, VLM mode). Measured (every effect, same music, a direction held 3 s vs none): 34 of 81 effects
+// follow it, nearly all on left / right only; these few follow only up / down, so for them the claw's left / right
+// is sent as up / down. (1-7 Orange Bloom: up 55 vs right 6; 1-9 Ember Pentagram: up 14, right 0.)
+inline bool steers_vertically(Effect e){return e.bank==0 && (e.effect==7 || e.effect==9);}
 inline std::string effect_name(Effect e){
     static const char* const names[9][9]={
         {"Pink Star Mandala","Blue Flower Wheel","Jewelled Kaleidoscope","Violet Starburst","Cyan Diamond Rings",
@@ -89,6 +96,7 @@ struct Layer{
     std::atomic<long long> last_stars_ns{0};      // the renderer: when stars were last hidden
     std::atomic<bool> bonus{false};               // a bonus round: its own stars, no light synth (owner: chill)
     std::atomic<int> chosen{0};                   // the effect shown (index in effects())
+    std::atomic<int> steer{0};                    // the claw moving: -1 one way, 1 the other, 0 still (the d-pad)
     // The newest picture (0x00RRGGBB, width x 240)
     std::mutex picture_mutex;
     std::vector<uint32_t> picture;
@@ -113,6 +121,10 @@ struct Layer{
         if(vlm_cart::Build(jag,&info,&error).empty())return false;
         core_=std::move(info.core);
         chosen=random_effect(level_random_,-1);
+        // (tests) T2KN_VLM_EFFECT=B-E: always that effect (if in the list)
+        if(const char* f=std::getenv("T2KN_VLM_EFFECT"))
+            for(size_t i=0;i<effects().size();++i)
+                if(std::to_string(effects()[i].bank+1)+"-"+std::to_string(effects()[i].effect)==f){chosen=int(i);fixed_=true;}
         const auto first=effects()[size_t(chosen.load())];
         if(!engine_.Start(core_,first.bank,first.effect,&error))return false;
         shown_level_=level;
@@ -154,6 +166,7 @@ private:
     vlm_engine::Engine engine_;
     std::vector<uint8_t> core_;
     int shown_level_=-1;
+    bool fixed_=false,steered_=false;
     std::mt19937 random_{std::random_device{}()},level_random_{std::random_device{}()};   // (Y: main thread; levels: worker)
     std::atomic<int> want_{0};
     std::atomic<unsigned> want_seq_{0};
@@ -174,13 +187,20 @@ private:
             if(Clock::now()>next+std::chrono::milliseconds(100))next=Clock::now();
             const int l=level;
             int select=-1;
-            if(l!=shown_level_){select=random_effect(level_random_,chosen);shown_level_=l;}
+            if(l!=shown_level_ && !fixed_){select=random_effect(level_random_,chosen);shown_level_=l;}
             if(want_seq_!=taken_seq_){taken_seq_=want_seq_;select=want_;}
             if(select>=0){const auto e=effects()[size_t(select)];engine_.Select(e.bank,e.effect);chosen=select;}
             if(side!=engine_.Side())engine_.SetWide(side);
             {std::lock_guard lock(audio_mutex_);taken_.swap(audio_);audio_.clear();}
             if(!taken_.empty())engine_.Push(taken_.data(),taken_.size()/2);
             taken_.clear();
+            {
+                const bool vertical=steers_vertically(effects()[size_t(chosen.load())]);
+                const int s=steer;
+                engine_.SetVlmMode();
+                engine_.SetPad(s<0?(vertical?vlm_pad::kUp:vlm_pad::kLeft):s>0?(vertical?vlm_pad::kDown:vlm_pad::kRight):0);
+                if(s && !steered_){steered_=true;std::fprintf(stderr,"light synth: steered by the claw\n");}
+            }
             std::string why;
             if(!engine_.Frame(&why)){error=why;continue;}
             std::lock_guard lock(picture_mutex);

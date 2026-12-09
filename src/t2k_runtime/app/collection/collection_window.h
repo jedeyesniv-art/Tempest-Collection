@@ -295,21 +295,49 @@ struct Collection : Window {
     bool reroll_test(){static const char* e=SDL_getenv("T2KN_VLM_REROLL");static bool done=false;
         if(!e || done || refreshes<uint64_t(SDL_atoi(e)))return false;done=true;return true;}
     // (tests) T2KN_PRESS=R:fn,... (fn = fire / jump / zap / option / pause / camera): that function held for 4
-    // refreshes from refresh R, as a keyboard key would be
+    // refreshes from refresh R, as a keyboard key would be; R-E:fn holds it from R to E. left / right: the stick
+    // pushed that way (bits 30 / 31, taken out before the controls see them)
     uint32_t press_test(){
         static const char* e=SDL_getenv("T2KN_PRESS");
         if(!e)return 0;
-        static const char* names[]={"","fire","jump","zap","option","pause","camera"};
+        static const char* names[]={"","fire","jump","zap","option","pause","camera","left","right"};
         uint32_t bits=0;
         for(const char* p=e;*p;){
             const auto at=uint64_t(SDL_atoi(p));
             const char* colon=SDL_strchr(p,':');if(!colon)break;
+            const char* dash=SDL_strchr(p,'-');
+            const auto until=dash && dash<colon?uint64_t(SDL_atoi(dash+1))+1:at+4;
             const char* end=SDL_strchr(colon,',');
             const std::string name(colon+1,end?end:colon+1+SDL_strlen(colon+1));
-            for(int f=1;f<7;++f)if(name==names[f] && refreshes>=at && refreshes<at+4)bits|=1u<<(f+controls::kKeyBit);
+            for(int f=1;f<9;++f)if(name==names[f] && refreshes>=at && refreshes<until)
+                bits|=f==7?1u<<30:f==8?1u<<31:1u<<(f+controls::kKeyBit);
             if(!end)break;p=end+1;
         }
         return bits;
+    }
+    // (collection) T2.5K: the claw's movement steers the light synth (vlm_layer.h steers_vertically). The claw's
+    // lane position (16.16) is read each refresh; it moves at the game's rate, so a direction is held 100 ms after
+    // the last step. Wraps on closed webs.
+    int32_t last_claw_pos=0;GameAddress last_claw=0;int steer_dir=0;long long steer_ns=0;
+    void steer_light_synth(GameMemory& memory){
+        auto& layer=t2k_vlm::layer();
+        if(!layer.running)return;
+        const auto claw=memory.read_long(0xcb08);
+        const bool active=memory.read_long(0xe374)==0x80f05e && !memory.read_word(0xe9b6) && !memory.read_word(0xe854) &&
+            claw && claw+64<GameMemory::ram_size && memory.read_word(claw+54)==16;
+        const auto now=t2k_vlm::now_ns();
+        if(active){
+            const auto pos=int32_t(memory.read_long(claw+16));
+            if(claw==last_claw && pos!=last_claw_pos){
+                int64_t d=int64_t(pos)-last_claw_pos;
+                const int64_t span=int64_t(memory.read_word(0xc990))<<16;
+                if(memory.read_word(0xdb3e) && span){if(d>span/2)d-=span;else if(d<-span/2)d+=span;}
+                if(d){steer_dir=d>0?1:-1;steer_ns=now;}
+            }
+            last_claw_pos=pos;
+        }
+        last_claw=active?claw:0;
+        layer.steer=active && now-steer_ns<100000000?steer_dir:0;
     }
     void sample_input(GameMemory& memory,ControllerMatrix& ports) override {
         pump();
@@ -321,6 +349,7 @@ struct Collection : Window {
         if(quit)return;
         memory.effects.spatial=settings::Num("t2k_spatial_audio",1)!=0;
         t2k_vlm::layer().level=memory.read_word(0x83ee);   // (collection) T2.5K: cwave, the light synth's effect
+        steer_light_synth(memory);
         memory.effects.limit_effects(settings::Num("t2k_two_effects",0)!=0);
         const bool duel=memory.read_word(0xe99e)!=0;
         if(memory.read_word(0xe384)==2 || duel){
@@ -328,7 +357,8 @@ struct Collection : Window {
             if(locked)pad=locked;
             else multiplayer_primary=pad?SDL_GetGamepadID(pad):0;
         }else multiplayer_primary=0;
-        const auto raw=controls::Held(pad)|press_test();
+        const auto test=press_test();
+        const auto raw=controls::Held(pad)|(test&~(3u<<30));
         blocked&=raw;
         const auto held=raw&~blocked;
         const auto pressed=held&~previous;
@@ -356,6 +386,8 @@ struct Collection : Window {
         const bool bonus=bonus_motion_picture(memory) && !memory.read_word(0xe9b6);
         t2k_vlm::layer().bonus=bonus_motion_picture(memory);   // (collection) T2.5K: no light synth in bonus rounds
         input.stick=read_pad(ports.pads[0],pad,in_menu?held&~2u:held,true,!bonus);
+        if(test>>30&1)input.stick.lx=-1;
+        if(test>>31&1)input.stick.lx=1;
         auto* other=pads::Other(pad);
         second_input.stick=read_pad(ports.pads[1],other,other?controls::Held(other)&0xffff:0,false);
         if(duel)second_input.stick.lx=-second_input.stick.lx;
