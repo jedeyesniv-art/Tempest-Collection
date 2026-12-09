@@ -82,6 +82,7 @@ struct Collection : Window {
             if(!vlm.tried && !vlm.start())menu::Toast(vlm.error.empty()?"Light synth failed to start":vlm.error.c_str(),SDL_GetTicksNS());
             if(vlm.running){
                 m.vlm=float(std::clamp(settings::Num("t2k_vlm_bright",1.),.05,1.));
+                m.web_clear=float(std::clamp(settings::Num("t2k_web_clear",30.),0.,90.)/100);
                 int ww=0,wh=0;
                 if(SDL_GetWindowSizeInPixels(window,&ww,&wh) && wh>0)vlm.side=t2k_vlm::side_for(float(ww)/float(wh));
             }
@@ -322,6 +323,8 @@ struct Collection : Window {
     void steer_light_synth(GameMemory& memory){
         auto& layer=t2k_vlm::layer();
         if(!layer.running)return;
+        const auto routine=memory.read_long(0xe326);
+        layer.warping=!memory.read_word(0xe854) && (routine==0x80d474 || routine==0x80d4d4);   // web departure, hyperspace
         const auto claw=memory.read_long(0xcb08);
         const bool active=memory.read_long(0xe374)==0x80f05e && !memory.read_word(0xe9b6) && !memory.read_word(0xe854) &&
             claw && claw+64<GameMemory::ram_size && memory.read_word(claw+54)==16;

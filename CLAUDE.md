@@ -91,6 +91,10 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   vlm_layer.h steers_vertically: 1-7 / 1-9 get it as up / down). Probe: 34 of 81 effects follow the d-pad, nearly all
   left / right only (logs\vlm_steer). Test switches T2KN_VLM_EFFECT=B-E, T2KN_PRESS R-E:left / right.
   NOTE: plain native never runs the light synth now - test it with --t2500.
+  Then (owner): "Web translucency" slider in TEMPEST 2500 (t2k_web_clear, default 30%: the web role's fill darker) and
+  a black hole while leaving a web (routine departure / hyperspace -> layer.warping; draw_vlm: edges kept, the picture
+  drawn straight in, radius^(1-0.85p); the owner rejected a zoom-out and a swirl). The save in ud_d3d_deckcfg reaches
+  its level end ~15 s after loading (refresh ~800).
 - 2026-12-09 (night): **T2.5K first try** (PLAN.md "T2point5K plan" FIRST TRY): Lightsynth's native VLM (src/vlm) in
   place of the Remaster stars, menu "Light synth (VLM-1)". Play folder t2k_native refreshed (.2026-12-09f.bak) +
   game\VirtualLightMachine.jag added (from C:\Lightsynth). Owner to try on the Deck (VLM thread cost unmeasured).

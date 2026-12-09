@@ -96,6 +96,7 @@ struct Layer{
     std::atomic<long long> last_stars_ns{0};      // the renderer: when stars were last hidden
     std::atomic<bool> bonus{false};               // a bonus round: its own stars, no light synth (owner: chill)
     std::atomic<int> chosen{0};                   // the effect shown (index in effects())
+    std::atomic<bool> warping{false};             // leaving a web (departure, hyperspace): the picture pulls away
     std::atomic<int> steer{0};                    // the claw moving: -1 one way, 1 the other, 0 still (the d-pad)
     // The newest picture (0x00RRGGBB, width x 240)
     std::mutex picture_mutex;

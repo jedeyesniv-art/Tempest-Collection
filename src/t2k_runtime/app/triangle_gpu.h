@@ -45,6 +45,7 @@ public:
         float particle=1.4f,spawn=2.5f,bolt=2.f,shot_glow=.5f,shot_size=.5f,power_floor=.7f,power_glow=1.f,line=1.5f;
         unsigned polygon_width=0,polygon_height=0,polygon_samples=4;
         float vlm=0;   // (collection) T2.5K: the light synth's brightness in place of the Remaster stars (0 = stars)
+        float web_clear=0;   // (collection) T2.5K: the web's fill this much darker, so more light synth shows through
     } materials;
 private:
     Ptr<ID3D11ShaderResourceView> glow_texture_,disc_texture_;
@@ -1058,7 +1059,7 @@ private:
     Ptr<ID3D11Texture2D> vlm_texture_,vlm_under_;Ptr<ID3D11ShaderResourceView> vlm_srv_,vlm_under_srv_;
     Ptr<ID3D11PixelShader> vlm_ps_;Ptr<ID3D11SamplerState> vlm_sampler_;
     Ptr<ID3D11Buffer> vlm_params_;
-    uint64_t vlm_version_=0;int vlm_width_=0;float vlm_fade_=0;long long vlm_last_ns_=0;
+    uint64_t vlm_version_=0;int vlm_width_=0;float vlm_fade_=0,vlm_pull_=0;long long vlm_last_ns_=0;
     bool draw_vlm(Picture& picture,const D3D11_TEXTURE2D_DESC& desc){
         const unsigned width=desc.Width,height=desc.Height;
         auto& layer=t2k_vlm::layer();
@@ -1067,22 +1068,37 @@ private:
         const bool want=materials.vlm>0 && layer.running && !layer.bonus && now-layer.last_stars_ns<250000000ll;
         vlm_fade_=std::clamp(vlm_fade_+(want?dt:-dt)/.4f,0.f,1.f);
         if(materials.vlm<=0 || !layer.running)vlm_fade_=0;
+        // (owner) leaving a web: the light synth falls into a black hole (k.w below) - in over 1.2 s, out over 0.8 s
+        vlm_pull_=std::clamp(vlm_pull_+(layer.warping?dt/1.2f:-dt/.8f),0.f,1.f);
         if(vlm_fade_<=0)return true;
         if(!vlm_ps_){
             // under = the game's light: max channel; the synth fades out over the first quarter of brightness
             constexpr char program[]=R"(
 Texture2D vlm:register(t0);Texture2D game:register(t1);SamplerState s:register(s0);
-cbuffer Params:register(b0){float4 k;};
+cbuffer Params:register(b0){float4 k;float4 v;};
 float4 pixel(float4 pos:SV_Position):SV_Target{
     float4 g=game.Load(int3(pos.xy,0));
     float light=max(g.r,max(g.g,g.b));
     float under=saturate(1-light*4);under*=under;
-    return float4(g.rgb+vlm.Sample(s,pos.xy/k.yz).rgb*k.x*under,g.a);
+    float2 uv=pos.xy/k.yz;
+    // (owner) leaving a web, a black hole (k.w 0..1, eased): the edges stay where they are and the picture is drawn
+    // straight in towards the centre - each point shows what lies further out along its own line (radius^(1-0.85p),
+    // 1 at the corners); no swirl (owner)
+    float p=k.w*k.w*(3-2*k.w);
+    float2 aspect=float2(k.y/k.z,1);
+    float2 d=(uv-.5)*aspect;
+    float edge=length(.5*aspect);
+    float r=length(d)/edge;
+    if(p>0 && r>0){
+        d*=pow(r,-.85*p);
+        uv=.5+d/aspect;
+    }
+    return float4(g.rgb+vlm.Sample(s,uv).rgb*k.x*under,g.a);
 })";
             Ptr<ID3DBlob> ps;
             D3D11_SAMPLER_DESC sd{};sd.Filter=D3D11_FILTER_MIN_MAG_MIP_LINEAR;
             sd.AddressU=sd.AddressV=sd.AddressW=D3D11_TEXTURE_ADDRESS_CLAMP;sd.MaxLOD=D3D11_FLOAT32_MAX;
-            D3D11_BUFFER_DESC bd{};bd.ByteWidth=16;bd.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
+            D3D11_BUFFER_DESC bd{};bd.ByteWidth=32;bd.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
             if(!fullscreen_vertex() ||
                FAILED(D3DCompile(program,sizeof(program)-1,nullptr,nullptr,nullptr,"pixel","ps_5_0",0,0,&ps,nullptr)) ||
                FAILED(device_->CreatePixelShader(ps->GetBufferPointer(),ps->GetBufferSize(),nullptr,&vlm_ps_)) ||
@@ -1114,7 +1130,7 @@ float4 pixel(float4 pos:SV_Position):SV_Target{
         context_->OMSetRenderTargets(0,nullptr,nullptr);
         context_->CopyResource(vlm_under_.Get(),picture.texture.Get());
         context_->OMSetRenderTargets(1,picture.rtv.GetAddressOf(),nullptr);
-        const float params[4]={materials.vlm*vlm_fade_,float(width),float(height),0};
+        const float params[8]={materials.vlm*vlm_fade_,float(width),float(height),vlm_pull_,0,0,0,0};
         context_->UpdateSubresource(vlm_params_.Get(),0,nullptr,params,0,0);
         ID3D11ShaderResourceView* none[7]{};context_->PSSetShaderResources(0,7,none);
         context_->PSSetShader(vlm_ps_.Get(),nullptr,0);
@@ -1187,7 +1203,8 @@ float4 pixel(float4 pos:SV_Position):SV_Target{
                 bottom=std::max(bottom,p.y+.5f);left=std::min(left,p.x+page.padding);right=std::max(right,p.x+page.padding+1);top=std::min(top,p.y);
                 const auto chroma=tri.multicolour?tri.vertex_chroma[i]:tri.chroma;
                 const auto hue=tempest2000::decode_jaguar_colour((unsigned(chroma)<<8)|255);
-                const float value=p.shade/(255.f*255.f);
+                float value=p.shade/(255.f*255.f);
+                if(materials.vlm>0 && tri.role==tempest2000::DrawRole::web)value*=1-materials.web_clear;
                 vertices_.push_back({2*(p.x+page.padding+.5f)/width-1,1-2*(p.y+.5f)/height,
                                      hue.red*value,hue.green*value,hue.blue*value});
             }

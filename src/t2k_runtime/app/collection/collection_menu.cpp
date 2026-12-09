@@ -78,6 +78,8 @@ void Install(bool from_launcher,bool enhanced_available,bool tempest2500) {
   // (collection) TEMPEST 2500: Jeff Minter's VLM-1 light synth in place of the stars (VirtualLightMachine.jag); its
   // own launcher choice, so only its brightness here
   if (tempest2500) p.Number("Light synth brightness", "t2k_vlm_bright", 0.05, 1.0, 0.05, "%.2f", 1.0);
+  // (owner) the web's fill made more see-through, on top of how it is already (the fill's colour this much darker)
+  if (tempest2500) p.Number("Web translucency", "t2k_web_clear", 0, 90, 5, "%.0f%%", 30);
   p.Sub("Fine-tune remaster");
   p.Number("Beam width", "remaster_line_width", .5, 5, .1, "%.1f", 1.5)->when = rem;
   p.Number("Particle size (x original)", "remaster_particle_size", 0.5, 3.0, 0.1, "%.1f", 1.4)->when = rem;
