@@ -369,7 +369,8 @@ std::vector<fs::path> T4KFolders(const fs::path& own) {
   return out;
 }
 
-// Tempest 4000's helper (src/t4k/xinput_proxy.cpp): xinput1_4.dll + xinput1_3.dll into its program folders.
+// Tempest 4000's helper (src/t4k/xinput_proxy.cpp): xinput1_4.dll + xinput1_3.dll into its program folders, and its
+// settings (spinner / mouse) into t4k_helper.txt beside each program (no file: the helper's defaults, as these).
 std::string PrepareT4K(const fs::path& base, const fs::path& own = {}) {
   const std::vector<fs::path> dirs = T4KFolders(own);
   if (dirs.empty()) return "";
@@ -380,6 +381,17 @@ std::string PrepareT4K(const fs::path& base, const fs::path& own = {}) {
         if (fs::exists(from / dll) && !CopyIfDifferent(from / dll, dir / dll))
           return "could not copy the helper into Tempest 4000's folder";
     break;
+  }
+  char cfg[160];
+  std::snprintf(cfg, sizeof(cfg), "# Written by the Tempest Collection launcher.\nmouse = %.2f\nmouse_reverse = %d\n",
+                settings::Num("t4k_mouse", 1), settings::Num("t4k_mouse_reverse", 0) != 0 ? 1 : 0);
+  for (const fs::path& dir : dirs) {
+    const fs::path file = dir / "t4k_helper.txt";
+    if (ReadFile(file) == cfg) continue;
+    FILE* f = _wfopen(file.c_str(), L"wb");
+    if (!f) return "could not write t4k_helper.txt";
+    std::fwrite(cfg, 1, std::strlen(cfg), f);
+    std::fclose(f);
   }
   // Under Proton (the Deck): no music - the game plays Tracks_xwma when it is there, and Proton can't decode xWMA. The
   // Win7-8 build also has the music as ADPCM WAVs (Tracks_adpcm), used when Tracks_xwma is missing (ProtonDB, owner
@@ -1566,6 +1578,13 @@ int main(int argc, char** argv) {
     p.Button("Delete the original disc image", kDeleteIso, true)->when = [&] { return disc_iso && disc_nuz; };
     p.Button("Ask about the disc again on start", kAskDiscAgain)->when = [&] {
       return disc_iso && (settings::Num("t3k_offer_compress", 1) == 0 || settings::Num("t3k_offer_delete", 1) == 0);
+    };
+    p.Header("TEMPEST 4000");   // (its helper reads them at the game's start: t4k_helper.txt)
+    // A USB spinner / trackball / mouse turns the claw, with the pad. Mouse buttons: left fire, right jump, middle
+    // Superzapper.
+    p.Number("Spinner / mouse (0 = off)", "t4k_mouse", 0, 5, 0.05, "%.2fx", 1);
+    p.Choice("  Spinner direction", "t4k_mouse_reverse", {"0", "1"}, {"Normal", "Reversed"})->when = [] {
+      return settings::Num("t4k_mouse", 1) > 0;
     };
     p.Header("GAMES FROM OUTSIDE STEAM");   // (Amazon, GOG, a backup: the launcher runs the program itself)
     p.Button("Space Giraffe: choose its program (.exe)", kPickSG, true);

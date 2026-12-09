@@ -1452,6 +1452,35 @@ aarch64 + DXVK 2.7.1, v1.6.5)
   play tell which).
 - Keyboard: the readme says Enter = A, but keys sent from a script (focused window, Alt trick) were ignored too.
 
+### T4K spinner / mouse (2026-12-09; owner: "add mouse/spinner to T4k's helper")
+- The game has no mouse (pad via XInput ordinal 2, keyboard via window messages). Helper src/t4k/xinput_proxy.cpp
+  PatchClawStep / ClawStub / ClawMouseC. Same in both builds (field offsets equal; only data addresses differ).
+- FOUND (Win10 addresses): pad reader 0x48d8c0 -> state block [0x543f7c] (+0 buttons, +4 LX ... floats, dead zone
+  9000); it TAKES A NEW STATE ONLY WHEN dwPacketNumber CHANGES (why injected presses were "ignored" on 2026-12-07).
+  Input merge 0x406510 -> game ([0x543ec0]) + 0x21c8, stick X = [game + 0x21d0]. Claw update 0x41d8b0 (esi = claw,
+  [claw + 0x20] = game): position in lanes = double [claw + 0x28], velocity [claw + 0x40] from stick X x
+  [game + 0x7388] (-1: stick right lowers the position) or the stick's Y along the claw's angle; step = velocity x
+  [game + 0x24] (frame step in 60ths: 0.5 at 120 Hz) x ...; then wrap (closed web: [game+0x735b] & [[game+0x6474]
+  + 0xc0]) or stop at 0 / [game + 0x7384] - 1. Lane shown = int(pos + 0.5) mod count ([game + 0x10964]).
+- HOOK: the step's "cvtps2pd xmm1,xmm0 / addsd xmm1,[esi+0x28] / movsd [esi+0x28],xmm1" (unique pattern) -> ClawStub
+  adds ClawMouseC's lanes (all registers kept). 64 counts a lane x setting, travel capped at 3 lanes, spent at <= 0.75
+  lanes a 60 Hz frame, stopped at open-web ends (rest dropped), counts dropped when no claw update for 0.15 s.
+  Mouse: raw input on the game window (CreateWindowExA import hooked, window subclassed). Buttons into XInput: left
+  A (fire), middle B (Superzapper), right RT (jump), on the first connected pad; no pad: after a mouse button press a
+  pad of just those buttons stands in on user 0 (so a mouse-only player gets through the menus). Own packet numbers.
+- Settings: launcher menu TEMPEST 4000 "Spinner / mouse (0 = off)" t4k_mouse (default 1), "Spinner direction"
+  t4k_mouse_reverse -> PrepareT4K writes t4k_helper.txt (mouse = / mouse_reverse =) beside each program. No file
+  (started from Steam directly) = on, 1x.
+- Test switches: T4K_TEST_PAD=T:what[:len],... (a b x y lb rb start back up down left right, lx= / ly=, mdx=N one-shot
+  mouse counts, mleft / mright / mmid; only mouse steps = no pad) + claw position log; T4K_TEST_DUMP=T,... (game
+  object dumps). Runs with the test copy logs\t4k_test write the owner's Documents\Tempest4000_Savedata: back it up
+  (logs\t4k_savebackup2) and restore. Title ~10 s, A at 11 / 14 / 17 -> play ~19 s (level 1, 24 lanes, closed).
+- CHECKED: 64 = 1.000 lane, same way as stick right; -128 = 2 back; 640 = 3 (cap); 32 = half (stays); level 3
+  (open): stops at 13.99 (the game's own end), leftover dropped, 64 back answers at once; mouse-only: menus by left
+  button, fire, Superzapper (logs\t4k_shots\s2_sheet.png); settings file 0.5x reversed / off read.
+- NOT TESTED: a real mouse / spinner by hand, a real pad + mouse buttons together, jump (needs the power-up), the
+  Win7-8 build and Proton / the Deck (raw input there), bonus rounds / warp (the claw update's other states skip us).
+
 ### T81 spinner / mouse (2026-12-07; owner: "mouse / spinner controls for Tempest and Tubes")
 - Tubes is a version of t81.exe, so one change covers both. As T2K's: relative mouse X (USB spinners are mice), SDL
   relative mode while on and the menu is closed, counts gathered across presents and handed to the first emulated frame;
