@@ -1297,7 +1297,8 @@ Owner (Deck): "unbearably sick". Then: Option (Y) in play = another effect at ra
 its name, kept until the next level; T2KN_VLM_REROLL=N tests); bonus rounds keep their own stars, no VLM (owner:
 "more chill as intended"; bonus_motion_picture -> Layer::bonus).
 Then each level's effect at random too (owner: "a fun mode"; random_effect, never the one shown; also on loading a
-state). NEXT (owner, later): a list of effects to veto - filter effects().
+state). Owner's VETO list (2026-12-09): 3-2 3-4 4-1 4-5 9-5 9-6 + all of bank 10 -> bank 9's other seven
+now in; pool = banks 1-9 minus the dark six and the vetoes = 69 effects (vlm_layer.h effects()).
 
 ## VLM-1 Mode plan (owner 2026-12-01: instead of Neon - "period accurate, like T3K is")
 Idea: Jeff Minter's Virtual Light Machine (VLM-1, the Jaguar CD's built-in light synth, 1994) as a live background in

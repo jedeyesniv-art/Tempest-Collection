@@ -31,10 +31,10 @@ inline int side_for(float aspect){
     return std::clamp((cols-326+1)/2,0,vlm_engine::Engine::kMaxSide);
 }
 
-// The effects in play: banks 1-8 without the near-black ones (Lightsynth vlm_fx::Dark). Names: Lightsynth vlm_fx.
+// The effects in play: banks 1-9 without the near-black ones and the owner's vetoes (below). Names: Lightsynth vlm_fx.
 struct Effect{int bank,effect;};
 inline std::string effect_name(Effect e){
-    static const char* const names[8][9]={
+    static const char* const names[9][9]={
         {"Pink Star Mandala","Blue Flower Wheel","Jewelled Kaleidoscope","Violet Starburst","Cyan Diamond Rings",
          "Golden Lattice","Orange Bloom","Green Fireflies","Ember Pentagram"},
         {"Purple Star Blades","Spark Scatter","Red Moth","Blue Lotus Pool","Pink Sunwheel","Neon Horizon",
@@ -50,14 +50,18 @@ inline std::string effect_name(Effect e){
         {"Fountain Glow","Twisting Ribbon","Rose Cross","Dot Whirlwind","Phoenix Wings","Fire Cross",
          "Rising Streams","Blue Pinwheel","Golden Quartet"},
         {"Amethyst Fronds","Sunflower Rays","Neon Eye","Dust Storm","Spirograph Rings","Pink Mosaic","Lace Wings",
-         "Pinwheel Knot","Cyan Knotwork"}};
+         "Pinwheel Knot","Cyan Knotwork"},
+        {"Stardust","Night Lattice","Ghost Mandala","Ghost Web","Deep Night","Midnight","Violet X","Faint Dust",
+         "Shard Mirror"}};
     return std::to_string(e.bank+1)+"-"+std::to_string(e.effect)+"  "+names[e.bank][e.effect-1];
 }
 inline const std::vector<Effect>& effects(){
     static const std::vector<Effect> list=[]{
         std::vector<Effect> l;
-        const Effect dark[]={{2,1},{5,1},{1,3},{0,9},{5,6},{6,8}};   // 3-1 6-1 2-3 1-9 6-6 7-8
-        for(int b=0;b<8;++b)for(int e=1;e<=9;++e)
+        // Left out: the near-black six (Lightsynth vlm_fx::Dark: 3-1 6-1 2-3 1-9 6-6 7-8) and the owner's vetoes
+        // (2026-12-09: 3-2 3-4 4-1 4-5 9-5 9-6, and all of bank 10 - the Jaguar logo over the effect, never offered).
+        const Effect dark[]={{2,1},{5,1},{1,3},{0,9},{5,6},{6,8},{2,2},{2,4},{3,1},{3,5},{8,5},{8,6}};
+        for(int b=0;b<9;++b)for(int e=1;e<=9;++e)
             if(std::none_of(std::begin(dark),std::end(dark),[&](const Effect& d){return d.bank==b && d.effect==e;}))
                 l.push_back({b,e});
         return l;
