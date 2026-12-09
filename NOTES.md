@@ -1490,6 +1490,13 @@ aarch64 + DXVK 2.7.1, v1.6.5)
   way ([claw + 0x40]), so with the mouse alone the position went below 0 (-1.6 logged: a negative lane). The helper
   now wraps closed webs itself by the game's lap ([game + 0x7384] + 1 = 23.99 on level 1). Checked: uncapped 8 - 10 ->
   21.99, + 20 -> 18.00; 15 lanes/s = 0.125 an update at 120 Hz; 45 as before.
+- MOUSE BUTTONS + ATARI VIDEO (owner, same evening): launcher "  Mouse 1 (left)" .. "  Mouse 5 (side, forward)"
+  (t4k_mouse_left / right / middle / x1 / x2 = fire / jump / zap / pause / menu / none; defaults fire, jump, zap,
+  none, none) -> mouse_left = ... in t4k_helper.txt; the helper presses A / RT / B / LB / X. "Skip the Atari video"
+  t4k_skip_intro -> skip_intro: the game plays Assets\Atari.mp4 with MFPCreateMediaPlayer (0x490872) in its FIRST
+  window (that is why it makes two); on failure (js 0x4909c8) it destroys it and makes the game window, as after the
+  video - the helper fails it on purpose. Title at ~6 s instead of ~10. Checked: video gone (white video frames at
+  2 / 4 s without the setting), left = zap / right = fire in play (logs\t4k_shots\rm_sheet.png).
 - NOT TESTED: a real mouse / spinner by hand, a real pad + mouse buttons together, jump (needs the power-up), the
   Win7-8 build and Proton / the Deck (raw input there), bonus rounds / warp (the claw update's other states skip us).
 

@@ -196,8 +196,9 @@ game leaves off its list, e.g. 4K at 120 Hz). Hold Shift while it starts to get 
 Configure Keyboard). It writes a small log, t4k_autostart.log, next to the game's program.
 
 It also adds spinner / mouse controls (USB spinners are mice): moving the mouse left / right turns the claw (64
-counts a lane), mouse left = fire, middle = Superzapper, right = jump. Speed and direction: the launcher's settings
-(Back > TEMPEST 4000), kept in t4k_helper.txt next to the game's program ("mouse = 0" turns it off).
+counts a lane), mouse 1 (left) = fire, mouse 2 (right) = jump, mouse 3 (middle) = Superzapper. Speed, direction,
+top speed, what each mouse button does, and skipping the Atari video at the start: the launcher's settings (Back >
+TEMPEST 4000), kept in t4k_helper.txt next to the game's program ("mouse = 0" turns the mouse off).
 
 The Tempest Collection launcher copies them into place itself each time it starts Tempest 4000 (Windows and the Steam
 Deck). On the Deck Proton still needs the launch option below, set once in Steam.

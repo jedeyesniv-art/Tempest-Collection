@@ -37,6 +37,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "launcher_sound.h"
@@ -382,11 +383,15 @@ std::string PrepareT4K(const fs::path& base, const fs::path& own = {}) {
           return "could not copy the helper into Tempest 4000's folder";
     break;
   }
-  char cfg[200];
-  std::snprintf(cfg, sizeof(cfg),
-                "# Written by the Tempest Collection launcher.\nmouse = %.2f\nmouse_reverse = %d\nmouse_top_speed = %.0f\n",
+  char nums[200];
+  std::snprintf(nums, sizeof(nums), "mouse = %.2f\nmouse_reverse = %d\nmouse_top_speed = %.0f\nskip_intro = %d\n",
                 settings::Num("t4k_mouse", 1), settings::Num("t4k_mouse_reverse", 0) != 0 ? 1 : 0,
-                settings::Num("t4k_mouse_speed", 45));
+                settings::Num("t4k_mouse_speed", 45), settings::Num("t4k_skip_intro", 0) != 0 ? 1 : 0);
+  std::string text = std::string("# Written by the Tempest Collection launcher.\n") + nums;
+  for (const auto& [key, def] : {std::pair<const char*, const char*>{"mouse_left", "fire"}, {"mouse_right", "jump"},
+                                 {"mouse_middle", "zap"}, {"mouse_x1", "none"}, {"mouse_x2", "none"}})
+    text += std::string(key) + " = " + settings::Str(std::string("t4k_") + key, def) + "\n";
+  const char* cfg = text.c_str();
   for (const fs::path& dir : dirs) {
     const fs::path file = dir / "t4k_helper.txt";
     if (ReadFile(file) == cfg) continue;
@@ -1582,6 +1587,7 @@ int main(int argc, char** argv) {
       return disc_iso && (settings::Num("t3k_offer_compress", 1) == 0 || settings::Num("t3k_offer_delete", 1) == 0);
     };
     p.Header("TEMPEST 4000");   // (its helper reads them at the game's start: t4k_helper.txt)
+    p.Choice("Skip the Atari video", "t4k_skip_intro", {"0", "1"}, {"Off", "On"});
     // A USB spinner / trackball / mouse turns the claw, with the pad. Mouse buttons: left fire, right jump, middle
     // Superzapper.
     p.Number("Spinner / mouse (0 = off)", "t4k_mouse", 0, 5, 0.05, "%.2fx", 1);
@@ -1591,6 +1597,15 @@ int main(int argc, char** argv) {
     p.Choice("  Top speed", "t4k_mouse_speed", {"15", "30", "45", "60", "90", "0"},
              {"15 lanes/s", "30 lanes/s", "45 lanes/s", "60 lanes/s", "90 lanes/s", "Uncapped"})->def_value = "45";
     p.items.back().when = t4k_mouse_on;
+    // What each mouse button does (the helper presses the game's own pad buttons for it).
+    for (const auto& [label, key, def] :
+         {std::tuple<const char*, const char*, const char*>{"  Mouse 1 (left)", "t4k_mouse_left", "fire"},
+          {"  Mouse 2 (right)", "t4k_mouse_right", "jump"}, {"  Mouse 3 (middle)", "t4k_mouse_middle", "zap"},
+          {"  Mouse 4 (side, back)", "t4k_mouse_x1", "none"}, {"  Mouse 5 (side, forward)", "t4k_mouse_x2", "none"}}) {
+      p.Choice(label, key, {"fire", "jump", "zap", "pause", "menu", "none"},
+               {"Fire", "Jump", "Superzapper", "Pause", "Menu", "Nothing"})->def_value = def;
+      p.items.back().when = t4k_mouse_on;
+    }
     p.Header("GAMES FROM OUTSIDE STEAM");   // (Amazon, GOG, a backup: the launcher runs the program itself)
     p.Button("Space Giraffe: choose its program (.exe)", kPickSG, true);
     p.Button("  Space Giraffe: use Steam's again", kSteamSG)->when = [] { return !settings::Str("sg_exe", "").empty(); };

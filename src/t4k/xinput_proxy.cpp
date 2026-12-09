@@ -170,7 +170,22 @@ INT_PTR WINAPI HookDialogBoxParamW(HINSTANCE inst, LPCWSTR tmpl, HWND parent, DL
 HWND WINAPI HookCreateWindowExA(DWORD ex, LPCSTR cls, LPCSTR name, DWORD style, int x, int y, int w, int h,
                                 HWND parent, HMENU menu, HINSTANCE inst, LPVOID param);
 
-// Points the exe's imports of user32!DialogBoxParamW and CreateWindowExA at our hooks.
+// The Atari video at the start (Assets\\Atari.mp4): the game plays it with MFPlay in its first window, and when
+// MFPCreateMediaPlayer fails it goes straight on - destroys that window and makes the game's (the path it takes after
+// the video). With skip_intro = 1 it fails on purpose.
+using MFPCreate = HRESULT(WINAPI*)(LPCWSTR, BOOL, DWORD, void*, HWND, void**);
+MFPCreate g_real_mfp = nullptr;
+bool g_skip_intro_setting();
+HRESULT WINAPI HookMFPCreateMediaPlayer(LPCWSTR url, BOOL start, DWORD opts, void* cb, HWND w, void** player) {
+  if (g_skip_intro_setting()) {
+    Log("Atari video skipped\n");
+    if (player) *player = nullptr;
+    return E_FAIL;
+  }
+  return g_real_mfp(url, start, opts, cb, w, player);
+}
+
+// Points the exe's imports of user32!DialogBoxParamW, CreateWindowExA and MFPlay!MFPCreateMediaPlayer at our hooks.
 void HookImport() {
   auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
   auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
@@ -178,7 +193,8 @@ void HookImport() {
   const auto& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
   int hooked = 0;
   for (auto* imp = reinterpret_cast<IMAGE_IMPORT_DESCRIPTOR*>(base + dir.VirtualAddress); imp->Name; ++imp) {
-    if (_stricmp(reinterpret_cast<char*>(base + imp->Name), "USER32.dll") != 0) continue;
+    const char* dll = reinterpret_cast<char*>(base + imp->Name);
+    if (_stricmp(dll, "USER32.dll") != 0 && _stricmp(dll, "MFPlay.DLL") != 0) continue;
     auto* names = reinterpret_cast<IMAGE_THUNK_DATA*>(base + (imp->OriginalFirstThunk ? imp->OriginalFirstThunk
                                                                                        : imp->FirstThunk));
     auto* slots = reinterpret_cast<IMAGE_THUNK_DATA*>(base + imp->FirstThunk);
@@ -190,6 +206,9 @@ void HookImport() {
       if (std::strcmp(fn, "DialogBoxParamW") == 0) {
         g_real_dialog = reinterpret_cast<decltype(&DialogBoxParamW)>(slots->u1.Function);
         hook = reinterpret_cast<ULONG_PTR>(&HookDialogBoxParamW);
+      } else if (std::strcmp(fn, "MFPCreateMediaPlayer") == 0) {
+        g_real_mfp = reinterpret_cast<MFPCreate>(slots->u1.Function);
+        hook = reinterpret_cast<ULONG_PTR>(&HookMFPCreateMediaPlayer);
       } else if (std::strcmp(fn, "CreateWindowExA") == 0) {
         g_real_create = reinterpret_cast<decltype(&CreateWindowExA)>(slots->u1.Function);
         hook = reinterpret_cast<ULONG_PTR>(&HookCreateWindowExA);
@@ -204,7 +223,7 @@ void HookImport() {
       ++hooked;
     }
   }
-  if (hooked < 2) Log("user32 imports: %d of 2 hooked\n", hooked);
+  if (hooked < 3) Log("imports: %d of 3 hooked\n", hooked);
 }
 
 // ---- Full 16:9 width on narrower screens ("Vert+"; 2026-12-07, a player: the fourth warp gem was cut off on the Deck's
@@ -510,6 +529,13 @@ int g_stick_factor_off = 0x7388;   // (read from the code)
 double g_mouse_rate = 1.0;         // lanes per 64 counts; 0 = off
 bool g_mouse_reverse = false;
 double g_mouse_top_speed = 45;  // lanes a second; 0 = uncapped
+// What each mouse button does (left, right, middle, side "back" X1, side "forward" X2): t4k_helper.txt
+// mouse_left = fire / jump / zap / pause / menu / none (launcher CONTROLS), defaults left fire, right jump, middle zap.
+enum MouseAction { kNone, kFire, kJump, kZap, kPause, kMenu };
+const char* const kActionNames[] = {"none", "fire", "jump", "zap", "pause", "menu"};
+const char* const kButtonKeys[] = {"mouse_left", "mouse_right", "mouse_middle", "mouse_x1", "mouse_x2"};
+int g_mouse_action[5] = {kFire, kJump, kZap, kNone, kNone};
+bool g_skip_intro = false;         // skip_intro = 1: no Atari video at the start
 volatile LONG g_mouse_dx = 0;      // counts since the last claw update
 volatile LONG g_mouse_buttons = 0; // 1 left, 2 right, 4 middle
 bool g_mouse_pressed_once = false; // a mouse button seen: may stand in for a pad
@@ -519,6 +545,8 @@ double g_claw_add = 0;
 HWND g_game_window = nullptr;
 LONG g_raw_events = 0;
 
+bool g_skip_intro_setting() { return g_skip_intro; }
+
 void ReadHelperSettings() {
   wchar_t path[MAX_PATH];
   GetModuleFileNameW(nullptr, path, MAX_PATH);
@@ -526,9 +554,14 @@ void ReadHelperSettings() {
   if (FILE* f = _wfopen(path, L"r")) {
     char line[256];
     while (std::fgets(line, sizeof(line), f)) {
-      char key[64] = {};
-      double v = 0;
-      if (std::sscanf(line, " %63[a-z_] = %lf", key, &v) != 2) continue;
+      char key[64] = {}, text[64] = {};
+      if (std::sscanf(line, " %63[a-z0-9_] = %63[a-z0-9.-]", key, text) != 2) continue;
+      const double v = std::atof(text);
+      for (int b = 0; b < 5; ++b)
+        if (std::strcmp(key, kButtonKeys[b]) == 0)
+          for (int a = 0; a < 6; ++a)
+            if (std::strcmp(text, kActionNames[a]) == 0) g_mouse_action[b] = a;
+      if (std::strcmp(key, "skip_intro") == 0) g_skip_intro = v != 0;
       if (std::strcmp(key, "mouse") == 0) g_mouse_rate = std::max(0.0, std::min(5.0, v));
       if (std::strcmp(key, "mouse_reverse") == 0) g_mouse_reverse = v != 0;
       if (std::strcmp(key, "mouse_top_speed") == 0) g_mouse_top_speed = std::max(0.0, std::min(1000.0, v));
@@ -540,6 +573,9 @@ void ReadHelperSettings() {
         g_mouse_top_speed);
   else
     Log("spinner / mouse: %.2fx%s, uncapped\n", g_mouse_rate, g_mouse_reverse ? ", reversed" : "");
+  Log("mouse buttons: left %s, right %s, middle %s, side %s / %s; Atari video %s\n", kActionNames[g_mouse_action[0]],
+      kActionNames[g_mouse_action[1]], kActionNames[g_mouse_action[2]], kActionNames[g_mouse_action[3]],
+      kActionNames[g_mouse_action[4]], g_skip_intro ? "skipped" : "shown");
 }
 
 // The lanes to add to this update's claw step. Runs on the game thread, from ClawStub.
@@ -697,6 +733,10 @@ LRESULT CALLBACK GameWindowProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
       if (f & RI_MOUSE_RIGHT_BUTTON_UP) b &= ~2;
       if (f & RI_MOUSE_MIDDLE_BUTTON_DOWN) b |= 4;
       if (f & RI_MOUSE_MIDDLE_BUTTON_UP) b &= ~4;
+      if (f & RI_MOUSE_BUTTON_4_DOWN) b |= 8;
+      if (f & RI_MOUSE_BUTTON_4_UP) b &= ~8;
+      if (f & RI_MOUSE_BUTTON_5_DOWN) b |= 16;
+      if (f & RI_MOUSE_BUTTON_5_UP) b &= ~16;
       if (b & ~g_mouse_buttons) g_mouse_pressed_once = true;
       InterlockedExchange(&g_mouse_buttons, b);
       if (++g_raw_events == 1) Log("spinner / mouse: first mouse input\n");
@@ -728,14 +768,23 @@ HWND WINAPI HookCreateWindowExA(DWORD ex, LPCSTR cls, LPCSTR name, DWORD style, 
   return wnd;
 }
 
-// The mouse's buttons in an XInput state (A, B, right trigger).
+// The mouse's buttons in an XInput state, by their actions: fire = A, jump = right trigger, Superzapper = B,
+// pause = LB, menu = X (the game's own pad layout).
 void AddMouseButtons(BYTE* p, int mb) {
   WORD buttons;
   std::memcpy(&buttons, p + 4, 2);
-  if (mb & 1) buttons |= 0x1000;   // left: A = fire
-  if (mb & 4) buttons |= 0x2000;   // middle: B = Superzapper
+  for (int b = 0; b < 5; ++b) {
+    if (!(mb & (1 << b))) continue;
+    switch (g_mouse_action[b]) {
+      case kFire: buttons |= 0x1000; break;
+      case kZap: buttons |= 0x2000; break;
+      case kMenu: buttons |= 0x4000; break;
+      case kPause: buttons |= 0x0100; break;
+      case kJump: p[7] = 255; break;
+      default: break;
+    }
+  }
   std::memcpy(p + 4, &buttons, 2);
-  if (mb & 2) p[7] = 255;          // right: right trigger = jump
 }
 
 }  // namespace

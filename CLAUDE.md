@@ -85,6 +85,8 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   swipe moved the claw. Play folder helper DLLs refreshed again (.2026-12-09b.bak).
   Then: "Top speed" setting (15-90 lanes/s, default 45, or Uncapped) + the claw wrapped by the helper on closed
   webs (it went below lane 0 with the mouse alone). Play folder launcher + helper refreshed (.2026-12-09n / c.bak).
+  Then: mouse buttons remappable (launcher, 5 buttons: fire / jump / zap / pause / menu / nothing) + "Skip the
+  Atari video" (MFPCreateMediaPlayer failed on purpose). Play folder refreshed (.2026-12-09o / d.bak).
 - 2026-12-09 (late night): Frogacuda's small patch (logs\frog_patch6\frog.diff) applied as sent: game-over swirl
   drawn like the title logo (smooth, was blocky / doubled), mouse in bonus rounds (relative mode; L = down, R = up),
   Direct analog stick = thrust in bonus rounds (steering slider hidden then), psychedelic bonus feedback preview.
