@@ -186,6 +186,9 @@ Gains: true per-picture motion at 120 Hz (no blend lag), no ROM addresses, nothi
   mixed cells joined after; composite_is_local -> a frame needing a page read-back is redrawn on one thread (never
   seen). Scan here: title 0.96 -> 0.71 ms, play 0.44 -> 0.32. composite's insert -> push_backs. Pictures identical
   (5 screens). Symbols: logs\deck_sample3. Not measured: the level select screen itself (no state for it).
+  DECK SAMPLE 3 (logs\deck_sample3\t2k_native_deck3.log, 19 reports, no crash): owner - "Gameplay is super solid
+  now", title 70-80 (fine, seen briefly). DECK CPU WORK DONE FOR NOW. Left if ever needed: the two 2 MB RAM snapshots
+  per picture, GameMemory::readable. Owner to remove the T2KN_SAMPLE launch option.
   2026-12-09 DECK REPORT on the v3 merge (crashes on the third warp pyramid, a ring, a save; 3 then 4 HUD pyramids
   after a load; slow title 50-60 fps, bonus 60 fps ~10 s, Excellent ~70): (1) CRASH = DXVK on one ClearView of ~1900
   rects (a half-scale light page's erase skipped erase_many because unit != scale). Reproduced with the DXVK dlls in
