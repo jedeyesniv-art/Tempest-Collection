@@ -81,6 +81,8 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   title scan -35% CPU; Deck sample 1 -> scan_gpu table in 3 bands; sample 2 (title 70-80, play ~90, level select heavy)
   -> frame scan pixels on 3 threads. Play folder t2k_native refreshed (.2026-12-09e.bak; symbols logs\deck_sample3).
   Deck sample 3: owner "Gameplay is super solid now", title 70-80 (fine) - Deck CPU work done for now.
+  Zip for Frogacuda: dist\T2K-Native-for-Frogacuda-v4-2026-12-09.zip (exe + t2k_d3dcompiler.dll + source with a
+  standalone CMakeLists, built from the zip; diff vs frog-t2k-v3; not sent by us).
 - 2026-12-09 (later): owner's Deck report on v3 -> fixed the DXVK crash (one ClearView of ~1900 rects on a light page;
   reproduced with logs\dxvk_run) + HUD pyramids after a load (3 then 4); 192-cell history strip dropped; 5 old logs kept.
   Play folder t2k_native refreshed (.2026-12-09b.bak). Open: the Deck's game step 13-15 ms (CPU; PLAN.md "DECK REPORT").
