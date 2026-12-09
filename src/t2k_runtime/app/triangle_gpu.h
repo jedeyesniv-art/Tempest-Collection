@@ -247,7 +247,8 @@ float4 solidPixel(P p):SV_Target{return materialPixel(p);}
     Ptr<ID3D11Texture2D> erase_texture_;
     Ptr<ID3D11ShaderResourceView> erase_srv_;
     std::vector<uint8_t> erase_mask_;
-    bool erase_many(Target& target,unsigned scale,unsigned padding,std::span<const tempest2000::PageRect> areas){
+    // (collection) unit = the areas' pixels per cell, scale = the target's (a half-scale light page differs).
+    bool erase_many(Target& target,unsigned unit,unsigned scale,unsigned padding,std::span<const tempest2000::PageRect> areas){
         if(!erase_ps_){
             constexpr char shader[]=R"(Texture2D<uint> mask:register(t0);
 float4 main(float4 p:SV_Position):SV_Target{
@@ -266,7 +267,8 @@ float4 main(float4 p:SV_Position):SV_Target{
         erase_mask_.assign(384*281,0);
         tempest2000::PageRect bounds{384,280,0,0};
         for(auto r:areas){
-            const unsigned l=r.left/scale,t=r.top/scale,h=r.bottom/scale,w=r.right/scale-l;
+            const unsigned l=r.left/unit,t=r.top/unit,h=std::min(r.bottom/unit,280u),w=std::min(r.right/unit,384u)-std::min(l,384u);
+            if(l>=384 || t>=h)continue;
             for(unsigned y=t;y<h;++y)std::fill_n(erase_mask_.data()+384*y+l,w,uint8_t(1));
             bounds.left=std::min(bounds.left,l);bounds.top=std::min(bounds.top,t);
             bounds.right=std::max(bounds.right,l+w);bounds.bottom=std::max(bounds.bottom,h);
@@ -423,13 +425,16 @@ float4 main(float4 pos:SV_Position):SV_Target{
             if(lights)lights->erase(areas);
             if(raster)raster->erase(areas);
             GPU_TIME(erase);
-            if(unit==scale && areas.size()>8 && std::none_of(areas.begin(),areas.end(),[](auto r){return r.viewport_width;}) &&
-               owner.erase_many(target,scale,padding,areas))return;
+            if(areas.size()>8 && std::none_of(areas.begin(),areas.end(),[](auto r){return r.viewport_width;}) &&
+               owner.erase_many(target,unit,scale,padding,areas))return;
             const float blank[4]{};
             std::vector<D3D11_RECT> rects;
             rects.reserve(areas.size());
             for(auto area:areas)if(const auto r=own(area);true)rects.push_back({LONG(r.viewport_width?0:r.left+padding*scale),LONG(r.top),LONG(r.viewport_width?columns()*scale:r.right+padding*scale),LONG(r.bottom)});
-            owner.context1_->ClearView(target.view.Get(),blank,rects.data(),UINT(rects.size()));
+            // (collection) In batches: DXVK (the Steam Deck) crashed on one ClearView of ~1900 rectangles (a light
+            // page in the bonus round, 2026-12-09).
+            for(size_t at=0;at<rects.size();at+=64)
+                owner.context1_->ClearView(target.view.Get(),blank,rects.data()+at,UINT(std::min<size_t>(64,rects.size()-at)));
         }
         void read(const std::function<void(const uint32_t*,size_t)>& consume)override{
             flatten_text();

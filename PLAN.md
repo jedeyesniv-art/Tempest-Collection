@@ -163,6 +163,15 @@ Gains: true per-picture motion at 120 Hz (no blend lag), no ROM addresses, nothi
   game step ~15 ms; in play a few "world" 18-24 ms = particles on the CPU). Owner: "largely holds 90 in gameplay, some
   drops but not many" - done for now. Next if wanted: a longer FRAMETIMES log on a busy level (world / particles);
   the CRT main pass (1.9 ms on the Deck).
+  2026-12-09 DECK REPORT on the v3 merge (crashes on the third warp pyramid, a ring, a save; 3 then 4 HUD pyramids
+  after a load; slow title 50-60 fps, bonus 60 fps ~10 s, Excellent ~70): (1) CRASH = DXVK on one ClearView of ~1900
+  rects (a half-scale light page's erase skipped erase_many because unit != scale). Reproduced with the DXVK dlls in
+  logs\dxvk_run (bonus state aa4, load + save: 6 of 6 crashed, old build too = likely the 2026-12-08 Deck crash). Fix:
+  erase_many takes the areas' unit and the target's scale; ClearView in batches of 64. 0 crashes after. (2) PYRAMIDS:
+  restore_hud_pyramids looked at x 320 / 352; they sit at 320, 288, 256 (352-(2-remaining)*32) - fixed. (3) The 192-cell
+  history strip removed (title shots identical without it; title GPU back to the old build's). Bonus GPU 0.77 -> 0.60
+  ms here. (4) runlog keeps 5 old logs (the crash reports were overwritten). OPEN: the Deck's game step ('session')
+  13-15 ms on the title and in this log (PC 1.5 ms; also in DECK LOG 4, so not new) - needs a CPU profile on the Deck.
   2026-12-09 FROGACUDA'S AA FIX (his Source.zip, built on our v3 zip; NOT merged whole - it also undid the wide title,
   the 231-line screen height, HUD pyramids after a load, Excellent threads, nearest scale, CRT pre-passes, light half
   scale, bonus steering / height, test hooks). Taken: pages are never multisampled; only the polygons are, in their

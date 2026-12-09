@@ -38,8 +38,6 @@ public:
     unsigned side_margin=0;
     unsigned feedback_margin()const;
     void set_side_margin(unsigned);
-    void widen_page(GameAddress base);   // (collection) to feedback_margin (a wide history)
-    void narrow_pages();                 // (collection) back to side_margin
     void extend_line(GameAddress data,int first_x,unsigned start_pixel,unsigned bitmap_width,unsigned margin,std::span<GameAddress> line) const;
     bool stars=true,web=true,solid_models=true;
     explicit NativeBuffers(unsigned scale):scale_(scale){}

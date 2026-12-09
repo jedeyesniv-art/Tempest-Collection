@@ -525,8 +525,7 @@ void NativeBuffers::store_picture(GameAddress base,unsigned rows,const FrameImag
     }
     if(gpu_pages && image.gpu){
         auto& p=*page(base);
-        if(!p.gpu)p.gpu=triangle_renderer->create_viewport_page(scale_,wide?feedback_margin():side_margin);   // (collection)
-        else if(wide)widen_page(base);
+        if(!p.gpu)p.gpu=triangle_renderer->create_viewport_page(scale_,side_margin);
         if(p.gpu){
             prepare_page(p,true);
             if(triangle_renderer->store_page(*p.gpu,*image.gpu,width*scale_,image.height,origin)){
@@ -545,22 +544,8 @@ void NativeBuffers::store_picture(GameAddress base,unsigned rows,const FrameImag
         if(!surface.occupied[i]){surface.occupied[i]=1;++surface.used;}
     }
 }
-// (collection) A wide feedback history (the title's swirl, the melt) keeps at least 192 cells either side, as our wide
-// history did: each pass pulls picture in from beyond the edges, so with only the visible margin the swirl's left
-// edge drew black (Remaster's wide title, 2026-12-09). The history's pages are widened while it runs (widen_page)
-// and narrowed back to the visible margin after (narrow_pages), so play keeps the narrow pages.
 unsigned NativeBuffers::feedback_margin()const{
-    return side_margin?std::max(side_margin,192u):0;
-}
-void NativeBuffers::widen_page(GameAddress base){
-    const int n=index(base);
-    if(n<0 || base!=bases[n] || !triangle_renderer || !triangle_renderer->wide_pages())return;
-    auto& p=pages_[n];
-    if(p.gpu && p.gpu->margin()<feedback_margin()){prepare_page(p,false);p.gpu=p.gpu->reframe(feedback_margin());}
-}
-void NativeBuffers::narrow_pages(){
-    if(!triangle_renderer || !triangle_renderer->wide_pages())return;
-    for(auto& p:pages_)if(p.gpu && p.gpu->margin()>side_margin){prepare_page(p,false);p.gpu=p.gpu->reframe(side_margin);}
+    return side_margin;
 }
 void NativeBuffers::set_side_margin(unsigned margin){
     if(margin==side_margin)return;

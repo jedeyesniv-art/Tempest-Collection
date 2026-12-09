@@ -89,7 +89,6 @@ void CartridgeRuntime::display_refresh(){
         buffers_->solid_models=output_.enhanced_models();
         buffers_->stars=output_.enhanced_stars();buffers_->web=output_.enhanced_web();
         const auto callback=memory_.read_long(0xe400);
-        if(!uses_feedback_history(callback))buffers_->narrow_pages();   // (collection) a wide history's pages done
         if(uses_feedback_history(callback)){
             const auto list=memory_.ram_bytes(0xeb20,uint32_t(feedback_list_.size()));
             std::copy(list.begin(),list.end(),feedback_list_.begin());
@@ -340,7 +339,6 @@ bool CartridgeRuntime::history_pass(GameMemory& m,GameAddress src,GameAddress ds
     // (collection) wide_title: the title's history wide too (Remaster)
     const bool wide=buffers_->side_margin && (m.read_long(0xe400)!=0x803f04 || output_.wide_title());
     step.scale=buffers_->scale();
-    if(wide){buffers_->widen_page(src);buffers_->widen_page(dst);}   // (collection) feedback_margin
     buffers_->export_picture(m,src,rows,step.source,wide);
     buffers_->export_picture(m,dst,rows,step.prior,wide);
     step.callback=m.read_long(0xe400);
@@ -647,17 +645,20 @@ void CartridgeRuntime::load_state(std::span<const uint8_t> data){
 // the memory (no game state or timing changes); their RAM pixels cleared so no stair edges show under them.
 void CartridgeRuntime::restore_hud_pyramids(){
     if(!buffers_ || !buffers_->gpu_pages || !buffers_->triangle_renderer || !buffers_->solid_models)return;
-    const auto remaining=memory_.read_word(0xe8c4);
-    if(remaining>1 && remaining!=0xffff)return;   // none earned this level
+    const auto remaining=int16_t(memory_.read_word(0xe8c4));   // 2 at a level's start, -1 once the third is taken
+    if(remaining>1 || remaining<-1)return;   // none earned this level
     constexpr GameAddress overlay=0x50000;
     constexpr unsigned top=5,rows=26,cols=35,pitch=384*2;
-    const auto drawn=[&](unsigned cx){
+    const auto drawn=[&](unsigned cx){   // the pyramid's middle columns hold pixels
         for(unsigned y=top;y<top+rows;++y)
-            for(auto b:memory_.ram_bytes(overlay+y*pitch+(cx-17)*2,cols*2))if(b)return true;
+            for(auto b:memory_.ram_bytes(overlay+y*pitch+(cx-3)*2,7*2))if(b)return true;
         return false;
     };
+    // draw_score_overlay puts the one just earned at 352-(2-remaining)*32: the first at 320, then 288, then 256.
+    // (2026-12-09: this looked at 320 and 352 - the 320 one's edge reached the 352 test, so a load showed a phantom
+    // third pyramid and left the real 288 one as raw pixels; the owner's "3, then 4".)
     std::vector<unsigned> centres;
-    for(unsigned cx:{320u,352u})if(drawn(cx))centres.push_back(cx);   // the two places (352-(2-remaining)*32)
+    for(int r=1;r>=remaining;--r)if(const unsigned cx=unsigned(352-(2-r)*32);drawn(cx))centres.push_back(cx);
     if(centres.empty())return;
     const std::vector<uint8_t> blank(cols*2);
     for(auto cx:centres){
