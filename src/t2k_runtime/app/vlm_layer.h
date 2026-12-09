@@ -64,9 +64,15 @@ inline const std::vector<Effect>& effects(){
     }();
     return list;
 }
-// A level's own effect: stepping by 7 so neighbouring levels differ and every effect comes round (66 effects; 7
-// shares no factor with 66).
-inline int effect_for_level(int level){return int((size_t(std::max(level,0))*7)%effects().size());}
+// Another effect at random, never the one shown (owner: random each level and on Y; a veto list may come later -
+// it would filter effects()).
+inline int random_effect(std::mt19937& random,int not_this){
+    const int n=int(effects().size());
+    if(not_this<0)return std::uniform_int_distribution<int>(0,n-1)(random);
+    std::uniform_int_distribution<int> pick(0,n-2);
+    int i=pick(random);if(i>=not_this)++i;
+    return i;
+}
 
 struct Layer{
     // Set by the front end
@@ -98,7 +104,7 @@ struct Layer{
         vlm_cart::Info info;
         if(vlm_cart::Build(jag,&info,&error).empty())return false;
         core_=std::move(info.core);
-        chosen=effect_for_level(level);
+        chosen=random_effect(level_random_,-1);
         const auto first=effects()[size_t(chosen.load())];
         if(!engine_.Start(core_,first.bank,first.effect,&error))return false;
         shown_level_=level;
@@ -127,9 +133,7 @@ struct Layer{
     }
     // Y in play: another effect, at random (not the one shown); it stays until the next level. Returns its name.
     std::string reroll(){
-        const int n=int(effects().size());
-        std::uniform_int_distribution<int> pick(0,n-2);
-        int i=pick(random_);if(i>=chosen)++i;
+        const int i=random_effect(random_,chosen);
         want_=i;++want_seq_;
         return effect_name(effects()[size_t(i)]);
     }
@@ -142,7 +146,7 @@ private:
     vlm_engine::Engine engine_;
     std::vector<uint8_t> core_;
     int shown_level_=-1;
-    std::mt19937 random_{std::random_device{}()};
+    std::mt19937 random_{std::random_device{}()},level_random_{std::random_device{}()};   // (Y: main thread; levels: worker)
     std::atomic<int> want_{0};
     std::atomic<unsigned> want_seq_{0};
     unsigned taken_seq_=0;
@@ -162,7 +166,7 @@ private:
             if(Clock::now()>next+std::chrono::milliseconds(100))next=Clock::now();
             const int l=level;
             int select=-1;
-            if(l!=shown_level_){select=effect_for_level(l);shown_level_=l;}
+            if(l!=shown_level_){select=random_effect(level_random_,chosen);shown_level_=l;}
             if(want_seq_!=taken_seq_){taken_seq_=want_seq_;select=want_;}
             if(select>=0){const auto e=effects()[size_t(select)];engine_.Select(e.bank,e.effect);chosen=select;}
             if(side!=engine_.Side())engine_.SetWide(side);
