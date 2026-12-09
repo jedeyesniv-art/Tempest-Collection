@@ -684,6 +684,7 @@ void CartridgeRuntime::reset_graphics(){
 }
 void CartridgeRuntime::step_foreground() {
     profile::Scope foreground(profile::Work::session);
+    profile::InSession sampled;   // (collection) T2KN_SAMPLE
     if(native_timing_ && bool(buffers_)!=output_.enhanced_graphics())configure_graphics();
     if(!booted_){boot_cartridge_session(memory_,devices_,save_,session_);booted_=true;return;}
     if(memory_.read_word(0xe366) || session_.scene==CartridgeScene::EraseRelease ||

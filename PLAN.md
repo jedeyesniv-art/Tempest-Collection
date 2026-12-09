@@ -163,6 +163,13 @@ Gains: true per-picture motion at 120 Hz (no blend lag), no ROM addresses, nothi
   game step ~15 ms; in play a few "world" 18-24 ms = particles on the CPU). Owner: "largely holds 90 in gameplay, some
   drops but not many" - done for now. Next if wanted: a longer FRAMETIMES log on a busy level (world / particles);
   the CRT main pass (1.9 ms on the Deck).
+  2026-12-09 DECK GAME STEP (13-15 ms 'session' on the Deck vs ~1-1.7 ms busy here): T2KN_SAMPLE=1 sampling profiler
+  (app/collection/sampler.h; T2KN_SAMPLE_FOR=S = a report every S s; display waits not counted; GPU read-back counts).
+  PC busy per picture: title ~1.7 ms (scan_gpu ~half: the layered title cells), play ~1 ms (scan_gpu, compose_jaguar_line,
+  the web's timing-only scanline loop), CRT shader compile once ~0.2 s. scan_gpu's map + masks now kept between
+  pictures (title busy -35%, pictures identical). No per-picture GPU read-backs (3 per state load). The 10-20x Deck gap
+  is NOT reproduced here (DXVK on this PC looks the same) -> run the sampler ON THE DECK: launch option
+  'T2KN_SAMPLE=1 T2KN_SAMPLE_FOR=20 %command%'; exe + pdb for that build kept in logs\deck_sample (symbolize there).
   2026-12-09 DECK REPORT on the v3 merge (crashes on the third warp pyramid, a ring, a save; 3 then 4 HUD pyramids
   after a load; slow title 50-60 fps, bonus 60 fps ~10 s, Excellent ~70): (1) CRASH = DXVK on one ClearView of ~1900
   rects (a half-scale light page's erase skipped erase_many because unit != scale). Reproduced with the DXVK dlls in

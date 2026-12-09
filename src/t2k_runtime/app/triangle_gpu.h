@@ -444,6 +444,7 @@ float4 main(float4 pos:SV_Position):SV_Target{
                 if(FAILED(owner.device_->CreateTexture2D(&d,nullptr,&target.read)))throw std::runtime_error("Framebuffer staging allocation failed");
             }
             owner.context_->CopyResource(target.read.Get(),target.texture.Get());
+            ++tempest2000::profile::gpu_reads;
             D3D11_MAPPED_SUBRESOURCE mapped{};
             if(FAILED(owner.context_->Map(target.read.Get(),0,D3D11_MAP_READ,0,&mapped)))throw std::runtime_error("GPU framebuffer read failed");
             try{consume(static_cast<const uint32_t*>(mapped.pData)+padding*scale,mapped.RowPitch/4);}

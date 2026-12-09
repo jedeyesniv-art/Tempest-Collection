@@ -632,20 +632,23 @@ bool NativeBuffers::scan_gpu(std::span<const uint16_t> raw,std::span<const GameA
     if(!gpu_pages)return false;
     for(auto a:bases)end_text(a);
     std::array<RasterPage*,3> layers{};
-    std::array<std::vector<uint8_t>,3> overwritten;
+    // (collection) The map and masks are kept between pictures (reused, never reallocated): building them afresh each
+    // picture was most of the Steam Deck's 13-15 ms game step on the title (T2KN_SAMPLE, 2026-12-09).
+    auto& overwritten=scan_scratch_.overwritten;
     for(unsigned n=0;n<pages_.size();++n){
         const auto& page=pages_[n];layers[n]=page.gpu.get();
+        overwritten[n].clear();
         if(!page.gpu || page.erased.empty())continue;
         // Scanout can select a newer RAM pixel directly. Avoid cloning and
         // clearing a captured texture simply to display a text overlay.
-        auto& mask=overwritten[n];mask.resize(width*height);
+        auto& mask=overwritten[n];mask.assign(width*height,0);
         for(const auto& r:page.erased){
             const unsigned x=r.left/scale_,right=r.right/scale_,bottom=r.bottom/scale_;
             for(unsigned y=r.top/scale_;y<bottom;++y)std::fill_n(mask.data()+width*y+x,right-x,uint8_t(1));
         }
     }
     if(!layers[0] && !layers[1] && !layers[2])return false;
-    std::vector<uint32_t> map(raw.size()*2);
+    auto& map=scan_scratch_.map;map.assign(raw.size()*2,0);
     // Each screen cell names either a GPU page, a block of CPU-owned detail,
     // or a transparent object over a second cell. Extras follow the map in
     // the same upload, so a small score strip never reads back the playfield.
@@ -684,7 +687,7 @@ bool NativeBuffers::scan_gpu(std::span<const uint16_t> raw,std::span<const GameA
         const auto under=(pair[0]&layered_cell)?self(self,pair[0]):descriptor(pair[0],pair[1]);
         const auto over=descriptor(pair[2],pair[3]);
         const auto at=uint32_t(map.size()/2);
-        map.insert(map.end(),{under[0],under[1],over[0],over[1]});
+        map.push_back(under[0]);map.push_back(under[1]);map.push_back(over[0]);map.push_back(over[1]);
         return {0u,layered_cell|at};
     };
     for(size_t i=0;i<raw.size();++i){

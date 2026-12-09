@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 
@@ -16,6 +17,13 @@ struct Counters {
     unsigned batches=0,stars=0,skipped=0;
 };
 inline thread_local bool active=false;
+// (collection) the game step is running (app/collection/sampler.h reads it from its own thread; set only when sampling)
+inline std::atomic<bool> in_session{false};
+inline bool sampling=false;
+inline std::atomic<unsigned> gpu_reads{0},gpu_downloads{0};   // (collection) read-backs that wait for the GPU (sampler report)
+inline std::atomic<bool> waiting{false};   // (collection) the main thread waits for the display (sampler: not counted)
+struct Waiting{bool on=sampling;Waiting(){if(on)waiting=true;}~Waiting(){if(on)waiting=false;}};
+struct InSession{bool on=sampling && !in_session.exchange(true);~InSession(){if(on)in_session=false;}};
 inline thread_local Counters counters;
 inline thread_local Work current=Work::other;
 inline thread_local Clock::time_point since;

@@ -52,6 +52,13 @@ public:
     TextSurface text_surface(GameMemory&,GameAddress);
     void resolve_all(const GameMemory&);
     bool scan_gpu(std::span<const uint16_t>,std::span<const GameAddress>,unsigned,FrameImage&,std::span<const uint32_t> mixed={});
+    // (collection) scan_gpu's working buffers, kept between pictures; a copy of the buffers (made each picture) gets
+    // empty ones, not a copy of these.
+    struct ScanScratch{
+        std::vector<uint32_t> map;std::array<std::vector<uint8_t>,3> overwritten;
+        ScanScratch()=default;ScanScratch(const ScanScratch&){}ScanScratch& operator=(const ScanScratch&){return *this;}
+        ScanScratch(ScanScratch&&)=default;ScanScratch& operator=(ScanScratch&&)=default;
+    } scan_scratch_;
     void clear(GameAddress,unsigned rows=280);
     void written(GameAddress,uint32_t);
     void readable(const GameMemory&,GameAddress,uint32_t);

@@ -223,7 +223,7 @@ struct Window : CartridgeOutput {
         require(SDL_SetRenderViewport(renderer,&overlay_area));
         overlay();
         require(SDL_SetRenderViewport(renderer,nullptr));
-        {profile::Timer timer(profile::present);GPU_TIME(present);require(SDL_RenderPresent(renderer));}
+        {profile::Timer timer(profile::present);GPU_TIME(present);profile::Waiting wait;require(SDL_RenderPresent(renderer));}
 #ifdef _WIN32
         gpu_timer::EndFrame();
 #endif

@@ -1,6 +1,7 @@
-#pragma once
+﻿#pragma once
 #ifdef _WIN32
 #include "photon_field.h"
+#include "render_profile.h"
 #include <d3d11.h>
 #include <wrl/client.h>
 namespace t2k_desktop {
@@ -19,6 +20,7 @@ namespace t2k_desktop {
             Microsoft::WRL::ComPtr<ID3D11Texture2D> read;
             if(FAILED(device->CreateTexture2D(&d,nullptr,&read)))throw std::runtime_error("Scanout staging allocation failed");
             context->CopyResource(read.Get(),texture.Get());D3D11_MAPPED_SUBRESOURCE map{};
+            ++tempest2000::profile::gpu_downloads;
             rgb.resize(size_t(d.Width)*d.Height);
             if(FAILED(context->Map(read.Get(),0,D3D11_MAP_READ,0,&map)))throw std::runtime_error("Scanout read failed");
             for(unsigned y=0;y<d.Height;++y){

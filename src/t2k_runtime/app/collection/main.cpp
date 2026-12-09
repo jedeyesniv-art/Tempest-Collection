@@ -1,6 +1,7 @@
 #include "collection_window.h"
 #include "runlog.h"
 #include "crash_report.h"
+#include "sampler.h"
 #include "crt_menu.h"
 namespace {
 std::vector<uint8_t> cartridge(const fs::path& file){
@@ -88,6 +89,7 @@ int main(int argc,char** argv){
         fs::create_directories(userdata);
         if(launcher)runlog::Start(fs::absolute(userdata),"t2k_native"); // (collection) userdata\logs\t2k_native.log
         crash_report::Install();   // (collection) a crash writes what and where to that log
+        sampler::Start();          // (collection) T2KN_SAMPLE=1: where the game step's CPU time goes
         if(std::getenv("T2KN_CRASH_TEST"))*static_cast<volatile int*>(nullptr)=1;   // (tests) the report itself
         settings::Load((userdata/"settings.txt").string());
         crt_menu::UseT2kDefaults();   // (collection) the owner's Remaster CRT++ tune
@@ -151,6 +153,7 @@ int main(int argc,char** argv){
             }
         }
         menu::SetSlotInfo({});
+        sampler::Stop();
         if(host.ft_on)std::fprintf(stderr,"frametimes: %llu pictures, %llu slow\n",(unsigned long long)host.ft_frames,(unsigned long long)host.ft_slow);
         return 0;
     }catch(const std::exception& e){

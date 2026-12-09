@@ -130,7 +130,7 @@ struct Collection : Window {
             start+=now-deadline;deadline=now;
         }
         if(!repaint_requested && now>deadline+period && now-last_picture<std::chrono::milliseconds(50))return false;
-        std::this_thread::sleep_until(deadline);
+        {profile::Waiting wait;std::this_thread::sleep_until(deadline);}   // (collection) T2KN_SAMPLE
         repaint_requested=false;last_picture=Clock::now();return true;
     }
     std::vector<int16_t> interleaved;
