@@ -74,7 +74,7 @@ struct Collection : Window {
             auto& vlm=t2k_vlm::layer();
             if(!vlm.tried && !vlm.start())menu::Toast(vlm.error.empty()?"Light synth failed to start":vlm.error.c_str(),SDL_GetTicksNS());
             if(vlm.running){
-                m.vlm=float(std::clamp(settings::Num("t2k_vlm_bright",.6),.05,1.));
+                m.vlm=float(std::clamp(settings::Num("t2k_vlm_bright",1.),.05,1.));
                 int ww=0,wh=0;
                 if(SDL_GetWindowSizeInPixels(window,&ww,&wh) && wh>0)vlm.side=t2k_vlm::side_for(float(ww)/float(wh));
             }
