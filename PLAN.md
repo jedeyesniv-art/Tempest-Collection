@@ -249,7 +249,7 @@ MERGING HIS NEW VERSION (as for T3K: frog-stable / frog-r3):
   changed (t2kn_gpu.cpp implements TriangleRasterizer + FeedbackShader), his four D3D11 specials (blade, shot,
   ground, menu warp: ported line for line), the state archive if his game data changed (old states then refused).
 
-OPEN ITEMS (owner's reports, not fixed):
+OPEN ITEMS (owner's reports) - ALL FIXED (owner, 2026-12-11; kept as history):
 - BLACK BAND AT THE TOP (owner: "cuts off a row of pixels at the top", all screens, seen in the bonus round,
   state logs\owner_bonus\bonus.state): measured at 1440x1080: the top 40 px are black in Remaster, Enhanced AND
   Original (9 Jaguar lines of 240, 4.5 px each; Original 41, hi-res 40). So it is the cartridge framing in his
@@ -1838,7 +1838,7 @@ features unless they are rebuilt.
 - T2K performance plan (above): not needed for now (Deck fine with the 60 lock); keep it for the end.
 
 ### Housekeeping
-- CLAUDE.md "Where we are" is long session history: trim it to the current state + pointers here.
+- DONE 2026-12-11: CLAUDE.md "Where we are" trimmed to the current state; the history is NOTES.md "Session history".
 - A one-command smoke test before packaging (every game boots headless to play, the launcher renders, the README
   lines come out literally) - suggested, not decided.
 
