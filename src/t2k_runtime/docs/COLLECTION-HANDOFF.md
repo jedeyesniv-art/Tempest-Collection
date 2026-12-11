@@ -29,7 +29,7 @@ Gate courses (including the psychedelic variant) accept proportional horizontal 
 
 | Overlay option | Key | Values | Default |
 |---|---|---|---|
-| Graphics | t2k_enhanced | 0 Original, 1 Enhanced | Enhanced |
+| Graphics | t2k_enhanced | 0 Original, 1 Enhanced, 2 Remaster (collection) | Remaster |
 | Frame cap | t2k_frame_cap | 0 Native refresh, 30, 60, 120 | Native refresh |
 | 3D sound | t2k_spatial_audio | 0 Off, 1 On | On |
 | Two-effect limit | t2k_two_effects | 0 up to sixteen effects, 1 up to two | Off |

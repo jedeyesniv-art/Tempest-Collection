@@ -69,7 +69,7 @@ const char kDefaults[] =
     "# Tempest 2000: jaguar (the cartridge in Virtual Jaguar, with our remaster renderer: t2k.exe), native\n"
     "# (Frogacuda's native reconstruction: t2k_native.exe) or t2500 (TEMPEST 2500: native with Jeff Minter's VLM-1\n"
     "# light synth in place of the stars; needs VirtualLightMachine.jag). UP / DOWN on its entry changes it.\n"
-    "t2k_version = jaguar\n"
+    "t2k_version = native\n"
     "\n"
     "# Tempest 3000's disc: 1 = on starting it, offer to compress the .iso (743 MB -> ~196 MB), then to delete the\n"
     "# .iso; answering no sets these to 0 (never asked again; t3k.exe plays the compressed disc when it is there).\n"
@@ -602,12 +602,12 @@ std::string TxkVersion() {   // vita, pc or vr
   return v == "pc" || v == "vr" ? v : "vita";
 }
 bool TxkPcChosen() { return TxkVersion() != "vita"; }
-// Tempest 2000: "jaguar" (t2k.exe: Virtual Jaguar + our renderer) or "native" (t2k_native.exe: Frogacuda's native
-// reconstruction, received 2026-12-08; offered when t2k_native.exe is beside the launcher).
+// Tempest 2000: "native" (default since 2.0; t2k_native.exe: Frogacuda's native
+// reconstruction, received 2026-12-08; offered when t2k_native.exe is beside the launcher) or "jaguar" (t2k.exe).
 // TEMPEST 2500 ("t2500", 2026-12-09): t2k_native.exe --t2500 - Remaster with Jeff Minter's VLM-1 light synth in place
 // of the stars (needs VirtualLightMachine.jag, mwenge's free build of the published VLM source, in game\).
 std::string T2kVersion() {
-  const std::string v = settings::Str("t2k_version", "jaguar");
+  const std::string v = settings::Str("t2k_version", "native");
   return v == "native" || v == "t2500" ? v : "jaguar";
 }
 // A key = value from another program's settings file (the PC beta's own: userdata\txkpc_settings.txt, which its
@@ -786,7 +786,7 @@ std::vector<Game> MakeGames(const fs::path& base) {
   };
   const bool txk_pc_there = !FindTxkPc(base).empty();
   for (auto& x : g) {
-    if (std::strcmp(x.id, "t2k") == 0 && (fs::exists(base / "t2k_native.exe") || T2kVersion() == "native")) {
+    if (std::strcmp(x.id, "t2k") == 0 && fs::exists(base / "t2k_native.exe")) {   // (without it: the Jaguar version)
       const std::string v = T2kVersion();
       x.variant = v == "t2500" ? "TEMPEST 2500" : v == "native" ? "NATIVE" : "JAGUAR";
       if (v != "jaguar") {
@@ -800,9 +800,9 @@ std::vector<Game> MakeGames(const fs::path& base) {
         x.args = L" --t2500";
         if (!fs::exists(base / "game" / "VirtualLightMachine.jag")) {
           x.status = "game files needed";
-          x.help = {"Needs VirtualLightMachine.jag (mwenge's free build of the VLM source,",
-                    "github.com/mwenge/vlm releases) in the game folder:", "    " + (base / "game").string(),
-                    "(or UP / DOWN: Tempest 2000 without the light synth)"};
+          x.help = {"Download VirtualLightMachine.jag from mwenge (free, built from the published",
+                    "VLM source): github.com/mwenge/vlm/releases - and put it in the game folder:",
+                    "    " + (base / "game").string(), "(or UP / DOWN: Tempest 2000 without the light synth)"};
         }
       }
     }
@@ -843,7 +843,8 @@ std::vector<Game> MakeGames(const fs::path& base) {
     else if (x.kind == Kind::Program && !fs::exists(base / x.target)) x.status = std::string(x.target) + " not found";
     else if (x.kind == Kind::Program) {
       std::string status = "game files needed";
-      if (!(x.help = MissingGameFiles(x.id, base, &status)).empty()) x.status = status;
+      // (keeps help set above, e.g. TEMPEST 2500's VirtualLightMachine.jag, when the game's own files are all there)
+      if (auto help = MissingGameFiles(x.id, base, &status); !help.empty()) { x.help = help; x.status = status; }
     }
     else if (x.kind == Kind::Steam) {
       const SteamSetup* su = nullptr;

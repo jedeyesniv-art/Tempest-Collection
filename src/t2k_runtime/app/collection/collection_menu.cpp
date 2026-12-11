@@ -66,12 +66,12 @@ void Install(bool from_launcher,bool enhanced_available,bool tempest2500) {
   p.Choice("Frame cap", "t2k_frame_cap", {"0","30","60","120"}, {"Native refresh","30","60","120"});
   // (collection) lower = less work for the graphics card (the picture and the CRT made smaller, then scaled up)
   p.Choice("Render resolution", "t2k_render_res", {"0","1440","1080","720"}, {"Screen's own","1440p","1080p","720p"});
-  auto enhanced = [enhanced_available] { return enhanced_available && settings::Num("t2k_enhanced",1)==1; };
-  auto rem = [enhanced_available]{return enhanced_available && settings::Num("t2k_enhanced",1)==2;};
+  auto enhanced = [enhanced_available] { return enhanced_available && settings::Num("t2k_enhanced",2)==1; };
+  auto rem = [enhanced_available]{return enhanced_available && settings::Num("t2k_enhanced",2)==2;};
   // (collection, Frogacuda 2026-12-09) the solid models' antialiasing (only they are antialiased); not shown under a
   // CRT, which switches it off (collection_window.h update_materials)
   p.Choice("Polygon antialiasing", "t2k_antialias", {"4","2","1"}, {"4x","2x","Off"})->when = [enhanced_available] {
-    const int g = int(settings::Num("t2k_enhanced",1));
+    const int g = int(settings::Num("t2k_enhanced",2));
     return enhanced_available && ((g==2 && settings::Num("crt",2)==0) ||
                                   (g==1 && settings::Num("t2k_solid_models",1)!=0 && settings::Num("t2k_enhanced_crt",0)!=2));
   };
@@ -100,9 +100,9 @@ void Install(bool from_launcher,bool enhanced_available,bool tempest2500) {
     for (size_t i = from; i < p.items.size(); ++i) {
       auto& item = p.items[i];
       if (item.when)
-        item.when = [shown = item.when, graphics] { return settings::Num("t2k_enhanced", 1) == graphics && shown(); };
+        item.when = [shown = item.when, graphics] { return settings::Num("t2k_enhanced", 2) == graphics && shown(); };
       else
-        item.when = [graphics] { return settings::Num("t2k_enhanced", 1) == graphics; };
+        item.when = [graphics] { return settings::Num("t2k_enhanced", 2) == graphics; };
     }
   };
   const size_t enhanced_from = p.items.size();

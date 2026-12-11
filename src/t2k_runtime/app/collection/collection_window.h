@@ -47,7 +47,7 @@ struct Collection : Window {
     unsigned monitor_millihz=0;
     Clock::time_point last_picture{};
     bool repaint_requested=true;
-    bool remaster()const{return settings::Num("t2k_enhanced",1)==2;}
+    bool remaster()const{return settings::Num("t2k_enhanced",2)==2;}
     bool wide_title()const override{return remaster();}   // (collection) owner: Remaster's title wide, as ours was
     void update_materials(){
         // (collection) TEMPEST 2500: Remaster + the light synth, held in memory only (the settings file keeps the
@@ -59,7 +59,7 @@ struct Collection : Window {
 #ifdef _WIN32
         auto& m=(private_renderer?*private_renderer:triangles).materials;
         m.remaster=remaster();
-        m.enhanced_crt=settings::Num("t2k_enhanced",1)==1 && settings::Num("t2k_enhanced_crt",0)==2;
+        m.enhanced_crt=settings::Num("t2k_enhanced",2)==1 && settings::Num("t2k_enhanced_crt",0)==2;
         m.light_trails=m.remaster && settings::Num("crt",2)==2 && settings::Num("t2k_trail_layers",1)!=0;
         // (collection, Frogacuda 2026-12-09) Polygon antialiasing, live: off under a CRT (it brings the picture down to
         // the old lines, so the AA can't be seen). T2KN_MSAA=4/2/1 overrides (tests).
@@ -109,7 +109,7 @@ struct Collection : Window {
         else if(mode && mode->refresh_rate>0)hz=mode->refresh_rate;
         monitor_millihz=unsigned(std::lround(std::clamp(hz,1.,1000.)*1000));
     }
-    bool enhanced_graphics()const override{return Window::enhanced_graphics() && settings::Num("t2k_enhanced",1)!=0;}
+    bool enhanced_graphics()const override{return Window::enhanced_graphics() && settings::Num("t2k_enhanced",2)!=0;}
     unsigned viewport_width(unsigned base)const override{return enhanced_graphics()?Window::viewport_width(base):base;}
     FeedbackShader* menu_shader() override{return enhanced_graphics()?Window::menu_shader():nullptr;}
     FeedbackShader* feedback_shader() override{
@@ -170,7 +170,7 @@ struct Collection : Window {
     CollectionCrt crt;
     int crt_graphics=-1;
     SDL_Texture* filter_picture(SDL_Texture* picture)override{
-        int graphics=int(settings::Num("t2k_enhanced",1));
+        int graphics=int(settings::Num("t2k_enhanced",2));
         if(crt_graphics!=graphics){crt.reset();crt_graphics=graphics;}
         int mode=graphics==2?int(settings::Num("crt",2)):graphics==0?int(settings::Num("t2k_original_crt",0)):0;
         const bool layered=graphics==1 && settings::Num("t2k_enhanced_crt",0)==2;

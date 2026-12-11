@@ -122,6 +122,9 @@ The Tempest Collection comes without any games. Put your own copies in this fold
   Tempest (1981 arcade)   tempest.zip             the MAME romset (MAME 0.289 or later; a merged set also gives
                                                   Tempest Tubes in the game's menu)
   Tempest 2000 (Jaguar)   <name>.jag or .j64      the cartridge image; the file name must contain "Tempest"
+                                                  (played by both the native and the emulated version)
+  TEMPEST 2500            VirtualLightMachine.jag the VLM-1 light synth, with the Tempest 2000 cartridge:
+                                                  download it free from mwenge: github.com/mwenge/vlm/releases
   Tempest 3000 (Nuon)     <name>.iso or .mdf      the disc image; the file name must contain "Tempest"
                                                   (the launcher offers to compress it on its first start)
   TxK (PS Vita)           PCSB00494\              the game's folder (eboot.bin, sce_sys\ ...), or the PSN package
@@ -313,13 +316,16 @@ The complete source of this collection - our programs and every change we made t
 Tempest Collection's GitHub repository:
 
   src\t3k_runtime\                native Tempest 3000 reconstruction and standalone NUZ / Vorbis readers
-  src\                            the launcher and the four game programs (t2k, t3k, t81, txk)
+  src\t2k_runtime\                native Tempest 2000 (Frogacuda's port, with our changes)
+  src\vlm\                        the native VLM-1 light synth (TEMPEST 2500)
+  src\                            the launcher and the game programs (t2k, t2k_native, t3k, t81, txk)
   third_party\virtualjaguar\      Virtual Jaguar (GPL-3), with our changes (LLAMASOFT-NOTES.txt)
   third_party\patches\            our changes to MAME and Vita3K (also in patches\ here), applied by
                                   tools\get_third_party.sh to:
                                     MAME (libretro)   https://github.com/libretro/mame at 5f5a0774
                                     Vita3K (libretro) https://github.com/WizzardSK/vita3k-libretro at 29ad0e79
-  SDL 3.4.16 and libsndfile 1.2.2 are used unmodified.
+  SDL 3.4.16 and libsndfile 1.2.2 are used unmodified. t2k_d3dcompiler.dll is Microsoft's redistributable
+  d3dcompiler_47.dll from the Windows SDK (Redist\D3D\x64), renamed, unmodified.
 
 The programs that contain GPL code (t2k.exe and the cores) are under the GPL; the licence texts are in this folder.
 "@ | Set-Content -Encoding ascii (Join-Path $lic "SOURCE.txt")
@@ -327,7 +333,10 @@ The programs that contain GPL code (t2k.exe and the cores) are under the GPL; th
 if ($Release) {
 $gamesText = @"
   TEMPEST (1981 arcade)       MAME core           game\tempest.zip
-  TEMPEST 2000 (Jaguar)       Virtual Jaguar      game\<name>.jag  (or .j64)
+  TEMPEST 2000 (Jaguar)       Native (default)    game\<name>.jag  (or .j64)
+                              or Virtual Jaguar   (UP / DOWN on Tempest 2000)
+  TEMPEST 2500                Native T2K + VLM-1  + game\VirtualLightMachine.jag (free from mwenge:
+                                                  github.com/mwenge/vlm/releases)
   TEMPEST 3000 (Nuon)         Native reconstruction              game\<name>.iso  (or .mdf)
   SPACE GIRAFFE               your copy (Steam, or elsewhere); "Space Giraffe helper\" sets it up
   TxK (PS Vita)               Vita3K              game\PCSB00494\  (or a .pkg + its licence)
@@ -391,7 +400,8 @@ MAC (CrossOver 24 or later):
     but CrossOver will not keep a launcher for it.)
 
 PAD (each game's menu can remap its buttons)
- Launcher: left / right choose, up / down Space Giraffe's flavour (Acid / Nuxx), A start, Y Steam, B quit.
+ Launcher: left / right choose, up / down the version (Tempest 2000: native / Jaguar / TEMPEST 2500; Tempest Tubes;
+           TxK PS Vita / PC beta; Space Giraffe's Acid / Nuxx), A start, Y Steam, B quit.
  Tempest (1981): left stick / d-pad spin, A / RT fire, B / RB / X Superzapper, Y coin, Start start.
  Tempest 2000: A fire, X / RT jump, B / RB Superzapper, Y Option, Start pause, LB camera view.
  Tempest 3000: left stick claw, A fire, B Superzapper, RB jump (Nuon R), X / Y as the Nuon C-left / C-up,

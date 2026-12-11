@@ -12,14 +12,19 @@ in this collection run on a heavily modified form of emulation, in which our lay
 calls the game makes, such as its visuals and controls. This gives us much greater freedom over the presentation without
 changing anything about the original game.
 
-**Update:** since initial publication, this collection now includes a PC native port of Tempest 3000 and the rare PC
-Beta for TxK thanks in large parts to the efforts of [**Frogacuda**](https://github.com/Frogacuda).
+**Update:** since initial publication, this collection now includes PC native ports of Tempest 3000 and Tempest 2000
+and the rare PC Beta for TxK thanks in large parts to the efforts of [**Frogacuda**](https://github.com/Frogacuda).
 
 The project began as a simple investigation into the workings of Tempest 2000, to see whether it could be given a
 sharper vector look - the Jaguar was never capable of the smooth presentation the game begs for. The vector lines and
 the web fill are now redrawn as new, crisp lines that scale to your display and frame rate. The controls were adapted
 from d-pad to stick and carefully tuned by hand to give the best experience possible. The game has been adapted to
 widescreen, and the look is complemented by our custom CRT++ filter. Every improvement can be turned off if you wish.
+
+**Update (2.0):** Tempest 2000 is now native too. Frogacuda's native port of the game, which we have worked on
+together, is the default, drawn with our Remaster look and CRT++ tuning; the emulated Jaguar version is still there,
+one press of up / down away. It also brings something new: **TEMPEST 2500**, native Tempest 2000 with Jeff Minter's
+VLM-1 light synth playing behind the web in place of the starfield, following T2K's music and steered by your claw.
 
 Once this was done, fans of the series asked whether I was going to cover the other games in the series too, so I began
 to look into it. The PS Vita's TxK was an obvious choice given its rarity, and it was easy to include through the Vita3K
@@ -74,7 +79,8 @@ settings menu, which pauses the game.
 | Game | System | How it runs |
 |---|---|---|
 | Tempest (1981) | Arcade | MAME core, with our own vector renderer |
-| Tempest 2000 (1994) | Atari Jaguar | Virtual Jaguar core + our native renderer ("Remaster") |
+| Tempest 2000 (1994) | Atari Jaguar | Native port by Frogacuda with our Remaster look (default), or the Virtual Jaguar core + our native renderer |
+| TEMPEST 2500 | (new) | Native Tempest 2000 with Jeff Minter's VLM-1 light synth in place of the starfield |
 | Tempest 3000 (2000) | Nuon | Native reconstruction by Frogacuda + our GPU renderer |
 | Space Giraffe (2008) | PC | Your copy (Steam or elsewhere), started and patched by the launcher |
 | TxK (2014) | PS Vita | Vita3K core |
@@ -93,7 +99,8 @@ greys that game out and tells you exactly which file it is looking for and where
 | Game | What to put where | Notes |
 |---|---|---|
 | Tempest (1981) | `game\tempest.zip` | The MAME romset (MAME 0.289 or later). Rev 3 is played; a merged set (with `temptube`) also offers Tempest Tubes in the game's menu. |
-| Tempest 2000 | `game\<name with "Tempest">.jag` (or `.j64`) | Tested with the 2 MB cartridge image, MD5 `602bc9953d3737b1ba52b2a0d9932f7c`. |
+| Tempest 2000 | `game\<name with "Tempest">.jag` (or `.j64`) | Tested with the 2 MB cartridge image, MD5 `602bc9953d3737b1ba52b2a0d9932f7c`. Both the native and the emulated version play it. |
+| TEMPEST 2500 | `game\VirtualLightMachine.jag` (as well as the Tempest 2000 cartridge) | The light synth: download `VirtualLightMachine.jag` from mwenge's [vlm releases](https://github.com/mwenge/vlm/releases) (free, built from the published VLM source). |
 | Tempest 3000 | `game\<name with "Tempest">.iso` or `.mdf` | A DVD `.mdf` is read directly (the `.mds` beside it isn't needed). On first start the launcher offers to compress it (743 MB -> ~196 MB, about a minute), then to delete the original. |
 | TxK | `game\PCSB00494\` (the game folder: `eboot.bin`, `sce_sys\` ...), or the PSN package `game\<name>.pkg` with its licence beside it (the zRIF text in a `.zrif` file, or `work.bin` / a `.rif`) | Tested with PCSB00494 (Europe). Packages: Europe or USA (PCSE00397), opened by the Vita3K core itself; not yet tested with a real licence. |
 | PS Vita firmware (for TxK) | `vita_firmware\PSVUPDAT.PUP` and `vita_firmware\PSP2UPDAT.PUP` | Both are free downloads from Sony's PS Vita system software pages. Installed automatically on TxK's first start (the `.PUP` files can be deleted afterwards). |
@@ -107,7 +114,7 @@ VR when a VR headset's OpenXR runtime is set up).
 
 ### Requirements
 
-- Windows 10 / 11 (64-bit) with a Direct3D 12 or Vulkan capable GPU; a gamepad (Xbox layout) recommended. Keyboard works
+- Windows 10 / 11 (64-bit) with a Direct3D 12 or Vulkan capable GPU (native Tempest 2000 uses Direct3D 11); a gamepad (Xbox layout) recommended. Keyboard works
   too, and its keys can be changed in each game's menu (Esc), CONTROLS > Keyboard (Space Giraffe and Tempest 4000 have
   their own keyboard settings).
 - Steam Deck: runs through Proton (see below). Other Linux machines, including ARM handhelds (FEX), may work through
@@ -142,7 +149,25 @@ as a launcher. Game files added later go in the bottle (Open C: Drive > Tempest 
   click is the Superzapper.
 - Versions: rev 3 and Tempest Tubes. Save states.
 
-**Tempest 2000**
+**Tempest 2000** (up / down on its panel: NATIVE, the default; JAGUAR; TEMPEST 2500)
+
+*Native* (Frogacuda's native port, worked on together)
+- The game's code rebuilt as native C++: no emulator. Graphics: Remaster (the default: our look, with the CRT++
+  tuning of the Jaguar version), Frogacuda's Enhanced, or Original (the cartridge's picture), each with optional
+  CRT looks; frame cap, render resolution and antialiasing settings for slower machines (the Steam Deck holds its
+  90 Hz in play).
+- Stick modes: left / right, aim, and direct (the stick's deflection is the claw's speed); spinner / mouse controls,
+  bonus rounds included; Bonus round height and Bonus round steering settings.
+- Five save-state slots (a state replays the game exactly to where it was saved), 3D sound, button remapping.
+
+*TEMPEST 2500* (needs `game\VirtualLightMachine.jag`, see above)
+- Native Tempest 2000 in Remaster, with Jeff Minter's VLM-1 light synth (the Jaguar CD's Virtual Light Machine,
+  running natively) behind the web in place of the starfield, driven by T2K's music.
+- A different light synth effect each level, Y swaps it for another in play; the claw's left / right movement
+  steers it. Leaving a web pulls the light synth into a black hole, and it slams back out after the warp.
+- Light synth brightness and web translucency settings; bonus rounds keep their stars.
+
+*Jaguar* (the cartridge emulated)
 - The Remaster renderer: the web, the vectors, the claw, enemies, particles, the starfields and warps are drawn
   natively on the GPU in high resolution, at your display's refresh rate with interpolated motion, and widened to fill
   16:9 and wider screens. The HUD moves to the screen corners. Renderer "Emulation" shows the original picture.
@@ -230,6 +255,11 @@ as a launcher. Game files added later go in the bottle (Open C: Drive > Tempest 
 - Steam Deck: the music now plays (the launcher points the game at the music files Proton can play).
 - Screens narrower than 16:9 (the Steam Deck's 16:10): the HUD and on-screen text keep their 16:9 layout, so all
   four warp gems fit on screen (the fourth was cut off), while the play area stays at the game's own size.
+- Spinner / mouse controls alongside the pad (USB spinners, trackballs, a mouse or the Steam Deck trackpad): the
+  mouse turns the claw; left click fires, middle click zaps, right click jumps. In the launcher's settings (Back),
+  TEMPEST 4000: on / off, sensitivity, direction, top speed (15 - 90 lanes a second, or uncapped) and what each of
+  five mouse buttons does.
+- Skip the Atari video at start-up (launcher settings).
 
 **Everywhere**
 - One settings menu layout in every game: Game, Controls, Picture, CRT, Cheats, Return to launcher. Changes are saved
@@ -252,14 +282,15 @@ as a launcher. Game files added later go in the bottle (Open C: Drive > Tempest 
 
 ### Building from source
 
-Everything needed is in this repository: our programs (`src`; Tempest 3000's native code in `src/t3k_runtime`), the
+Everything needed is in this repository: our programs (`src`; Tempest 3000's native code in `src/t3k_runtime`, Tempest 2000's in `src/t2k_runtime`, the
+native VLM-1 light synth in `src/vlm`), the
 heavily changed Virtual Jaguar core (`third_party/virtualjaguar`, with a `LLAMASOFT-NOTES.txt`), and our changes to
 MAME and Vita3K as patches (`third_party/patches`). Windows, Visual Studio 2026 (18) with its clang, CMake and Ninja,
 Git Bash, Python 3 with Pillow for the art tools.
 
 1. `bash tools/get_third_party.sh` - fetches SDL 3.4.16, MAME (libretro) and Vita3K (libretro) at the commits we
    use and applies our patches. Unzip Strawberry Perl Portable 5.42.3.1 (64-bit) to `third_party/strawberry`.
-2. `build.bat` - the launcher and the four programs into `build\` (Virtual Jaguar is built into `t2k.exe`). The
+2. `build.bat` - the launcher and the five programs into `build\` (Virtual Jaguar is built into `t2k.exe`). The
    shaders are in `src/shaders` already compiled; to remake them, `python tools/build_shaders.py` (Windows SDK dxc,
    plus the DirectXShaderCompiler release unpacked to `third_party/dxc` for the Vulkan versions).
 3. `bash tools/build_mame.sh` (the arcade core, the Tempest driver only),
@@ -279,6 +310,11 @@ Git Bash, Python 3 with Pillow for the art tools.
   cover art and plays a few of their sounds.
 - Tempest 3000's native reconstruction: [Frogacuda](https://github.com/Frogacuda) - see also his
   [OpenMinotaur](https://github.com/Frogacuda/OpenMinotaur).
+- Tempest 2000's native port: [Frogacuda](https://github.com/Frogacuda), with jedeyesniv (TEMPEST 2500 too).
+- The VLM-1 light synth: Jeff Minter, Llamasoft / Atari (the Jaguar CD's Virtual Light Machine, 1994); run from
+  mwenge's free build of its published source ([mwenge/vlm](https://github.com/mwenge/vlm)), which you download.
+- Native Tempest 2000 ships Microsoft's redistributable `d3dcompiler_47.dll` (Windows SDK) as `t2k_d3dcompiler.dll`,
+  so its shaders compile the same under Proton.
 - TxK's 2015 PC beta: found, opened up to the full game and made to run in 2D and VR by
   [Frogacuda](https://github.com/Frogacuda) ([TxK-VR-Demo-OpenXR-and-2D-Mod](https://github.com/Frogacuda/TxK-VR-Demo-OpenXR-and-2D-Mod)),
   who gifted it to the project. The demo itself: Jeff Minter, Llamasoft, 2015.

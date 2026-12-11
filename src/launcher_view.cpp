@@ -645,7 +645,7 @@ void Draw(SDL_Renderer* ren, int sel, double dt_in, const std::string& message) 
     Text("^ " + e.variant + " v", w / 2, ty, u, {1, 1, 1}, show);
     ty += u * 11;
   }
-  if (!e.status.empty()) {
+  if (!e.status.empty() && !helping) {   // (the help says it, and the status line sat under the help's first line)
     Text(e.status, w / 2, ty, u * 0.9f, {1, 160 / 255.f, 60 / 255.f}, show);
     ty += u * 10;
   }

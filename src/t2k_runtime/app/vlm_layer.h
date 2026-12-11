@@ -70,7 +70,8 @@ inline const std::vector<Effect>& effects(){
     static const std::vector<Effect> list=[]{
         std::vector<Effect> l;
         // Left out: the near-black six (Lightsynth vlm_fx::Dark: 3-1 6-1 2-3 1-9 6-6 7-8) and the owner's vetoes
-        // (2026-12-09: 3-2 3-4 4-1 4-5 9-5 9-6, and all of bank 10 - the Jaguar logo over the effect, never offered).
+        // (2026-12-09: 3-2 3-4 4-1 4-5 9-5 9-6 - 9-5 / 9-6 confirmed 2026-12-11 - and all of bank 10, the Jaguar logo
+        // over the effect, never offered).
         const Effect dark[]={{2,1},{5,1},{1,3},{0,9},{5,6},{6,8},{2,2},{2,4},{3,1},{3,5},{8,5},{8,6}};
         for(int b=0;b<9;++b)for(int e=1;e<=9;++e)
             if(std::none_of(std::begin(dark),std::end(dark),[&](const Effect& d){return d.bank==b && d.effect==e;}))
@@ -79,8 +80,8 @@ inline const std::vector<Effect>& effects(){
     }();
     return list;
 }
-// Another effect at random, never the one shown (owner: random each level and on Y; a veto list may come later -
-// it would filter effects()).
+// Another effect at random from effects() (the vetoes already out), never the one shown (owner: random each level
+// and on Y).
 inline int random_effect(std::mt19937& random,int not_this){
     const int n=int(effects().size());
     if(not_this<0)return std::uniform_int_distribution<int>(0,n-1)(random);
@@ -118,7 +119,7 @@ struct Layer{
             jag.assign(std::istreambuf_iterator<char>(in),{});
             if(!jag.empty())break;
         }
-        if(jag.empty()){error="Light synth: put VirtualLightMachine.jag in the game folder";return false;}
+        if(jag.empty()){error="Light synth: download VirtualLightMachine.jag from mwenge (github.com/mwenge/vlm/releases) into the game folder";return false;}
         vlm_cart::Info info;
         if(vlm_cart::Build(jag,&info,&error).empty())return false;
         core_=std::move(info.core);

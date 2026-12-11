@@ -24,11 +24,11 @@ stick_mode = lr
 direct_deadzone = 0.12
 direct_curve = 2.0
 
-# Native T2K (t2k_native.exe): 3D sound, at most two sound effects at once, Frogacuda's enhanced graphics (0 =
+# Native T2K (t2k_native.exe): 3D sound, at most two sound effects at once, graphics (2 = our Remaster, 1 = Frogacuda's Enhanced, 0 =
 # the cartridge's picture), frame cap (0 = the monitor's refresh; 30 / 60 / 120).
 t2k_spatial_audio = 1
 t2k_two_effects = 0
-t2k_enhanced = 1
+t2k_enhanced = 2
 t2k_frame_cap = 0
 
 # Camera (LB in game): 0 = standard (follows the claw), 1 = whole web (fixed), 2 = close-up. Kept between games.
