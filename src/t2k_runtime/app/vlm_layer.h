@@ -66,8 +66,10 @@ inline std::string effect_name(Effect e){
          "Shard Mirror"}};
     return std::to_string(e.bank+1)+"-"+std::to_string(e.effect)+"  "+names[e.bank][e.effect-1];
 }
+// Never destroyed (2026-12-11): built after layer(), a normal static went first at exit while the light synth's worker
+// still read it (crash on quitting TEMPEST 2500: effects()[i] through a freed vector).
 inline const std::vector<Effect>& effects(){
-    static const std::vector<Effect> list=[]{
+    static const std::vector<Effect>& list=*new std::vector<Effect>([]{
         std::vector<Effect> l;
         // Left out: the near-black six (Lightsynth vlm_fx::Dark: 3-1 6-1 2-3 1-9 6-6 7-8) and the owner's vetoes
         // (2026-12-09: 3-2 3-4 4-1 4-5 9-5 9-6 - 9-5 / 9-6 confirmed 2026-12-11 - and all of bank 10, the Jaguar logo
@@ -77,7 +79,7 @@ inline const std::vector<Effect>& effects(){
             if(std::none_of(std::begin(dark),std::end(dark),[&](const Effect& d){return d.bank==b && d.effect==e;}))
                 l.push_back({b,e});
         return l;
-    }();
+    }());
     return list;
 }
 // Another effect at random from effects() (the vetoes already out), never the one shown (owner: random each level

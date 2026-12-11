@@ -93,5 +93,8 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   copies, frog_patch6, deck_sample3, gt\ud_d3d_deckcfg, t4k_savebackup*, txk_research, vlm_steer - other logs\ paths
   in NOTES / PLAN are gone. build_vita3k holds only bin\Release\vita3k_libretro.dll (the next core change = a full
   tools\build_vita3k.bat rebuild). Old build_nuance_* variants and dist\ (but the v6 Frogacuda zip) deleted.
-- Play folder: as of 2026-12-09 (not refreshed with the 2026-12-11 changes).
+- Play folder REFRESHED 2026-12-11 (all 6 exes, README, licences, SG helper; .2026-12-11.bak; t2k_native also
+  .2026-12-11b.bak = today's first copy) and its 29 older .bak files deleted. Found on its test run: TEMPEST 2500
+  crashed on EVERY quit since 12-09 (exit 0xC0000005: effects() static freed before the light synth's worker stopped)
+  - fixed (vlm_layer.h; 5 clean quits).
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".
