@@ -79,7 +79,13 @@ struct Collection : Window {
         m.vlm=0;
         if(m.remaster && settings::Num("t2k_vlm",0)!=0){
             auto& vlm=t2k_vlm::layer();
-            if(!vlm.tried && !vlm.start())menu::Toast(vlm.error.empty()?"Light synth failed to start":vlm.error.c_str(),SDL_GetTicksNS());
+            if(!vlm.tried){   // (the smoke test reads these lines)
+                if(vlm.start())std::fprintf(stderr,"light synth: started (%s)\n",t2k_vlm::effect_name(t2k_vlm::effects()[size_t(vlm.chosen.load())]).c_str());
+                else{
+                    std::fprintf(stderr,"light synth: not started: %s\n",vlm.error.c_str());
+                    menu::Toast(vlm.error.empty()?"Light synth failed to start":vlm.error.c_str(),SDL_GetTicksNS());
+                }
+            }
             if(vlm.running){
                 m.vlm=float(std::clamp(settings::Num("t2k_vlm_bright",1.),.05,1.));
                 m.web_clear=float(std::clamp(settings::Num("t2k_web_clear",30.),0.,90.)/100);

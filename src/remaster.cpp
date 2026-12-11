@@ -25,37 +25,23 @@
 #include <type_traits>
 
 #include "crt.h"
-#ifndef REMASTER_NATIVE
 #include "t2k.h"
 #include "traps.h"
-#endif
 
 extern "C" uint32_t CRY16ToRGB32[0x10000];
 
 namespace remaster {
 
-// The game's state as the capture reads it: the emulator (traps: 68K registers, its RAM) by default, or the native
-// T2K's memory and draw context (SetBus).
+// The game's state as the capture reads it: the emulator (traps: 68K registers, its RAM). (2026-12-11: the
+// function-pointer bus that let native T2K's retired SDL GPU bridge stand in for the emulator is gone.)
 namespace bus {
-#ifndef REMASTER_NATIVE
-uint8_t EmuR8(uint32_t a) { return traps::Read8(a); }
-uint16_t EmuR16(uint32_t a) { return traps::Read16(a); }
-uint32_t EmuR32(uint32_t a) { return traps::Read32(a); }
-uint32_t EmuModule() { return traps::Reg(8); }                      // a0: the GPU module
-uint32_t EmuCaller() { return traps::Read32(traps::Reg(15)) - 6; }  // the jsr gpurun: its return address - 6
-uint32_t EmuObject() { return traps::Reg(14); }                     // a6: the object being drawn
-void EmuNote(uint32_t caller, uint32_t mod, uint32_t mode) { t2k::OnGpurun(caller, mod, mode); }
-Bus g_bus{EmuR8, EmuR16, EmuR32, EmuModule, EmuCaller, EmuObject, EmuNote};
-#else
-Bus g_bus{};
-#endif
-uint8_t R8(uint32_t a) { return g_bus.r8(a); }
-uint16_t R16(uint32_t a) { return g_bus.r16(a); }
-uint32_t R32(uint32_t a) { return g_bus.r32(a); }
-uint32_t Module() { return g_bus.module(); }
-uint32_t Caller() { return g_bus.caller(); }
-uint32_t Object() { return g_bus.object(); }
-void Note(uint32_t caller, uint32_t mod, uint32_t mode) { if (g_bus.note) g_bus.note(caller, mod, mode); }
+uint8_t R8(uint32_t a) { return traps::Read8(a); }
+uint16_t R16(uint32_t a) { return traps::Read16(a); }
+uint32_t R32(uint32_t a) { return traps::Read32(a); }
+uint32_t Module() { return traps::Reg(8); }                      // a0: the GPU module
+uint32_t Caller() { return traps::Read32(traps::Reg(15)) - 6; }  // the jsr gpurun: its return address - 6
+uint32_t Object() { return traps::Reg(14); }                     // a6: the object being drawn
+void Note(uint32_t caller, uint32_t mod, uint32_t mode) { t2k::OnGpurun(caller, mod, mode); }
 }  // namespace bus
 
 namespace {
@@ -252,7 +238,6 @@ int g_web_colour = 0;                               // donky's colour register c
 std::vector<Line> g_lines;                          // the displayed frame
 float g_ox = -23.75f, g_oy = 5.25f;   // GPU screen -> emulated picture (fit_origin.py, 2026-11-08)
 uint64_t g_calls = 0, g_frames = 0;
-bool g_this_frame = false;   // SetPictureOfThisFrame
 // Frames since the game last cleared a buffer with the GPU (llama mode 0). The title / option / game select screens
 // are drawn without it, so the lists left from the last GPU-drawn screen go stale: after kStale frames, show nothing.
 int g_since_clear = 1000;
@@ -576,7 +561,6 @@ void ClearDraws(uint32_t scr) {
   g_m7s[scr].clear(); g_voos[scr].clear(); g_segs[scr].clear(); g_spheres[scr].clear();
 }
 
-#ifndef REMASTER_NATIVE
 // Audit (RM_AUDIT=<file>, 2026-12-01): every distinct GPU call (caller, module, mode, target, taken over or left to
 // the GPU, and whether that play buffer was hidden from the window by our feedback at the time), and every 68K blit
 // into a play buffer. A GPU draw / 68K blit left in a hidden buffer is never seen in the window (the bonus round's
@@ -641,11 +625,6 @@ void AuditInit() {
   std::atexit(AuditWrite);
   if (!vjHostBlit) vjHostBlit = AuditBlit;
 }
-#else
-using AuditKey = int;
-std::map<int, int>* g_audit = nullptr;
-void AuditInit() {}
-#endif
 
 bool OnGpurunInner() {
   CheckPending();
@@ -855,9 +834,6 @@ bool OnGpurunInner() {
 
 bool OnGpurun() {
   AuditInit();
-#ifdef REMASTER_NATIVE
-  return OnGpurunInner();
-#else
   if (!g_audit) return OnGpurunInner();
   uint32_t mod = bus::Module(), mode = bus::R32(kGpuMode), scr = bus::R32(kGpuScreen), caller = Caller();
   uint32_t buf = AuditBuf(scr);
@@ -865,7 +841,6 @@ bool OnGpurun() {
   bool taken = OnGpurunInner();
   AuditNote({'G', caller, mod, mode, buf, taken, hidden});
   return taken;
-#endif
 }
 
 // goat vect3d with the matrix unit (mmult: a row of 16-bit elements . the vector packed as 16-bit x, y, z):
@@ -1497,19 +1472,11 @@ void Each(const std::vector<T>& a, const std::vector<T>& b, double t, L lerp, B 
 
 }  // namespace
 
-#ifndef REMASTER_NATIVE
 bool Install() {
   for (int i = 0; i < 256; ++i) g_sines[i] = int(bus::R8(kSines + i)) - 0x80;
   return traps::Install(kGpurun, 0x6100, OnGpurun);
 }
-#endif
 
-void SetBus(const Bus& b) {
-  bus::g_bus = b;
-  for (int i = 0; i < 256; ++i) g_sines[i] = int(bus::R8(kSines + i)) - 0x80;
-}
-bool Capture() { return OnGpurun(); }
-void SetPictureOfThisFrame(bool on) { g_this_frame = on; }
 
 Scene g_prev_scene;   // the lists captured for the then-cscreen at the end of the frame before
 host::Frame g_hud;    // screen3 (the HUD overlay strip) as of the published frame, 0 = see-through
@@ -1573,7 +1540,7 @@ void AfterFrame(bool publish) {
   // displayed when the frame began: the scene is the lists captured for cscreen at the end of the frame before.
   Scene& prev = g_prev_scene;
   static const bool same_env = std::getenv("RM_SAME") != nullptr;   // debug: the end-of-frame cscreen instead
-  const bool same = same_env || g_this_frame;   // (native T2K: its picture is scanned at the frame's end)
+  const bool same = same_env;
   uint32_t cs = bus::R32(kCscreen);
   auto get = [&](auto& m) {
     auto it = m.find(cs);
