@@ -246,6 +246,10 @@ struct Collection : Window {
     }
     void pump(){
         render_cap=std::clamp(int(settings::Num("t2k_render_res",0)),0,4320);   // (collection) Render resolution
+        // (collection) no pointer over the window (menus are pad / keyboard; play uses relative mouse); shown again
+        // while the window is out of focus, as in the other games
+        if(const bool focused=SDL_GetKeyboardFocus()==window;focused==SDL_CursorVisible())
+            focused?SDL_HideCursor():SDL_ShowCursor();
         SDL_Event e;
         while(SDL_PollEvent(&e)){
             pads::HandleEvent(e);
