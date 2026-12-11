@@ -1546,6 +1546,52 @@ void ApplyGain() {
   }
 }
 
+// ---- the game's SFX volume (a demo bug: its slider did nothing) ----
+// The game's Volume screen (Options > MUSIC/FX VOLUME) stores the FX level (0 .. 2) in 0x57627c and saves it, but nothing
+// reads it: both effect players (0x476da0 / 0x476e70, call sites 0x476e37 / 0x476f22) give FMOD's setVolume only the
+// effect's own volume; the music channel reads its level (0x576278) at every setVolume. Same bytes in TxK-DK2,
+// TxK-Desktop(.fixed) and TxK-Stereo-Capture. Those two calls go through SfxSetVolume, which scales by the FX level.
+// (Relative to the exe's base: with save states off the game may not be at 0x400000.)
+using ChSetVolumeFn = int(WINAPI*)(void*, float);
+ChSetVolumeFn* g_sfx_iat = nullptr;   // the game's setVolume import slot (read at each call: arena.h may hook it)
+const float* g_sfx_level = nullptr;
+int WINAPI SfxSetVolume(void* ch, float v) {
+  float level = *g_sfx_level;
+  if (!(level >= 0.f)) level = 0.f;   // (NaN too)
+  if (level > 2.f) level = 2.f;   // (the faders go 0 .. 200%, 20% a step; music too)
+  static unsigned calls = 0;
+  static float logged = -1.f;
+  if (++calls <= 3 || level != logged) Log("SFX volume: call %u: %.2f x FX level %.2f\n", calls, v, level);
+  logged = level;
+  return (*g_sfx_iat)(ch, v * level);
+}
+void* g_sfx_set_volume = reinterpret_cast<void*>(&SfxSetVolume);   // what the patched calls read
+void PatchSfxVolume() {
+  auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+  const uintptr_t rebase = uintptr_t(base) - 0x400000;
+  g_sfx_iat = reinterpret_cast<ChSetVolumeFn*>(0x4d23c0 + rebase);
+  g_sfx_level = reinterpret_cast<const float*>(0x57627c + rebase);
+  const uint32_t demo = uint32_t(0x4d23c0 + rebase), ours = uint32_t(reinterpret_cast<uintptr_t>(&g_sfx_set_volume));
+  int patched = 0;
+  for (uintptr_t at : {0x476e37u, 0x476f22u}) {
+    BYTE* p = base + (at - 0x400000);
+    BYTE made[6] = {0xff, 0x15, 0, 0, 0, 0}, want[6] = {0xff, 0x15, 0, 0, 0, 0};
+    std::memcpy(made + 2, &demo, 4);
+    std::memcpy(want + 2, &ours, 4);
+    if (std::memcmp(p, made, 6) != 0) {
+      Log("SFX volume: unexpected bytes at %08x: left alone\n", unsigned(at));
+      continue;
+    }
+    DWORD old;
+    if (!VirtualProtect(p, 6, PAGE_EXECUTE_READWRITE, &old)) continue;
+    std::memcpy(p, want, 6);
+    VirtualProtect(p, 6, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), p, 6);
+    ++patched;
+  }
+  Log("SFX volume: %d of 2 effect calls follow the FX slider\n", patched);
+}
+
 // ---- the menu over the game: D3D11 ----
 using PresentFn = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain*, UINT, UINT);
 PresentFn g_real_present = nullptr;
@@ -2122,6 +2168,7 @@ void Start() {
         HookImport("xinput1_3.dll", "XInputGetState", reinterpret_cast<void*>(&GameGetState), &was))
       Log("VR: XInputGetState import -> ours\n");
   }
+  if (g_active || g_vr_pads) PatchSfxVolume();
   if (!g_active) return;
   g_udir = game.parent_path().parent_path().parent_path();
   settings::SetDefaultText(kDefaults);

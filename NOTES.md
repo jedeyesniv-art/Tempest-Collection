@@ -1039,6 +1039,18 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   reproduced, Back -> our menu + TxK Options, LB -> level select). Fixed: Back = our menu only, LB = TxK Options.
   OWNER-VERIFIED 2026-12-04 under Steam (Steam Controller): "it works"; the log counted 2000 calls by frame 2116.
   Every game run through Steam Input had this (not new).
+- TxK PC BETA: SFX VOLUME (owner's bug report, 2026-12-11: "the SFX slider doesn't change the volume at all; only Music
+  does"). A DEMO BUG, not ours: Options > MUSIC/FX VOLUME stores FX in 0x57627c and Music in 0x576278 (0 .. 2 =
+  0 .. 200%, 20% a step; both 1.0 at boot, 0x40121c), but only the music channel ([sound obj+0x4d8]: 0x4014d5,
+  0x477272, 0x480b27 / 0x480bc3) reads its level; the two effect players (0x476da0, 0x476e70 - all ~50 game callers
+  pass volume 1.0) call setVolume (import 0x4d23c0) at 0x476e37 / 0x476f22 with the effect's own volume only, and
+  0x57627c is read nowhere else (only written + saved). Same bytes in TxK-DK2 / TxK-Desktop(.fixed) /
+  TxK-Stereo-Capture. FIX (helper PatchSfxVolume, monitor + VR pads, rebased if the exe isn't at 0x400000): those two
+  `call [0x4d23c0]` read our pointer -> SfxSetVolume = setVolume(ch, v x FX level, clamped 0..2), through the import
+  slot at each call (arena.h's hook stays in). Log: "SFX volume: 2 of 2 ..." + the first 3 calls and each level
+  change. Tested (TXKPC_TEST lb, right x3, a, left/right): the fader's own preview blip went 0.80 .. 0.00, 1.20 ..
+  2.00 .. 1.00; effects in play at 1.00. Not listened to by hand. Side note: the game's saving of these levels across
+  sessions looked inconsistent in force-closed test runs (not looked into).
 - TxK PC BETA: MUSIC AFTER A LOAD (owner, 2026-12-04: "when we load a save, the music keeps playing unbroken ...
   levels are playing the wrong music"). TXKPC_SNDLOG=1 logs the music's FMOD calls + every 600 Presents the channels
   heard. The game plays each track as a looping stream (createStream mode 0x0a); at a track change it pauses the old
