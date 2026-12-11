@@ -64,8 +64,8 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
 ## Build / test
 - `build.bat` (clang + Ninja in the VS 18 env) -> build\ (tempest.exe, t2k.exe, t3k.exe, t81.exe, txk.exe + tests).
   Cores: tools\build_nuance.bat, tools\build_vita3k.bat, tools/build_mame.sh, tools\build_sg_helper.bat,
-  tools\build_t4k_helper.bat, tools\build_txkpc_helper.bat (TxK PC beta menu DLL, 32-bit); shaders: tools/build_shaders.py --spirv-only (HLSL -> src/shaders/*.spirv.h; SPIR-V needs the DXC release in third_party\dxc; without --spirv-only also *.dxil.h with the SDK's dxc).
-- `ctest` in build\ (5 T3K tests; t3k_disc_warm needs the .nuz, skips without). SMOKE TEST before packaging: `python -I tools/smoke_test.py [--only ...] [--dist]`
+  tools\build_t4k_helper.bat, tools\build_txkpc_helper.bat (TxK PC beta menu DLL, 32-bit); shaders: tools/build_shaders.py --spirv-only (HLSL -> src/shaders/<name>.spv + a <name>.spirv.h that #embeds it; SPIR-V needs the DXC release in third_party\dxc; without --spirv-only also <name>.dxil (stripped) + .dxil.h with the SDK's dxc). .gitattributes keeps .dxil / .spv binary.
+- `ctest` in build\ (5 T3K tests + t2kn_state; t3k_disc_warm needs the .nuz, skips without). SMOKE TEST before packaging: `python -I tools/smoke_test.py [--only ...] [--dist]` (12 checks incl. t2kn / t2500 play, ~2 min)
   (~1 min; logs/smoke/sheet.png). Its "t3k play" can read 9.8% lit vs its 10% rule on a normal play picture.
 - T2K headless: `build\t2k.exe "Tempest 2000 (1994).jag" --headless --frames=N --shot=F:f.bmp --press=F:btn[:len]
   --userdata=logs\ud` (--set=remaster=0 for full pictures). T3K: no headless mode - `t3k.exe --check
@@ -97,4 +97,9 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   .2026-12-11b.bak = today's first copy) and its 29 older .bak files deleted. Found on its test run: TEMPEST 2500
   crashed on EVERY quit since 12-09 (exit 0xC0000005: effects() static freed before the light synth's worker stopped)
   - fixed (vlm_layer.h; 5 clean quits).
+- 2026-12-11 (later): smoke test covers native T2K + TEMPEST 2500 (play from power-on by T2KN_PRESS, picture at refresh
+  1800; t2500 also needs "light synth: started", a new stderr line); remaster.cpp's dead native-T2K bridge removed
+  (REMASTER_NATIVE branches, Bus / SetBus, Capture, SetPictureOfThisFrame); shaders as binary + #embed, DXIL stripped
+  (DXIL 96 -> 64 KB, src/shaders 1.16 MB of hex -> 165 KB; SPIR-V byte-identical). Smoke 12/12 on Direct3D 12, T3K +
+  menus 5/5 on TEMPEST_GPU=vulkan, ctest 6/6. Play folder NOT refreshed with these.
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".

@@ -261,6 +261,8 @@ OPEN ITEMS (owner's reports) - ALL FIXED (owner, 2026-12-11; kept as history):
 - BONUS ROUND CLOUD CUT AT THE SIDES at the top of the screen in 4:3 (later in the bonus round): not looked at.
 - A 15-20 ms picture about every 0.25 s in play (both modes; frame log, before the nested-layer fix too).
 
+DONE 2026-12-11 (bridge + binary shaders; m7 / scar stay: the emulated T2K's Remaster draws with them; a slimmer
+Frogacuda zip not made):
 NEXT (offered, owner to confirm the order): delete the bridge (remaster.cpp + glue; m7 / scar shaders go with it);
 shaders stored as binary (#embed) + DXIL stripped (-Qstrip_debug -Qstrip_reflect: 138 -> 95 KB measured) - all
 programs, smoke test; then a slimmer zip for Frogacuda (shader headers 1.75 MB of hex text = 285 KB of bytes;
