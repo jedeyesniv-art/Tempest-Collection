@@ -1023,6 +1023,7 @@ void KeepImport() {
 #include "probe.h"
 #include "arena.h"
 #include "probe_d3d.h"
+#include "probe_topo.h"
 
 // ---- research: the camera (TXKPC_CAMLOG=n: every n Presents). The game object is [0x59381c] (the camera code at
 // 0x4339eb: camera x = (G+0x70 * P+0xa4 + G+0x719c * G+0x1838) * G+0x7198, y alike with 0x74 / 0xa8 / 0x1840 minus a
@@ -2528,6 +2529,7 @@ void ShatterLog() {
 
 
 HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* sc, UINT sync, UINT flags) {
+  probe_topo::OnPresent(sc, g_presents);
   static bool first = true;
   if (first) {
     first = false;

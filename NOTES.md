@@ -1439,6 +1439,13 @@ emulator) work for T2K? First answer: YES for the 68K game logic - the first por
   present 336 (both ends state 0x6f; 0x2058 / list G+0x694, next +0x10 - enemies are in G+0x694, NOT G+0x678 which held
   only an fShot), +289 particles at once, the same with the fix on or off (logs\txm\bd_crop.png): a coloured cloud and
   rings of dots where the disc was. Fix off: the disc stays drawn frozen over it for 200 frames (336 - 539).
+  "PARTICLES FAINT?" (owner, beamer's "1000" in particles; the PS Vita had 1-px points until 2026-11-24): NOT the same
+  fault. TXKPC_PROBE_TOPO=1 (probe_topo.h; =p hides point lists, =l line lists): the context's Draw slots can't be
+  hooked by vtable (D3D11 rewrites them as state changes; IASetPrimitiveTopology sticks), so it tallies topologies set
+  per frame: in play ~1-4 point lists, 57-96 line lists, ~46 triangle lists, 2 strips. Points hidden = only tiny
+  background stars go; lines hidden = HUD text + web outlines go; the particles (score "1000", bursts) stay = triangles.
+  TXKPC_TEST_DESKTOP=960x540 vs 3840x2160 (logs\txm\res_cmp.png): the particles keep their size relative to the
+  screen - no fixed-pixel shrink. Whether they are dimmer than the Vita's needs a side-by-side picture.
   Unnamed letters: C = boulder, T / p / u = tanker (0x46b820, +0x3180 = 0 / 1 / 2; no dying state).
   First level per letter: A 1, F 5, T B 8, U 9, b 13, P 17, S 25, O 33, M 41, C 49, u 55, p 56, G 57, I 65, L 81, D 89.
   Enemy spawns: level scripts, table 0x572f78 indexed by G+0x6f70 (= level - 1); "l<letter>" spawns via 0x433110,

@@ -435,6 +435,7 @@ CreateTex2DFn r_ctex;
 CreateSrvFn r_csrv;
 long g_kept = 0;
 ID3D11Device* g_device = nullptr;
+ID3D11DeviceContext* g_game_ctx = nullptr;   // (research: the context D3D11CreateDevice gave the game)
 struct LiveBuf { D3D11_BUFFER_DESC desc; };
 std::map<ID3D11Buffer*, LiveBuf> g_bufs;
 SRWLOCK g_buf_lock = SRWLOCK_INIT;
@@ -520,6 +521,9 @@ D3DCreateFn r_d3dcreate;
 HRESULT WINAPI D3DCreate(IDXGIAdapter* a, D3D_DRIVER_TYPE t, HMODULE m, UINT f, const D3D_FEATURE_LEVEL* fl, UINT n,
                          UINT sdk, ID3D11Device** dev, D3D_FEATURE_LEVEL* got, ID3D11DeviceContext** ctx) {
   const HRESULT hr = r_d3dcreate(a, t, m, f, fl, n, sdk, dev, got, ctx);
+  if (std::getenv("TXKPC_PROBE_TOPO"))
+    Log("arena: D3D11CreateDevice -> %08lx device %p context %p (from %p)\n", hr, dev ? *dev : nullptr,
+        ctx ? *ctx : nullptr, _ReturnAddress());
   if (SUCCEEDED(hr) && dev && *dev && !r_cbuf) {
     g_device = *dev;
     void** vt = *reinterpret_cast<void***>(*dev);
@@ -545,6 +549,7 @@ HRESULT WINAPI D3DCreate(IDXGIAdapter* a, D3D_DRIVER_TYPE t, HMODULE m, UINT f, 
     VirtualProtect(&vt[4], sizeof(void*) * 24, old, &old);
     Record(100, *dev);
     if (ctx) Record(101, *ctx);
+    if (ctx) g_game_ctx = *ctx;
     Log("arena: D3D buffers tracked, textures / views kept alive, from device creation\n");
   }
   return hr;
