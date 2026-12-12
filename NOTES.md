@@ -2066,6 +2066,13 @@ classifier (downloaded code) - ask the owner before trying again.
   replaying) skips the decrement. (2) No score on the game-over screen: run_session_game_over's digit loop advanced
   the text position by cadence.step().legacy_boundary() (0 off a 60 Hz boundary) - every digit in one place, then
   the end mark over it. Now ++c[16]. Smoke t3k + ctest pass; neither seen in a real game yet (owner to try).
+- T4K MOUSE LATENCY (a player: Razer 1800 DPI, Win10, Steam Input off - "claw keeps moving", buttons dead; owner: Steam
+  Controller trackpad "queuing my actions ... stop-start, playing out the rest in delay", a keyboard's trackpad fine).
+  Pad diagnostics (76630d9) found no phantom pad. Claw log (e188d4a; t4k_mouse_log.txt beside the game; owner's in
+  logs\owner_t4k\claw.log): the game's own velocity / stick 0 throughout, and EACH CLAW UPDATE GOT ONE RAW EVENT
+  (1, -1, -2 counts) - the game dispatches one window message a frame, so WM_INPUT from a fast device queued and
+  played out late (not Steam's trackball, my first wrong guess). FIX: GameWindowProc takes every queued WM_INPUT
+  (PeekMessage PM_REMOVE + DefWindowProc clean-up) with the first; diag line counts them. Not yet tried by hand.
 - PLAYER REPORT 2026-12-12 (LCD Deck): "after five or six normal stages the game and launcher freeze; force-quit".
   Owner never saw it (PC + Deck, long sessions). CODE CHECK for per-level growth: GPU pools (triangle_gpu.h) - page
   pool capped 64; picture / text / feedback-result pools reuse any free entry (text: same size only, never shrinks).

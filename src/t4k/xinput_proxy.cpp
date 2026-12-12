@@ -783,32 +783,45 @@ void PatchClawStep() {
   Log("spinner / mouse: claw step at %08x, stick factor [game + %x]\n", unsigned(uintptr_t(site)), g_stick_factor_off);
 }
 
+// One raw mouse event: its movement into g_mouse_dx, its buttons into g_mouse_buttons.
+void TakeRawMouse(HRAWINPUT handle) {
+  RAWINPUT ri;
+  UINT size = sizeof(ri);
+  if (GetRawInputData(handle, RID_INPUT, &ri, &size, sizeof(RAWINPUTHEADER)) == UINT(-1) ||
+      ri.header.dwType != RIM_TYPEMOUSE) return;
+  const RAWMOUSE& m = ri.data.mouse;
+  if (!(m.usFlags & MOUSE_MOVE_ABSOLUTE)) InterlockedExchangeAdd(&g_mouse_dx, m.lLastX);
+  const USHORT f = m.usButtonFlags;
+  LONG b = g_mouse_buttons;
+  if (f & RI_MOUSE_LEFT_BUTTON_DOWN) b |= 1;
+  if (f & RI_MOUSE_LEFT_BUTTON_UP) b &= ~1;
+  if (f & RI_MOUSE_RIGHT_BUTTON_DOWN) b |= 2;
+  if (f & RI_MOUSE_RIGHT_BUTTON_UP) b &= ~2;
+  if (f & RI_MOUSE_MIDDLE_BUTTON_DOWN) b |= 4;
+  if (f & RI_MOUSE_MIDDLE_BUTTON_UP) b &= ~4;
+  if (f & RI_MOUSE_BUTTON_4_DOWN) b |= 8;
+  if (f & RI_MOUSE_BUTTON_4_UP) b &= ~8;
+  if (f & RI_MOUSE_BUTTON_5_DOWN) b |= 16;
+  if (f & RI_MOUSE_BUTTON_5_UP) b &= ~16;
+  if (b & ~g_mouse_buttons) {g_mouse_pressed_once = true; InterlockedIncrement(&g_button_downs);}
+  InterlockedExchange(&g_mouse_buttons, b);
+  if (++g_raw_events == 1) Log("spinner / mouse: first mouse input\n");
+}
+LONG g_drained = 0;   // (diagnostic) raw mouse messages taken from the queue at once
 LONG g_proc_msgs = 0;
 LRESULT CALLBACK GameWindowProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
   InterlockedIncrement(&g_proc_msgs);
   KeepImport();
   if (msg == WM_INPUT) {
-    RAWINPUT ri;
-    UINT size = sizeof(ri);
-    if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lp), RID_INPUT, &ri, &size, sizeof(RAWINPUTHEADER)) != UINT(-1) &&
-        ri.header.dwType == RIM_TYPEMOUSE) {
-      const RAWMOUSE& m = ri.data.mouse;
-      if (!(m.usFlags & MOUSE_MOVE_ABSOLUTE)) InterlockedExchangeAdd(&g_mouse_dx, m.lLastX);
-      const USHORT f = m.usButtonFlags;
-      LONG b = g_mouse_buttons;
-      if (f & RI_MOUSE_LEFT_BUTTON_DOWN) b |= 1;
-      if (f & RI_MOUSE_LEFT_BUTTON_UP) b &= ~1;
-      if (f & RI_MOUSE_RIGHT_BUTTON_DOWN) b |= 2;
-      if (f & RI_MOUSE_RIGHT_BUTTON_UP) b &= ~2;
-      if (f & RI_MOUSE_MIDDLE_BUTTON_DOWN) b |= 4;
-      if (f & RI_MOUSE_MIDDLE_BUTTON_UP) b &= ~4;
-      if (f & RI_MOUSE_BUTTON_4_DOWN) b |= 8;
-      if (f & RI_MOUSE_BUTTON_4_UP) b &= ~8;
-      if (f & RI_MOUSE_BUTTON_5_DOWN) b |= 16;
-      if (f & RI_MOUSE_BUTTON_5_UP) b &= ~16;
-      if (b & ~g_mouse_buttons) {g_mouse_pressed_once = true; InterlockedIncrement(&g_button_downs);}
-      InterlockedExchange(&g_mouse_buttons, b);
-      if (++g_raw_events == 1) Log("spinner / mouse: first mouse input\n");
+    // The game handles one window message a frame: a mouse sending more events than that (a Steam Controller's
+    // trackpad, a 1000 Hz mouse) queued them up, so the claw played movements out late, stop-start, and buttons came
+    // late (owner + a player, 2026-12-12). Every WM_INPUT already waiting is taken now, with this one.
+    TakeRawMouse(reinterpret_cast<HRAWINPUT>(lp));
+    MSG queued;
+    while (PeekMessageW(&queued, w, WM_INPUT, WM_INPUT, PM_REMOVE)) {
+      TakeRawMouse(reinterpret_cast<HRAWINPUT>(queued.lParam));
+      DefWindowProcW(w, WM_INPUT, queued.wParam, queued.lParam);   // (the system's clean-up of that input)
+      InterlockedIncrement(&g_drained);
     }
   } else if (msg == WM_ACTIVATE && LOWORD(wp) == WA_INACTIVE) {
     InterlockedExchange(&g_mouse_buttons, 0);   // (a button held while leaving the window would stay down)
@@ -894,8 +907,9 @@ DWORD WINAPI GameGetState(DWORD user, void* state) {
       RAWINPUTDEVICE devs[8];
       UINT n = 8;
       const UINT got = GetRegisteredRawInputDevices(devs, &n, sizeof(RAWINPUTDEVICE));
-      Log("diag: proc ours %d, msgs %ld, raw events %ld, registered %d", int(GetWindowLongPtrW(g_game_window,
-          GWLP_WNDPROC) == LONG_PTR(&GameWindowProc)), g_proc_msgs, g_raw_events, int(got));
+      Log("diag: proc ours %d, msgs %ld, raw events %ld (%ld taken from the queue at once), registered %d",
+          int(GetWindowLongPtrW(g_game_window, GWLP_WNDPROC) == LONG_PTR(&GameWindowProc)), g_proc_msgs, g_raw_events,
+          g_drained, int(got));
       for (UINT i = 0; i < got && i < 8; ++i) Log(" [%x/%x flags %lx target %p]", devs[i].usUsagePage, devs[i].usUsage,
                                                   devs[i].dwFlags, static_cast<void*>(devs[i].hwndTarget));
       Log(", foreground %p focus-thread %lu game-thread %lu\n", static_cast<void*>(GetForegroundWindow()),
