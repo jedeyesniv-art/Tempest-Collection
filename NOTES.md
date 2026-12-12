@@ -1394,6 +1394,11 @@ emulator) work for T2K? First answer: YES for the 68K game logic - the first por
 - Ox (owner's state logs\txm\owner\owner_ox.state, level 33 "PRECIOUS OX"): death routine 0x467f20 - with no heads
   left it plays spaceox (45); else head slot +0x150 / +0x154 gets state 1, 0x4685a0 spawns a particle burst, and the
   head is released into the enemy list G+0x678 (sound 52).
+  Released head = class vtable 0x517444, update 0x468f70: state 1 = z(+0x30) += v(+0x48) * step(G+0x4c, ~0.95 a
+  frame), spin +0x90 += +0xa8; removed (+0x10c = 1) once z < -4. Measured (owner's Ox state, TXKPC_SHATTERLOG):
+  v = -0.03 a frame from z 2.3 - 2.9 = gone after 274 / 442 frames (4.5 - 7 s), tumbling. The PS Vita's update
+  0x8105ccfa is the same code (same -4 limit, 0.98 scale, -0.03 written in several places): the drift looks to be the
+  design, not a PC fault - unconfirmed by eye on the Vita.
 - CHEAT "Unlock all levels" (menu CHEATS, txkpc_unlock_levels): the limit store at 0x438621 = 99 (levels 1 - 100;
   level 100 "CAPRICIOUS OX" exists and plays); an unreached level (lives - 1 = -1 at G+0x7530 + 4 * level) begins with
   level 1's lives, substituted where it is read (0x4314cc start, 0x43678e "BEGIN WITH n LIVES"), never written: the

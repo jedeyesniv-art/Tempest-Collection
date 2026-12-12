@@ -2350,6 +2350,42 @@ void ShatterLog() {
         int shards = 0;
         for (BYTE* s = *reinterpret_cast<BYTE**>(g + 0x6ad0); s && shards < 100000; s = *reinterpret_cast<BYTE**>(s + 0x10))
           ++shards;
+        // Released Ox heads (0x467f20: state +0xfc = 1, linked into the enemy list G+0x678, next at +0xc): each one's
+        // class (vtable) when first seen, and how long it stays. (Plain arrays: no unwinding inside __try.)
+        static BYTE* heads[64];
+        static uint64_t since[64];
+        static int nheads = 0;
+        BYTE* cur[64];
+        int ncur = 0, n = 0;
+        for (BYTE* e = *reinterpret_cast<BYTE**>(g + 0x678); e && n < 2000 && ncur < 64;
+             e = *reinterpret_cast<BYTE**>(e + 0xc), ++n)
+          if (*reinterpret_cast<int*>(e + 0xfc) == 1) cur[ncur++] = e;
+        for (int k = 0; k < ncur; ++k) {
+          bool known = false;
+          for (int i = 0; i < nheads; ++i) known = known || heads[i] == cur[k];
+          if (!known && nheads < 64) {
+            heads[nheads] = cur[k];
+            since[nheads++] = g_presents;
+            Log("shatter %llu: state-1 enemy %p vtable %08x appears\n", (unsigned long long)g_presents, cur[k],
+                unsigned(*reinterpret_cast<uintptr_t*>(cur[k]) - uintptr_t(GameBase()) + 0x400000));
+            const float* gf = reinterpret_cast<const float*>(g + 0x40);
+            const double* hd = reinterpret_cast<const double*>(cur[k]);
+            Log("  game +40..+50 %g %g %g %g %g; head z(+30) %g v(+48) %g +90 %g +a8 %g\n", gf[0], gf[1], gf[2], gf[3],
+                gf[4], hd[0x30 / 8], hd[0x48 / 8], hd[0x90 / 8], hd[0xa8 / 8]);
+          }
+        }
+        for (int i = 0; i < nheads;) {
+          bool still = false;
+          for (int k = 0; k < ncur; ++k) still = still || cur[k] == heads[i];
+          if (!still) {
+            Log("shatter %llu: state-1 enemy %p gone after %llu frames\n", (unsigned long long)g_presents, heads[i],
+                (unsigned long long)(g_presents - since[i]));
+            heads[i] = heads[nheads - 1];
+            since[i] = since[--nheads];
+          } else {
+            ++i;
+          }
+        }
         static int last[3] = {-2, -2, -2};
         const int now[3] = {g[0x201d], state, shards};
         if (std::memcmp(now, last, sizeof(now)) != 0) {
