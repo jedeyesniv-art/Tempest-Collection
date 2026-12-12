@@ -515,7 +515,8 @@ void InstallMenu() {
       ->def_value = "10";
   p.Choice("Level-end web", "web_fill_gate", {"1", "0"},
            {"Shatters away (PS Vita)", "Fill comes back (2015 beta)"});
-  p.Choice("Ox / bugger death", "ox_death_pop", {"1", "0"}, {"Gone after the burst (PS Vita)", "Linger (2015 beta)"});
+  p.Choice("Ox / bugger / flower death", "ox_death_pop", {"1", "0"},
+           {"Gone after the burst (PS Vita)", "Linger (2015 beta)"});
   p.Text("Player name (high scores)", "player_name", "", 16, kPlayerNameAction);
   p.Choice("Halo (next start)", "halo", {"t4k", "original"}, {"Tempest 4000 (Frogacuda's)", "Original 2015 dot"});
   p.Choice("Game speed (next start)", "gameplay_hz", {"60", "75"}, {"Normal (60 ticks)", "Faster (75 ticks, VR)"});
@@ -1646,6 +1647,15 @@ void PatchOxDeath() {
   static const DeathPatch kBugger = {0x43daea, {0xd9, 0x87, 0x28, 0x01, 0x00, 0x00, 0xdd, 0x05}, 0x519b70, {0xdc, 0xc1}, 14,
                                      {0xc6, 0x87, 0x0c, 0x01, 0x00, 0x00, 0x01, 0x5f, 0x5e, 0x8b, 0xe5, 0x5d, 0xc3, 0xcc},
                                      "bugger"};
+  // The flower (vtable 0x513424; owner: "when flowers die they send a ghost image floating up the web"): its death
+  // (0x42d010) spawns a "flash" object and sets state 0x6f, whose update (0x42c860) grows the explode sizes (10.2 t /
+  // 15.3 t) for 500 frames (+0x128 += 0.002). Ended at once at 0x42c877 (16 bytes: fld [edi+128]; fadd [0x519f88];
+  // fstp [esp+38]) -> mov byte [edi+10c], 1; pop edi; pop esi; pop ebx; mov esp, ebp; pop ebp; ret. The flash stays.
+  static const DeathPatch kFlower = {0x42c877, {0xd9, 0x87, 0x28, 0x01, 0x00, 0x00, 0xdc, 0x05}, 0x519f88,
+                                     {0xd9, 0x5c, 0x24, 0x38}, 16,
+                                     {0xc6, 0x87, 0x0c, 0x01, 0x00, 0x00, 0x01, 0x5f, 0x5e, 0x5b, 0x8b, 0xe5, 0x5d, 0xc3,
+                                      0xcc, 0xcc},
+                                     "flower"};
   static bool told = false;
   static bool last = false;
   const bool pop = settings::Num("ox_death_pop", 1) != 0;
@@ -1654,6 +1664,7 @@ void PatchOxDeath() {
   last = pop;
   PatchDeath(kOx, pop);
   PatchDeath(kBugger, pop);
+  PatchDeath(kFlower, pop);
 }
 
 void PatchLevelSelect() {

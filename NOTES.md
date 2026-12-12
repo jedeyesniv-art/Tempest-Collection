@@ -1427,6 +1427,8 @@ emulator) work for T2K? First answer: YES for the 68K game logic - the first por
   write 0 sizes = no explosion, a still body (the Ox's 8 s was the report). The PS Vita has no timed dying state (one
   cmp 0x6f in the whole eboot, a draw). Bugger fixed like the Ox (0x43daea, 14 bytes; same option, now "Ox / bugger
   death"); the others blow apart on screen and are left.
+  Owner: dying flowers "send a ghost image floating up the web" - the flower's 500-frame growing state, ended at once
+  too (0x42c877, 16 bytes; its death's "flash" object stays). Option now "Ox / bugger / flower death".
   Enemy spawns: level scripts, table 0x572f78 indexed by G+0x6f70 (= level - 1); "l<letter>" spawns via 0x433110,
   letter - 'A' -> byte table 0x4334e8 -> jump table 0x4334a0: A flipper, B armedFlipper, D bottomShooter, F flower,
   G git, I mirror, L beamer, M mangler, O spaceOx, P pulsar, S spinner, U fuseball, b bugger (C, T, p, u: classes not
