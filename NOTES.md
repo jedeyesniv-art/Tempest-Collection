@@ -1981,6 +1981,15 @@ classifier (downloaded code) - ask the owner before trying again.
   play. GameMemory::readable 14% there. t2k_frame_cap=60: 60 pictures every second. NOT REPRODUCED on this PC.
   Guess (unmeasured): Excellent ~14 ms on a Deck (owner's OLED ~70 at 90 Hz); a 60 Hz LCD Deck with vsync then
   halves to 30. Needs a Deck log (T2KN_FRAMETIMES=1 T2KN_GPU_TIMES=1 T2KN_SAMPLE=1 T2KN_SAMPLE_FOR=5 on celeb.state).
+  WHY HEAVIER (SDL_RENDER_DIRECT3D11_WARP=1 = a weak GPU, crt=0): the Excellent's GPU up to ~15 ms a picture vs ~7 in
+  play; one zoom pass (bicubic over 1320x720 at 1280x800 + two page exports + store) ~11 ms there, ~4x a scan. The
+  native also draws an IN-BETWEEN zoom for every displayed picture (present_history, smooth at 90/120 Hz); the Jaguar /
+  emulated version zooms 384x240 once a game frame. (The memory / buffers copies there are cheap: 0.05 ms here.)
+  FIX (owner's choice of three, 2026-12-12): present_history watches the first 20 in-between pictures of each zoom
+  screen; averaging over 1.2 display periods apart -> the rest of that screen shows the game's own steps (stderr
+  "zoom: in-between pictures ... the game's own steps"). Real GPU: never switches (120/s); WARP: switched at 2.3 s,
+  21-22 pictures/s after (= play there) vs 13-16 before. T2KN_HISTORY_STEPS=1 forces it (pictures checked).
+  Not tried on a Deck.
 
 ## Recipes and lessons
 

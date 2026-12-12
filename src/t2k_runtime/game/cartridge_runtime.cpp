@@ -1,3 +1,4 @@
+#include <cstdio>
 #include "cartridge_runtime.h"
 #include "state_archive.h"
 #include "render_profile.h"
@@ -451,6 +452,32 @@ void CartridgeRuntime::paint_logo(FrameImage& image,LogoPose pose){
 bool CartridgeRuntime::present_history(uint64_t deadline){
     while(!published_history_.empty() && published_history_.front().end<=deadline)published_history_.pop_front();
     if(published_history_.empty() || memory_.read_long(0xe400)!=feedback_callback_ || memory_.read_word(0xe854))return false;
+    // (collection) When the in-between zoom pictures can't keep up with the display (the first 20 of a zoom screen
+    // come on average more than 1.2 display periods apart), the rest of that screen shows the game's own zoom steps,
+    // as the Jaguar version does; the next zoom screen tries again. T2KN_HISTORY_STEPS=1 (tests): always the steps.
+    {
+        static const bool steps_test=std::getenv("T2KN_HISTORY_STEPS")!=nullptr;
+        const auto now=std::chrono::steady_clock::now();
+        if(feedback_callback_!=history_watch_){
+            history_watch_=feedback_callback_;history_gaps_=0;history_gap_ms_=0;history_last_={};history_steps_only_=steps_test;
+        }
+        if(history_steps_only_)return false;
+        if(history_last_!=std::chrono::steady_clock::time_point{}){
+            const double gap=std::chrono::duration<double,std::milli>(now-history_last_).count();
+            if(gap<250){history_gap_ms_+=gap;++history_gaps_;}
+        }
+        history_last_=now;
+        if(history_gaps_>=20){
+            const double period=display_millihz_?1e6/display_millihz_:1000./60;
+            if(history_gap_ms_/history_gaps_>1.2*period){
+                history_steps_only_=true;
+                std::fprintf(stderr,"zoom: in-between pictures %.1f ms apart (display %.1f ms) - the game's own steps for this screen\n",
+                             history_gap_ms_/history_gaps_,period);
+                return false;
+            }
+            history_gaps_=0;history_gap_ms_=0;
+        }
+    }
     const auto& step=published_history_.front();
     const auto scale=step.scale;
     if(scale!=buffers_->scale())return false;

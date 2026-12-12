@@ -1,3 +1,4 @@
+#include <chrono>
 #pragma once
 #include "native_buffers.h"
 #include <deque>
@@ -69,6 +70,10 @@ private:
     HistoryStep pending_history_;
     std::deque<HistoryStep> published_history_;
     GameAddress feedback_page_=0,feedback_callback_=0;
+    // (collection) in-between zoom pictures dropped for the rest of a zoom screen when the machine can't keep up with
+    // them (player report 2026-12-12: the end-of-bonus Excellent at 30 fps on a Steam Deck); present_history
+    GameAddress history_watch_=0;unsigned history_gaps_=0;double history_gap_ms_=0;bool history_steps_only_=false;
+    std::chrono::steady_clock::time_point history_last_{};
     uint64_t last_publication_=0;
     LogoPose last_logo_;
     FrameImage feedback_picture_,preview_picture_,menu_texture_,menu_lines_;
