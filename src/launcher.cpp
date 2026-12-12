@@ -977,6 +977,42 @@ bool Missing(const Game& g) {
   return g.store || g.kind == Kind::NotYet || (g.kind == Kind::Program && !g.status.empty());
 }
 
+// Steam Input's pad (a Steam Controller through the launcher's Steam shortcut) is a virtual XInput pad inside this
+// process: while a Steam game started by us runs (Tempest 4000, Space Giraffe) Steam takes it away, and it gives it back
+// without a Windows device-change notice - the only thing SDL re-scans on (its XInput poll runs only when notices fail
+// altogether). Owner, 2026-12-12: back from Tempest 4000 the launcher took only the keyboard. So XInput's 4 slots are
+// checked once a second (through Steam's hook, as SDL would), and a slot that comes back restarts SDL's gamepads.
+void RedetectReturnedPads() {
+  using CapsFn = DWORD(WINAPI*)(DWORD, DWORD, void*);
+  static CapsFn caps = [] {
+    HMODULE x = LoadLibraryW(L"xinput1_4.dll");
+    if (!x) x = LoadLibraryW(L"xinput1_3.dll");
+    return x ? reinterpret_cast<CapsFn>(GetProcAddress(x, "XInputGetCapabilities")) : nullptr;
+  }();
+  static unsigned had = ~0u;   // (~0 = not read yet)
+  static uint64_t last = 0;
+  const uint64_t now = SDL_GetTicksNS();
+  if (!caps || now - last < 1000000000ull) return;
+  last = now;
+  unsigned mask = 0;
+  for (DWORD user = 0; user < 4; ++user) {
+    BYTE c[64] = {};   // (XINPUT_CAPABILITIES: 20 bytes)
+    if (caps(user, 1 /* XINPUT_FLAG_GAMEPAD */, c) == ERROR_SUCCESS) mask |= 1u << user;
+  }
+  const bool back = had != ~0u && (mask & ~had) != 0;
+  had = mask;
+  if (!back) return;
+  std::fprintf(stderr, "launcher: XInput pad back (slots %x): gamepads opened again\n", mask);
+  SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
+  SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+  int n = 0;
+  if (SDL_JoystickID* ids = SDL_GetGamepads(&n)) {
+    for (int k = 0; k < n; ++k)
+      if (!SDL_GetGamepadFromID(ids[k])) SDL_OpenGamepad(ids[k]);
+    SDL_free(ids);
+  }
+}
+
 // The first open pad (the settings menu reads its held buttons).
 SDL_Gamepad* FirstPad() {
   int n = 0;
@@ -1660,6 +1696,7 @@ int main(int argc, char** argv) {
     reclaim_last = front_since = 0;
   };
   while (running) {
+    RedetectReturnedPads();
     if (reclaim_until && !child && !steam_wait) {
       const uint64_t now = SDL_GetTicksNS();
       if (now > reclaim_until) {

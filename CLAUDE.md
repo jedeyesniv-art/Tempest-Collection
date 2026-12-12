@@ -103,4 +103,8 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   (DXIL 96 -> 64 KB, src/shaders 1.16 MB of hex -> 165 KB; SPIR-V byte-identical). Smoke 12/12 on Direct3D 12, T3K +
   menus 5/5 on TEMPEST_GPU=vulkan, ctest 6/6. Play folder refreshed with these (6 exes, .2026-12-11c.bak; each run
   from it with logs userdata: all exit 0).
+- 2026-12-12: owner's Steam Controller under Steam Input: T4K mouse buttons dead (Steam diverts our XInputGetState
+  export: the game's import now on an internal function, scripted Steam-like test passes) and the launcher lost the pad
+  after T4K (SDL never re-scans Steam's returned virtual XInput pad: now polled). NOTES.md "T4K spinner / mouse". Owner
+  to try both; play folder NOT refreshed with them yet.
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".

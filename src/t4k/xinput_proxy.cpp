@@ -185,7 +185,12 @@ HRESULT WINAPI HookMFPCreateMediaPlayer(LPCWSTR url, BOOL start, DWORD opts, voi
   return g_real_mfp(url, start, opts, cb, w, player);
 }
 
-// Points the exe's imports of user32!DialogBoxParamW, CreateWindowExA and MFPlay!MFPCreateMediaPlayer at our hooks.
+DWORD WINAPI GameGetState(DWORD user, void* state);
+void** g_xi_slot = nullptr;   // the game's XInputGetState import
+void KeepImport();
+
+// Points the exe's imports of user32!DialogBoxParamW, CreateWindowExA and MFPlay!MFPCreateMediaPlayer at our hooks,
+// and its XInputGetState import at GameGetState.
 void HookImport() {
   auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
   auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
@@ -224,6 +229,43 @@ void HookImport() {
     }
   }
   if (hooked < 3) Log("imports: %d of 3 hooked\n", hooked);
+  // The game's XInputGetState import (XINPUT1_4 / XINPUT1_3, ordinal 2) -> GameGetState, an internal function, not
+  // this DLL's export: Steam's overlay (Steam Input on: a Steam Controller, a Deck, a PlayStation pad ...) diverts the
+  // XInputGetState of every XInput DLL in the game to its own pad - ours too - so the mouse buttons never reached the
+  // game (owner, 2026-12-12, Steam Controller trackpad: the claw turned, mouse 1 / 2 did nothing; the log had no 13 s
+  // "diag:" line, written only from here). As the TxK PC beta's helper (2026-12-04). KeepImport keeps it ours.
+  for (auto* imp = reinterpret_cast<IMAGE_IMPORT_DESCRIPTOR*>(base + dir.VirtualAddress); imp->Name; ++imp) {
+    const char* dll = reinterpret_cast<char*>(base + imp->Name);
+    if (_strnicmp(dll, "XINPUT", 6) != 0) continue;
+    auto* names = reinterpret_cast<IMAGE_THUNK_DATA*>(base + (imp->OriginalFirstThunk ? imp->OriginalFirstThunk
+                                                                                       : imp->FirstThunk));
+    auto* slots = reinterpret_cast<IMAGE_THUNK_DATA*>(base + imp->FirstThunk);
+    for (; names->u1.AddressOfData; ++names, ++slots) {
+      const bool get_state =
+          IMAGE_SNAP_BY_ORDINAL(names->u1.Ordinal)
+              ? IMAGE_ORDINAL(names->u1.Ordinal) == 2
+              : std::strcmp(reinterpret_cast<IMAGE_IMPORT_BY_NAME*>(base + names->u1.AddressOfData)->Name,
+                            "XInputGetState") == 0;
+      if (!get_state) continue;
+      g_xi_slot = reinterpret_cast<void**>(&slots->u1.Function);
+      Log("XInputGetState import (%s) -> ours\n", dll);
+      KeepImport();
+    }
+  }
+  if (!g_xi_slot) Log("XInputGetState import not found\n");
+}
+
+// Puts the game's XInputGetState import back on GameGetState if anything rewrote it (cheap: one compare). Called from
+// the game window's procedure and the claw update.
+void KeepImport() {
+  if (!g_xi_slot || *g_xi_slot == reinterpret_cast<void*>(&GameGetState)) return;
+  static int told = 0;
+  if (told++ < 3) Log("XInputGetState import was %p: set to ours\n", *g_xi_slot);
+  DWORD old;
+  if (VirtualProtect(g_xi_slot, sizeof(void*), PAGE_READWRITE, &old)) {
+    *g_xi_slot = reinterpret_cast<void*>(&GameGetState);
+    VirtualProtect(g_xi_slot, sizeof(void*), old, &old);
+  }
 }
 
 // ---- Full 16:9 width on narrower screens ("Vert+"; 2026-12-07, a player: the fourth warp gem was cut off on the Deck's
@@ -580,6 +622,7 @@ void ReadHelperSettings() {
 
 // The lanes to add to this update's claw step. Runs on the game thread, from ClawStub.
 extern "C" double __cdecl ClawMouseC(const BYTE* claw) {
+  KeepImport();
   static ULONGLONG last = 0;
   const ULONGLONG now = GetTickCount64();
   LONG dx = InterlockedExchange(&g_mouse_dx, 0);
@@ -718,6 +761,7 @@ void PatchClawStep() {
 LONG g_proc_msgs = 0;
 LRESULT CALLBACK GameWindowProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
   InterlockedIncrement(&g_proc_msgs);
+  KeepImport();
   if (msg == WM_INPUT) {
     RAWINPUT ri;
     UINT size = sizeof(ri);
@@ -787,12 +831,34 @@ void AddMouseButtons(BYTE* p, int mb) {
   std::memcpy(p + 4, &buttons, 2);
 }
 
-}  // namespace
+// (T4K_TEST_STEAM_DETOUR=1, tests: our export diverted to the pad without the mouse's buttons, as Steam's overlay
+// does with Steam Input on; with the import still on the export - T4K_TEST_OLD_IMPORT=1 - mouse buttons do nothing)
+DWORD WINAPI SteamLikeGetState(DWORD user, void* state) {
+  static unsigned calls = 0;
+  if (++calls == 1) Log("test: the diverted export called\n");
+  if (g_test_pad) {
+    if (user != 0 || !g_test_has_pad) return ERROR_DEVICE_NOT_CONNECTED;
+    TestPadState(state);
+    return ERROR_SUCCESS;
+  }
+  static auto f = reinterpret_cast<DWORD(WINAPI*)(DWORD, void*)>(Real("XInputGetState"));
+  return f ? f(user, state) : ERROR_DEVICE_NOT_CONNECTED;
+}
+void TestSteamDetour(void* exported) {
+  BYTE jmp[5] = {0xE9};
+  const int32_t rel = int32_t(reinterpret_cast<BYTE*>(&SteamLikeGetState) - (static_cast<BYTE*>(exported) + 5));
+  std::memcpy(jmp + 1, &rel, 4);
+  DWORD old;
+  if (VirtualProtect(exported, 5, PAGE_EXECUTE_READWRITE, &old)) {
+    std::memcpy(exported, jmp, 5);
+    VirtualProtect(exported, 5, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), exported, 5);
+    Log("test: our XInputGetState export diverted (as Steam's overlay)\n");
+  }
+}
 
-extern "C" {
-
-// XInput, forwarded to the system DLL (the ordinals of xinput1_4 / xinput1_3: the game imports ordinal 2).
-DWORD WINAPI XInputGetState(DWORD user, void* state) {
+// The game's XInputGetState: the system DLL's (under Steam Input: Steam's virtual pad), plus the mouse's buttons.
+DWORD WINAPI GameGetState(DWORD user, void* state) {
   static auto f = reinterpret_cast<DWORD(WINAPI*)(DWORD, void*)>(Real("XInputGetState"));
   if (g_test_dump_count) TestDumps();
   {   // (diagnostic, once 13 s in)
@@ -849,6 +915,13 @@ DWORD WINAPI XInputGetState(DWORD user, void* state) {
   std::memcpy(p, &packet, 4);
   return r;
 }
+
+}  // namespace
+
+extern "C" {
+
+// XInput, forwarded to the system DLL (the ordinals of xinput1_4 / xinput1_3: the game imports ordinal 2).
+DWORD WINAPI XInputGetState(DWORD user, void* state) { return GameGetState(user, state); }
 DWORD WINAPI XInputSetState(DWORD user, void* vib) {
   static auto f = reinterpret_cast<DWORD(WINAPI*)(DWORD, void*)>(Real("XInputSetState"));
   return f ? f(user, vib) : ERROR_DEVICE_NOT_CONNECTED;
@@ -902,6 +975,17 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
     ParseTestSwitches();
     ReadHelperSettings();
     HookImport();
+    if (std::getenv("T4K_TEST_STEAM_DETOUR")) {   // (tests: see SteamLikeGetState)
+      if (std::getenv("T4K_TEST_OLD_IMPORT") && g_xi_slot) {
+        DWORD old;
+        VirtualProtect(g_xi_slot, sizeof(void*), PAGE_READWRITE, &old);
+        *g_xi_slot = reinterpret_cast<void*>(&XInputGetState);
+        VirtualProtect(g_xi_slot, sizeof(void*), old, &old);
+        g_xi_slot = nullptr;
+        Log("test: XInputGetState import left on the export\n");
+      }
+      TestSteamDetour(reinterpret_cast<void*>(&XInputGetState));
+    }
     PatchWideViews();
     PatchClawStep();
   }

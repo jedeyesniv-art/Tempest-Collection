@@ -1499,6 +1499,19 @@ aarch64 + DXVK 2.7.1, v1.6.5)
   game DESTROYS ITS FIRST WINDOW and makes another (same class OVRAppWindow; CreateWindowExA at 0x4907f2 / 0x490a71),
   and only the first had been subclassed / registered. Now every top-level window is (original procedure kept in a
   window property). One-time "diag:" log line at 13 s (procedure ours, messages, raw events, registration, focus).
+- OWNER 2026-12-12 (Steam Controller, trackpad = mouse, T4K started by the launcher through Steam): the claw turned,
+  mouse 1 / 2 did nothing. Steam's overlay (Steam Input) diverts XInputGetState in every XInput DLL of the game - our
+  export too - so AddMouseButtons never ran (his log: no 13 s "diag:" line, which only that function writes). Same as
+  the TxK PC beta 2026-12-04. FIX: HookImport points the game's XINPUT1_x #2 import at GameGetState (internal);
+  KeepImport (window procedure + claw update) puts it back if rewritten. Test: T4K_TEST_STEAM_DETOUR=1 diverts our
+  export to the pad without mouse buttons (as Steam); + T4K_TEST_OLD_IMPORT=1 = the bug. Test copy of Win7-8 in
+  logs\t4k_test (saves backed up to logs\t4k_savebackup3 and restored), T4K_TEST_PAD=11:mleft:0.3,14:mleft:0.3,
+  17:mleft:0.3,24:mdx=64,27:mdx=64: fixed = in play from 14 s, claw 8 -> 7 -> 6; bug = stuck at the title, no "diag:".
+- Same day, the LAUNCHER after T4K took only the keyboard: Steam's virtual XInput pad is taken away while the Steam
+  game runs and handed back with no WM_DEVICECHANGE; SDL 3.4 re-scans only on those (SDL_windowsjoystick.c: its XInput
+  slot poll runs only when the notification window fails). FIX: launcher RedetectReturnedPads - XInputGetCapabilities
+  on slots 0-3 once a second; a slot that comes back -> SDL gamepad subsystem quit + init, every pad opened again
+  (stderr "launcher: XInput pad back"). Not reproducible here without pressing the controller: owner to try.
   The scripted mdx= steps skip the window path - test real input with SendInput (scratchpad mousemove.ps1; the
   INPUT struct is 40 bytes on x64) or by hand. Owner then swiped during a test run: claw moved (fixed).
 - TOP SPEED SETTING (owner, same evening): launcher "  Top speed" t4k_mouse_speed 15 / 30 / 45 (default) / 60 / 90
