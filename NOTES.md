@@ -1995,6 +1995,14 @@ classifier (downloaded code) - ask the owner before trying again.
   T2KN_HISTORY_STEPS=1 over celeb.state, play after = 120 pictures/s here). Suspect: SteamOS switched the display mode
   (the game follows SDL's display mode on DISPLAY_CURRENT_MODE_CHANGED, use_monitor_clock). New log line "display:
   pictures at N Hz (was M)" on each change; the zoom line names the display period too. Waiting on the owner's Deck log.
+  OWNER'S DECK LOG (logs\owner_deck60\deck_log_2026-12-12.log + slot states): both zoom lines "display 11.1 ms" (=
+  90 Hz, no mode switch); the failed bonus = "in-between pictures 25.0 ms apart". Their two states (slot 1 = warp
+  into a bonus, slot 2 = play, big filled web) here: play all "scene" pictures at 120/s; slot 2's GPU on WARP (crt 0)
+  7.1-7.9 ms = normal play. Pacing guess (behind -> one picture per game step = 60 for good) NOT reproduced:
+  T2KN_TEST_STEP_MS=11-14 (busy work a game step) + T2KN_TEST_STALL=N / _MS=30-400 recover every time. Added a RATE
+  WATCH (always on, cartridge_runtime.cpp rate_watch): "pictures: N/s of M Hz - zoom a, scene b, plain c a second;
+  d dropped as late" when under 85% of the display (every 10 s while so, and "back to full rate"); T2KN_PICTURE_KINDS=1
+  logs every 2 s. Exe + pdb: logs\deck_rate.
 - PLAYER REPORT 2026-12-12 (LCD Deck): "after five or six normal stages the game and launcher freeze; force-quit".
   Owner never saw it (PC + Deck, long sessions). CODE CHECK for per-level growth: GPU pools (triangle_gpu.h) - page
   pool capped 64; picture / text / feedback-result pools reuse any free entry (text: same size only, never shrinks).

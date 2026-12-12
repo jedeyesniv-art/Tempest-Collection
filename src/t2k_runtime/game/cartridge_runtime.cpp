@@ -246,6 +246,22 @@ void CartridgeRuntime::game_updated(){
         scene_palette_=devices_.palette;scene_background_=devices_.background_colour;
     }else scene_.reset();
 }
+void CartridgeRuntime::rate_watch(){
+    static const bool every=std::getenv("T2KN_PICTURE_KINDS")!=nullptr;
+    const auto now=std::chrono::steady_clock::now();
+    if(watch_since_==std::chrono::steady_clock::time_point{}){watch_since_=now;return;}
+    const double secs=std::chrono::duration<double>(now-watch_since_).count();
+    if(secs<2)return;
+    const double shown=(watch_kinds_[0]+watch_kinds_[1]+watch_kinds_[2])/secs,display=display_millihz_/1000.;
+    const bool slow=display>0 && shown<0.85*display;
+    const bool say=every || (slow && (!watch_slow_ || std::chrono::duration<double>(now-watch_said_).count()>=10)) || (!slow && watch_slow_);
+    if(say){
+        std::fprintf(stderr,"pictures: %.0f/s of %.0f Hz%s - zoom %.0f, scene %.0f, plain %.0f a second; %.0f dropped as late\n",
+                     shown,display,!slow && watch_slow_?" (back to full rate)":"",watch_kinds_[0]/secs,watch_kinds_[1]/secs,watch_kinds_[2]/secs,watch_dropped_/secs);
+        watch_said_=now;
+    }
+    watch_slow_=slow;watch_since_=now;watch_kinds_[0]=watch_kinds_[1]=watch_kinds_[2]=0;watch_dropped_=0;
+}
 void CartridgeRuntime::service_presentation(uint64_t cycle){
     if(next_picture_>cycle)return;
     profile::Scope presentation(profile::Work::presentation);
@@ -256,13 +272,21 @@ void CartridgeRuntime::service_presentation(uint64_t cycle){
         next_picture_+=display_remainder_/display_millihz_;
         display_remainder_%=display_millihz_;
     }while(next_picture_<=cycle);
-    if(!output_.present_at(deadline,master_hz_))return;
-    if(present_history(deadline))return;
+    if(!output_.present_at(deadline,master_hz_)){++watch_dropped_;rate_watch();return;}
+    // (collection) A rate watch in the log (owner, 2026-12-12, Deck: after a failed bonus round play stayed at 60 on
+    // the 90 Hz screen; not reproduced here): every 2 s the pictures shown, by kind - in-between zoom / scene (smooth
+    // play) / the game's own last picture again - and the deadlines dropped as late. A line when the rate falls under
+    // 85% of the display's, every 10 s while it stays there, and one when it is back. T2KN_PICTURE_KINDS=1 (tests):
+    // a line every 2 s regardless.
+    const auto count_kind=[&](int k){watch_kinds_[k]++;rate_watch();};
+    if(present_history(deadline)){count_kind(0);return;}
     if(!scene_){
+        count_kind(2);
         if(!displayed_.empty())output_.display_frame(displayed_);
         else output_.display_picture(screen_);
         return;
     }
+    count_kind(1);
     {profile::Scope copy(profile::Work::snapshot);drawing_=*scene_;}
     auto& m=*drawing_;
     m.sampling_picture=true;

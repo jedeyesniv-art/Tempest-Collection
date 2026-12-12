@@ -144,6 +144,13 @@ struct Collection : Window {
         update_materials();
         clock_hz=hz;
         flush_audio();++refreshes;
+        // (tests) T2KN_TEST_STEP_MS=X: X ms of busy work every game step (a Deck-like step); T2KN_TEST_STALL=N: one
+        // 400 ms stall at game step N (a slow screen) - for the "stuck at 60 after a dip" check
+        if(static const double busy=SDL_getenv("T2KN_TEST_STEP_MS")?SDL_atof(SDL_getenv("T2KN_TEST_STEP_MS")):0;busy>0){
+            const auto until=Clock::now()+std::chrono::microseconds(int64_t(busy*1000));while(Clock::now()<until){}
+        }
+        if(static const uint64_t stall=SDL_getenv("T2KN_TEST_STALL")?uint64_t(SDL_atoi(SDL_getenv("T2KN_TEST_STALL"))):0;stall && refreshes==stall)
+            std::this_thread::sleep_for(std::chrono::milliseconds(SDL_getenv("T2KN_TEST_STALL_MS")?SDL_atoi(SDL_getenv("T2KN_TEST_STALL_MS")):400));
         std::this_thread::sleep_until(wall_deadline(cycle,hz));
     }
     bool present_at(uint64_t cycle,unsigned hz) override{

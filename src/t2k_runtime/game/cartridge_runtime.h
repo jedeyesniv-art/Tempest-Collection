@@ -74,6 +74,10 @@ private:
     // them (player report 2026-12-12: the end-of-bonus Excellent at 30 fps on a Steam Deck); present_history
     GameAddress history_watch_=0;unsigned history_gaps_=0;double history_gap_ms_=0;bool history_steps_only_=false;
     std::chrono::steady_clock::time_point history_last_{};
+    // (collection) the rate watch (service_presentation)
+    void rate_watch();
+    unsigned watch_kinds_[3]{},watch_dropped_=0;bool watch_slow_=false;
+    std::chrono::steady_clock::time_point watch_since_{},watch_said_{};
     uint64_t last_publication_=0;
     LogoPose last_logo_;
     FrameImage feedback_picture_,preview_picture_,menu_texture_,menu_lines_;
