@@ -140,5 +140,6 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   Their next log: stuck at 46-55 of 90, 35-51 a second "dropped as late" -> drop rule fixed (c99500a: a late picture
   dropped only when the last went out under 3/4 of a refresh ago). Exe + pdb: logs\deck_rate2; play folder refreshed
   (.2026-12-12d.bak). Also seen: bonus-round lives row flickers between two places (in-between pictures lose the HUD
-  anchors; cause not found) - waiting on an owner state saved while it flickers.
+  anchors) - FIXED from the owner's state (372b43f: HUD rows anchored before drawing; a picture could be taken mid-row).
+  Owner's Deck log after the drop-rule fix: 88-90 of 90. Exe + pdb: logs\deck_hud; play folder refreshed (.2026-12-12e.bak).
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".
