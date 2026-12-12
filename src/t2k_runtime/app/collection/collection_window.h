@@ -1,6 +1,7 @@
 #pragma once
 #include "desktop_window.h"
 #include "collection_crt.h"
+#include "watchdog.h"
 #include "bonus_course.h"
 #include "collection_input.h"
 #include "frame_interrupt.h"
@@ -217,6 +218,7 @@ struct Collection : Window {
     const bool ft_on=SDL_getenv("T2KN_FRAMETIMES")!=nullptr;
     const uint64_t ft_limit=uint64_t((ft_on && SDL_atof(SDL_getenv("T2KN_FRAMETIMES"))>1?SDL_atof(SDL_getenv("T2KN_FRAMETIMES")):20)*1e6);
     void did_present() override{
+        watchdog::Alive();   // (collection) watchdog.h
         if(!ft_on)return;
         const uint64_t now=SDL_GetTicksNS();
         ++ft_frames;

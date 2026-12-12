@@ -2,6 +2,7 @@
 #include "runlog.h"
 #include "crash_report.h"
 #include "sampler.h"
+#include "watchdog.h"
 #include "crt_menu.h"
 namespace {
 std::vector<uint8_t> cartridge(const fs::path& file){
@@ -93,6 +94,7 @@ int main(int argc,char** argv){
         if(launcher)runlog::Start(fs::absolute(userdata),"t2k_native"); // (collection) userdata\logs\t2k_native.log
         crash_report::Install();   // (collection) a crash writes what and where to that log
         sampler::Start();          // (collection) T2KN_SAMPLE=1: where the game step's CPU time goes
+        watchdog::Start();         // (collection) a hang (5 s without a picture) writes where the main thread is
         if(std::getenv("T2KN_CRASH_TEST"))*static_cast<volatile int*>(nullptr)=1;   // (tests) the report itself
         settings::Load((userdata/"settings.txt").string());
         crt_menu::UseT2kDefaults();   // (collection) the owner's Remaster CRT++ tune
@@ -151,12 +153,14 @@ int main(int argc,char** argv){
                 set_at.erase(set_at.begin());
             }
             if(quit_after>0 && t>=quit_after)break;
+            if(static const char* hang=std::getenv("T2KN_HANG_TEST");hang && t>=std::atof(hang))Sleep(INFINITE);   // (tests)
             if(host.state_request!=menu::kNone){
                 do_state(host.state_request,game,host,userdata);
                 host.state_request=menu::kNone;
             }
         }
         menu::SetSlotInfo({});
+        watchdog::Stop();
         sampler::Stop();
         if(host.ft_on)std::fprintf(stderr,"frametimes: %llu pictures, %llu slow\n",(unsigned long long)host.ft_frames,(unsigned long long)host.ft_slow);
         return 0;

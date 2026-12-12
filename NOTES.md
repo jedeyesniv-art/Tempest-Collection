@@ -1998,6 +1998,12 @@ classifier (downloaded code) - ask the owner before trying again.
   Music = the cartridge's tracker in game memory (nothing decoded kept). Other growing members (published_history_,
   elapsed_motion tracks_, writes_, vertex lists) are cleared / bounded. NOTHING FOUND that grows per level. Waiting
   on the player's log (userdata\logs\t2k_native.log + .1-.5) and settings.
+  PLAYER'S LOG (v2.0, NATIVE, Remaster defaults, Proton Experimental, "freezes during play"; copy
+  logs\deck_watchdog\player_freeze_2026-12-12.log): nothing after start-up - a hang, not a crash (the crash report
+  never ran). Added a HANG WATCHDOG (src/t2k_runtime/app/collection/watchdog.h, always on): no picture for 5 s ->
+  the main thread's stack 3 times a second apart (sampler.h's copy-then-unwind), "pictures again after N s" if it
+  recovers. T2KN_HANG_TEST=S fakes one (checked: stack ends in SDL_main = main.cpp's test line). No false report on a
+  normal start; smoke t2kn + ctest t2kn_state pass. The exe + pdb given out for this: logs\deck_watchdog.
 
 ## Recipes and lessons
 
