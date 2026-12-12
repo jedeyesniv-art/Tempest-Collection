@@ -408,7 +408,11 @@ PAD (each game's menu can remap its buttons)
                LB the Nuon button, LT C-down, RT C-right, Start start. Back / Guide / Esc opens settings.
                 Select mouse / trackball in settings: left fire, right jump, middle Superzapper.
  TxK: A Cross, B Circle, X Square, Y Triangle, LB Select, LT hold (L), RT jump (R), Start start, sticks;
-      touch the screen (or click) for the touchscreen.
+      touch the screen for the touchscreen.
+ SPINNER / MOUSE (USB spinners, trackballs, a mouse, the Steam Deck / Steam Controller trackpads), with the pad, in
+ every Tempest: the mouse turns the claw; left fire, right jump, middle Superzapper (Tempest 1981: right zaps).
+ Each game's menu (Back) sets it up; TxK and Tempest 4000 also have a top speed (Unlocked by default) and five
+ remappable mouse buttons (Tempest 4000's in the launcher's settings).
  Back (View) = the game's settings in every game (the game pauses).
 "@ | Set-Content -Encoding ascii (Join-Path $dist "README.txt")
 # CrossOver (Mac): a CrossTie profile that copies this folder into a bottle and adds a launcher (README.txt "MAC").

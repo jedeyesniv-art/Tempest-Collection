@@ -2,6 +2,30 @@
 
 # Tempest Collection
 
+## New in 2.0
+
+- **Tempest 2000 goes native.** Frogacuda's native PC port of Tempest 2000, which we have worked on together, is now
+  the default: no emulator, the game's own code rebuilt in C++, drawn in our Remaster look with the CRT++ tuning.
+  Five save-state slots that replay the game exactly, three stick modes, and settings that keep the Steam Deck at its
+  full 90 Hz. The emulated Jaguar version is still there, one press of up / down away.
+- **TEMPEST 2500, or Space Horse** - a brand new user mod that mashes up Tempest 2000 with Jeff Minter's VLM-1, the
+  Jaguar CD's Virtual Light Machine. The light synth runs natively behind the web in place of the starfield, dancing to
+  T2K's soundtrack: a new effect every level (Y swaps it in play), steered by your claw, swallowed by a black hole as
+  you warp out and slammed back in on the next web. It needs the free `VirtualLightMachine.jag` (see below).
+- **Spinner / mouse controls in every Tempest.** USB spinners, trackballs, a mouse, or the Steam Deck's and Steam
+  Controller's trackpads turn the claw in Tempest (1981), Tempest 2000 (native and Jaguar), TEMPEST 2500, Tempest
+  3000, TxK (PS Vita and the 2015 PC beta) and Tempest 4000 - alongside the pad, so you can mix the two. TxK and
+  Tempest 4000 add a top speed (Unlocked by default) and five remappable mouse buttons.
+- **Bug fixes and quality of life**, among them:
+  - Tempest 4000 with Steam Input (Steam Controller): the mouse buttons work, and the launcher gets the pad back after
+    the game; an option to skip the Atari video at start-up.
+  - Native Tempest 2000 on the Steam Deck: much lighter GPU and CPU load (render resolution, antialiasing and frame cap
+    settings), and the bonus-round clouds and rings draw under Proton.
+  - Tempest 3000: a spinner direction setting, and a calmer default pace (gameplay and level-end travel at 20 ticks a
+    second).
+  - TxK PC beta: the FX volume fader works (the demo saved it but never used it).
+  - Fixed crashes: native Tempest 2000 quitting to the title from the pause screen, and TEMPEST 2500 on quitting.
+
 This is the latest in a series of collections made to bring the lost games of Jeff Minter (aka Llamasoft) to modern PCs,
 following our earlier releases of the iOS [Minotaur
 Project](https://github.com/jedeyesniv-art/MinotaurProjectRemastered) and [Llamasoft's Atari ST
@@ -23,8 +47,9 @@ widescreen, and the look is complemented by our custom CRT++ filter. Every impro
 
 **Update (2.0):** Tempest 2000 is now native too. Frogacuda's native port of the game, which we have worked on
 together, is the default, drawn with our Remaster look and CRT++ tuning; the emulated Jaguar version is still there,
-one press of up / down away. It also brings something new: **TEMPEST 2500**, native Tempest 2000 with Jeff Minter's
-VLM-1 light synth playing behind the web in place of the starfield, following T2K's music and steered by your claw.
+one press of up / down away. It also brings something new: **TEMPEST 2500, or Space Horse**, a user mod of native Tempest
+2000 with Jeff Minter's VLM-1 light synth playing behind the web in place of the starfield, following T2K's music and
+steered by your claw.
 
 Once this was done, fans of the series asked whether I was going to cover the other games in the series too, so I began
 to look into it. The PS Vita's TxK was an obvious choice given its rarity, and it was easy to include through the Vita3K
@@ -80,7 +105,7 @@ settings menu, which pauses the game.
 |---|---|---|
 | Tempest (1981) | Arcade | MAME core, with our own vector renderer |
 | Tempest 2000 (1994) | Atari Jaguar | Native port by Frogacuda with our Remaster look (default), or the Virtual Jaguar core + our native renderer |
-| TEMPEST 2500 | (new) | Native Tempest 2000 with Jeff Minter's VLM-1 light synth in place of the starfield |
+| TEMPEST 2500, or Space Horse | (new) | Our user mod: native Tempest 2000 with Jeff Minter's VLM-1 light synth in place of the starfield |
 | Tempest 3000 (2000) | Nuon | Native reconstruction by Frogacuda + our GPU renderer |
 | Space Giraffe (2008) | PC | Your copy (Steam or elsewhere), started and patched by the launcher |
 | TxK (2014) | PS Vita | Vita3K core |
@@ -160,7 +185,7 @@ as a launcher. Game files added later go in the bottle (Open C: Drive > Tempest 
   bonus rounds included; Bonus round height and Bonus round steering settings.
 - Five save-state slots (a state replays the game exactly to where it was saved), 3D sound, button remapping.
 
-*TEMPEST 2500* (needs `game\VirtualLightMachine.jag`, see above)
+*TEMPEST 2500, or Space Horse* (needs `game\VirtualLightMachine.jag`, see above)
 - Native Tempest 2000 in Remaster, with Jeff Minter's VLM-1 light synth (the Jaguar CD's Virtual Light Machine,
   running natively) behind the web in place of the starfield, driven by T2K's music.
 - A different light synth effect each level, Y swaps it for another in play; the claw's left / right movement
@@ -194,7 +219,8 @@ as a launcher. Game files added later go in the bottle (Open C: Drive > Tempest 
 - Nuon pad layout: A fires, B fires the Superzapper, RB jumps; buttons are remappable. Stick response curve (default
   2.5) and sensitivity (default 0.9). Nudge assist: a tap of the stick moves exactly one lane, a hold sweeps.
   Mouse / trackball is another controller choice: left click fires, right click jumps, middle click zaps; the pad's
-  buttons keep working alongside it.
+  buttons keep working alongside it. With the pad, a mouse / trackpad also turns the claw (0 = off); Spinner / mouse
+  direction Normal or Reversed.
 - Aspect ratio: Auto (the default: fits your screen), 4:3 (original), 16:10, 16:9 or 21:9, with the HUD placed in the
   corners.
 - High scores, volume, resolution, vector style and the CRT settings; five save-state slots (at every framerate).
@@ -217,7 +243,11 @@ as a launcher. Game files added later go in the bottle (Open C: Drive > Tempest 
   so on; Select -> LB, L / R -> LT / RT) or PlayStation (Select -> L1, L / R -> L2 / R2; Controls > Button prompts).
 - Your player name on the high-score boards (Game > Player name) instead of the game's "last-logged"; your earlier
   scores take a new name with you.
-- The touchscreen (Supertapper) is the mouse / touch screen.
+- Spinner / mouse controls alongside the pad: the mouse turns the claw (Controls > Spinner / mouse: sensitivity,
+  direction, top speed 15 - 90 lanes a second or Unlocked, the default). Mouse buttons are remappable to any Vita
+  button or to a touch of the screen (left fires, right jumps, middle is the Supertapper). The cursor is caught while
+  the game has the focus; Esc / Back lets it go.
+- The touchscreen (Supertapper) is a touch screen's finger, or, with the spinner / mouse off, a left click.
 - Internal resolution option (keep 1x on the Steam Deck); sharp pixel scaling and 16x texture filtering by default.
 - The picture goes to the window on the GPU, and Vita3K's surface sync is off, so the busiest late levels run much
   lighter (`present = copy` in `userdata\txk_settings.txt` restores the old way).
@@ -237,6 +267,8 @@ as a launcher. Game files added later go in the bottle (Open C: Drive > Tempest 
 - Keep the claw in view: the camera eases sideways when the claw comes near the screen's edge (5% default, 10%, off).
 - Score and lives stay at a fixed distance from the screen's edges at any field of view (10% default, 15%, 5%, as made).
 - Halo (Frogacuda's Tempest 4000 halo or the original dot) and game speed (75 ticks, for 75 Hz headsets).
+- Spinner / mouse controls alongside the pad, as on the PS Vita TxK (Spinner / mouse in the menu): sensitivity,
+  direction, top speed (Unlocked by default), five remappable mouse buttons (left fires, right jumps, middle zaps).
 - Your player name on the high-score boards (Game > Player name) instead of the game's "last-logged"; your
   earlier "last-logged" scores take it too, and new scores use it at once.
 - The level select offers the levels you have reached, as on the PS Vita (the 2015 demo opened levels 1 - 17,
@@ -257,8 +289,8 @@ as a launcher. Game files added later go in the bottle (Open C: Drive > Tempest 
   four warp gems fit on screen (the fourth was cut off), while the play area stays at the game's own size.
 - Spinner / mouse controls alongside the pad (USB spinners, trackballs, a mouse or the Steam Deck trackpad): the
   mouse turns the claw; left click fires, middle click zaps, right click jumps. In the launcher's settings (Back),
-  TEMPEST 4000: on / off, sensitivity, direction, top speed (15 - 90 lanes a second, or uncapped) and what each of
-  five mouse buttons does.
+  TEMPEST 4000: on / off, sensitivity, direction, top speed (15 - 90 lanes a second, or Unlocked, the default) and
+  what each of five mouse buttons does. Works with Steam Input (the Steam Controller's trackpad and its clicks).
 - Skip the Atari video at start-up (launcher settings).
 
 **Everywhere**
