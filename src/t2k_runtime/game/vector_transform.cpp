@@ -1,4 +1,5 @@
 #include "vector_transform.h"
+#include "level_memory.h"
 #include "photon_field.h"
 #include <bit>
 #include <cmath>
@@ -92,8 +93,8 @@ VectorTransformContext initialize_vector_transform(GameMemory& memory) {
         else switch(memory.read_long(0xe326)){
         case 0x802f68:context.angle_offset[0]=f;break;
         case 0x802f3a:context.angle_offset={f,2*f,f};break;
-        case 0x8030f6:context.angle_offset[0]=2*f;break;
-        case 0x803176:context.angle_offset[0]=-2*f;break;
+        case 0x8030f6:context.angle_offset[0]=2*double(select_scroll_speed())*f;break;   // (collection) level_memory.h
+        case 0x803176:context.angle_offset[0]=-2*double(select_scroll_speed())*f;break;
         }
     }
     const auto count=memory.read_long(input+60);

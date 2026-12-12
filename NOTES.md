@@ -2047,6 +2047,19 @@ classifier (downloaded code) - ask the owner before trying again.
   Trade-off: a machine that can't keep up now slows the game a little instead of dropping pictures.
   OWNER-VERIFIED on the Deck (22:39-23:01, logs\owner_deck_erase): "much improved, no drops that I could feel"; GPU erase
   at most 1.9 ms (was 10-16); no rate drops in play - the only "pictures:" lines are start-up, pauses and state saves.
+- LEVEL SELECT (owner, 2026-12-12: "only up to the default max", "scrolling is so slow", down at level 1 -> the top):
+  the Jaguar keeps t2k_max / trad_max (0xe9ee / 0xe9f2, yak.s) in RAM only and sets them back to 15 at power-on, the
+  title reset and AFTER EVERY ATTRACT DEMO (setauto); its lasting way is the "keys" (initials + level in the EEPROM,
+  picked in the game-mode menu). Now game/level_memory.h SavedLevels: game over raises them (end_game.cpp), every reset
+  restores them (startup_tables reset_level_selection, cartridge_boot); main.cpp loads / writes userdata
+  t2k_native_levels.txt (t2k_max / trad_max = the raw values, 15-98). Scrolling: select_scroll_speed() = 5 (a divisor
+  of 50; T2KN_SELECT_SPEED=N tests): leaving a web (scroll_web_selection) and the next arriving (0x8031ea) were 50
+  frames each; the in-between pictures' turn (vector_transform angle_offset) scaled to match. Each new web flashes the
+  screen in its colour (0xdffc, fades ~15 frames; the Jaguar too) - at 5x held that strobed several times a second, so
+  the flash only when the stick is no longer held at the step's end. Down at the first level -> the highest selectable
+  (update_web_selection_input: the same down scroll from one step above it). T2KN_PRESS gained up / down (tests).
+  CHECKED (logs\t2klv, saved 41): select starts at 41; held down 41 -> 1 -> wraps to 41 -> on, no flash; a tap: one
+  flash. NOT tested: a real game over raising the saved level.
 - PLAYER REPORT 2026-12-12 (LCD Deck): "after five or six normal stages the game and launcher freeze; force-quit".
   Owner never saw it (PC + Deck, long sessions). CODE CHECK for per-level growth: GPU pools (triangle_gpu.h) - page
   pool capped 64; picture / text / feedback-result pools reuse any free entry (text: same size only, never shrinks).

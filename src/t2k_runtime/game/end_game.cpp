@@ -1,4 +1,5 @@
 #include "end_game.h"
+#include "level_memory.h"
 #include "gpu_storage.h"
 #include "random_table.h"
 #include "hud_drawing.h"
@@ -51,6 +52,11 @@ void begin_game_over(GameMemory& m) {
         const auto table=m.read_word(0xe852)?0xe9eeu:0xe9f2u;
         if(reached>std::bit_cast<int16_t>(m.read_word(table)))m.write_word(table,uint16_t(reached));
         m.write_word(table+2,uint16_t(reached));
+        auto& kept=saved_levels();   // (collection) kept between runs
+        auto& lasting=table==0xe9eeu?kept.t2k:kept.trad;
+        if(std::bit_cast<int16_t>(m.read_word(table))>std::bit_cast<int16_t>(lasting)){
+            lasting=m.read_word(table);if(kept.changed)kept.changed(kept);
+        }
     }
     m.write_long(0xe400,0x803b66);m.write_word(0xe3c8,0);m.write_long(0xe3d0,0);
     m.write_word(timer,10);m.write_word(0xe368,1);m.write_word(0xe36a,0);m.write_word(0xe8b2,0);

@@ -1,4 +1,5 @@
 #include "frame_interrupt.h"
+#include "level_memory.h"
 #include "elapsed_motion.h"
 #include "score_entry.h"
 #include "bonus_course.h"
@@ -240,9 +241,12 @@ void dispatch(GameMemory& m, FrameDevices& devices, GameAddress target) {
     case 0x803176: scroll_web_selection(m,true); return;
     case 0x8031ea: {
         constexpr GameAddress web = 0xcac8;
+        // (collection) the next web arrives select_scroll_speed() times as fast too (level_memory.h)
+        const auto k = select_scroll_speed();
         const auto velocity = uint32_t(m.read_word(web+26)) << 16;
-        m.write_long(web+12,m.read_long(web+12)+velocity);
-        const auto count = uint16_t(m.read_word(web+24)-1);
+        m.write_long(web+12,m.read_long(web+12)+velocity*k);
+        const auto left = m.read_word(web+24);
+        const auto count = uint16_t(left>k?left-k:0);
         m.write_word(web+24,count);
         if (!count) m.write_long(routine,0x802f68);
         return;

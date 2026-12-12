@@ -1,4 +1,5 @@
 #include "frame_scene_updates.h"
+#include "level_memory.h"
 #include "elapsed_motion.h"
 #include "camera.h"
 #include "level_setup.h"
@@ -299,13 +300,17 @@ void update_option_selector(GameMemory& m) {
 }
 
 void scroll_web_selection(GameMemory& m,bool next) {
-    const auto tilt=m.read_word(web+30)&0xfc;
-    if(tilt)m.write_word(web+30,tilt+(tilt<127?-4:4));
-    const auto x=int16_t(m.read_word(0xe332)&0xfffc);
-    if(x)m.write_word(0xe332,uint16_t(x+(x<0?4:-4)));
-    m.write_long(web+12,m.read_long(web+12)+(next?-0x40000:0x40000));
-    m.write_word(web+28,m.read_word(web+28)+(next?-2:2));
-    const auto count=uint16_t(m.read_word(web+24)+1);
+    // (collection) select_scroll_speed Jaguar frames in one (level_memory.h): the Jaguar took 50 frames a step.
+    const unsigned k=select_scroll_speed();
+    for(unsigned i=0;i<k;++i){
+        const auto tilt=m.read_word(web+30)&0xfc;
+        if(tilt)m.write_word(web+30,tilt+(tilt<127?-4:4));
+        const auto x=int16_t(m.read_word(0xe332)&0xfffc);
+        if(x)m.write_word(0xe332,uint16_t(x+(x<0?4:-4)));
+    }
+    m.write_long(web+12,m.read_long(web+12)+(next?-0x40000u*k:0x40000u*k));
+    m.write_word(web+28,uint16_t(m.read_word(web+28)+(next?-2*int(k):2*int(k))));
+    const auto count=uint16_t(m.read_word(web+24)+k);
     m.write_word(web+24,count);
     if(int16_t(count)<50)return;
     const int step=2-m.read_word(0xe99e);
@@ -315,7 +320,13 @@ void scroll_web_selection(GameMemory& m,bool next) {
         m.write_word(0x83ee,0);m.write_word(0xaa2a,0);
     }
     select_web_and_wave(m);
-    m.write_long(0xdffc,0xffffffff);
+    // (collection) Each new web lights the screen in its colour, fading over ~15 frames. Faster than the Jaguar
+    // (select_scroll_speed) and with the stick still held for the next step, that would strobe several times a
+    // second: the flash only when the scrolling stops here.
+    const auto held=m.read_long(0x8488);
+    const auto flags=m.read_byte(0x80b0);
+    const bool still=held&(next?((flags&8)?0x2000u:0x00100000u):((flags&8)?0x20000000u:0x00200000u));
+    if(k==1 || !still)m.write_long(0xdffc,0xffffffff);
     refresh_level_selection(m);
     m.write_long(web+12,next?354u<<16:std::rotl(uint32_t(-46),16));
     m.write_word(web+26,next?-4:4);
@@ -333,7 +344,14 @@ void update_web_selection_input(GameMemory& m) {
         const auto step = uint16_t(2-versus);
         const auto wave = m.read_word(0x83ee);
         if (forward) {
-            if (uint16_t(wave-step) & 0x8000) return;
+            if (uint16_t(wave-step) & 0x8000) {
+                // (collection) Down at the first level: round to the highest selectable one (owner, 2026-12-12) - the
+                // same scroll, starting one step above it.
+                const auto limit=std::bit_cast<int16_t>(m.read_word(0xe9f6));
+                const int top=step==2?(limit&~1):limit;
+                if(top<=0)return;
+                m.write_word(0x83ee,uint16_t(top+step));m.write_word(0xaa2a,uint16_t(top+step));
+            }
             m.write_long(routine,0x8030f6);
         } else {
             if (std::bit_cast<int16_t>(uint16_t(wave+step)) >

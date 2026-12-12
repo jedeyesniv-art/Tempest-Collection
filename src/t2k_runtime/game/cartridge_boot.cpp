@@ -1,4 +1,5 @@
 #include "cartridge_boot.h"
+#include "level_memory.h"
 #include "display_list.h"
 #include "music_control.h"
 #include "object_lists.h"
@@ -79,8 +80,8 @@ void initialize_cartridge_hardware(GameMemory& m,StartupDevices& bus) {
     m.write_byte(0x40a0,9);
     m.write_word(0xe9b6,0);
     m.write_word(0xe9ec,3);
-    m.write_word(0xe9ee,15);
-    m.write_word(0xe9f2,15);
+    m.write_word(0xe9ee,saved_levels().t2k);   // (collection) kept between runs (level_memory.h)
+    m.write_word(0xe9f2,saved_levels().trad);
     initialize_sound(m,bus);
     change_music_volume(m,0,1,true,{});
     change_music_volume(m,0,0,true,{});

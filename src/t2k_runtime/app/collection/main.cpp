@@ -1,4 +1,5 @@
 #include "collection_window.h"
+#include "../../game/level_memory.h"
 #include "runlog.h"
 #include "crash_report.h"
 #include "sampler.h"
@@ -117,6 +118,26 @@ int main(int argc,char** argv){
                 host.winshots.push_back({std::strtoull(p,nullptr,10),comma?std::string(colon+1,comma):std::string(colon+1)});
                 if(!comma)break;p=comma+1;
             }
+        {   // (collection) the highest selectable levels, kept between runs (game/level_memory.h)
+            const auto file=userdata/"t2k_native_levels.txt";
+            auto& kept=saved_levels();
+            if(std::FILE* f=std::fopen(file.string().c_str(),"r")){
+                char line[128];
+                while(std::fgets(line,sizeof line,f)){
+                    int v=0;
+                    if(std::sscanf(line,"t2k_max = %d",&v)==1)kept.t2k=uint16_t(std::clamp(v,15,98));
+                    else if(std::sscanf(line,"trad_max = %d",&v)==1)kept.trad=uint16_t(std::clamp(v,15,98));
+                }
+                std::fclose(f);
+            }
+            kept.changed=[file](const SavedLevels& levels){
+                if(std::FILE* f=std::fopen(file.string().c_str(),"w")){
+                    std::fprintf(f,"# The highest levels native Tempest 2000's level select offers (Tempest 2000 / Traditional).\n"
+                                   "t2k_max = %u\ntrad_max = %u\n",unsigned(levels.t2k),unsigned(levels.trad));
+                    std::fclose(f);
+                }
+            };
+        }
         FileEeprom save(userdata/"tempest2000-native.eeprom");
         CartridgeRuntime game(rom,region,save,host);
         game.set_claw_input(&host.input,&host.second_input);

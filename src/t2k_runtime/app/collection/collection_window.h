@@ -332,11 +332,11 @@ struct Collection : Window {
         if(!e || done || refreshes<uint64_t(SDL_atoi(e)))return false;done=true;return true;}
     // (tests) T2KN_PRESS=R:fn,... (fn = fire / jump / zap / option / pause / camera): that function held for 4
     // refreshes from refresh R, as a keyboard key would be; R-E:fn holds it from R to E. left / right: the stick
-    // pushed that way (bits 30 / 31, taken out before the controls see them)
+    // pushed that way (bits 30 / 31, taken out before the controls see them); up / down: bits 28 / 29
     uint32_t press_test(){
         static const char* e=SDL_getenv("T2KN_PRESS");
         if(!e)return 0;
-        static const char* names[]={"","fire","jump","zap","option","pause","camera","left","right"};
+        static const char* names[]={"","fire","jump","zap","option","pause","camera","left","right","up","down"};
         uint32_t bits=0;
         for(const char* p=e;*p;){
             const auto at=uint64_t(SDL_atoi(p));
@@ -345,8 +345,8 @@ struct Collection : Window {
             const auto until=dash && dash<colon?uint64_t(SDL_atoi(dash+1))+1:at+4;
             const char* end=SDL_strchr(colon,',');
             const std::string name(colon+1,end?end:colon+1+SDL_strlen(colon+1));
-            for(int f=1;f<9;++f)if(name==names[f] && refreshes>=at && refreshes<until)
-                bits|=f==7?1u<<30:f==8?1u<<31:1u<<(f+controls::kKeyBit);
+            for(int f=1;f<11;++f)if(name==names[f] && refreshes>=at && refreshes<until)
+                bits|=f==7?1u<<30:f==8?1u<<31:f==9?1u<<28:f==10?1u<<29:1u<<(f+controls::kKeyBit);
             if(!end)break;p=end+1;
         }
         return bits;
@@ -400,7 +400,7 @@ struct Collection : Window {
             else multiplayer_primary=pad?SDL_GetGamepadID(pad):0;
         }else multiplayer_primary=0;
         const auto test=press_test();
-        const auto raw=controls::Held(pad)|(test&~(3u<<30));
+        const auto raw=controls::Held(pad)|(test&~(15u<<28));
         blocked&=raw;
         const auto held=raw&~blocked;
         const auto pressed=held&~previous;
@@ -430,6 +430,8 @@ struct Collection : Window {
         input.stick=read_pad(ports.pads[0],pad,in_menu?held&~2u:held,true,!bonus);
         if(test>>30&1)input.stick.lx=-1;
         if(test>>31&1)input.stick.lx=1;
+        if(test>>28&1)ports.pads[0].press(arrows[2],true);   // (tests) up / down
+        if(test>>29&1)ports.pads[0].press(arrows[3],true);
         auto* other=pads::Other(pad);
         second_input.stick=read_pad(ports.pads[1],other,other?controls::Held(other)&0xffff:0,false);
         if(duel)second_input.stick.lx=-second_input.stick.lx;

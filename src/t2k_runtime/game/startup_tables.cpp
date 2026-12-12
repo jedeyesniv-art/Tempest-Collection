@@ -1,4 +1,5 @@
 #include "startup_tables.h"
+#include "level_memory.h"
 #include "hud_drawing.h"
 #include "gpu_framebuffer.h"
 #include "object_lists.h"
@@ -208,7 +209,9 @@ void refresh_key_table(GameMemory& m) {expand_keys(m);}
 void reset_level_selection(GameMemory& m) {
     m.write_word(0x83ee,0); // cwave
     m.write_word(0xaa2a,0); // cweb
-    for (GameAddress addr=0xe9ee;addr<=0xe9f4;addr+=2) m.write_word(addr,15);
+    // (collection) The highest selectable levels come back as kept between runs (level_memory.h), not 15.
+    const auto& kept=saved_levels();
+    m.write_word(0xe9ee,kept.t2k);m.write_word(0xe9f0,15);m.write_word(0xe9f2,kept.trad);m.write_word(0xe9f4,15);
 }
 
 void begin_title_reset(GameMemory& m) {
