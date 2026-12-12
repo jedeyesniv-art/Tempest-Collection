@@ -1974,6 +1974,13 @@ classifier (downloaded code) - ask the owner before trying again.
   game step (session) 0.3 - 0.9 ms in Original, under 1 ms in Remaster. Not reproduced; the owner's own Deck run of
   12-09 had this screen at ~70. Needs the player's setup (graphics mode, CRT, docked resolution, version, log with
   T2KN_FRAMETIMES=1). T2KN_SET=0.1:t2k_enhanced=N switches the mode for a test run.
+  Player: 2.0, Remaster. Remaster here (1280x800): GPU (T2KN_GPU_TIMES=sync) 0.51-0.56 ms a picture in the
+  Excellent vs 0.58-0.62 in the next level; CPU (T2KN_SAMPLE_FOR=2) busy 25% vs 15-20% in play, but ~30% of the
+  Excellent's "busy" is logic_refresh's pacing sleep_until (inside the step there: draw_title_feedback ->
+  submit_gpu_draw -> completed -> wait_until -> logic_refresh; not wrapped in profile::Waiting) - so the same work as
+  play. GameMemory::readable 14% there. t2k_frame_cap=60: 60 pictures every second. NOT REPRODUCED on this PC.
+  Guess (unmeasured): Excellent ~14 ms on a Deck (owner's OLED ~70 at 90 Hz); a 60 Hz LCD Deck with vsync then
+  halves to 30. Needs a Deck log (T2KN_FRAMETIMES=1 T2KN_GPU_TIMES=1 T2KN_SAMPLE=1 T2KN_SAMPLE_FOR=5 on celeb.state).
 
 ## Recipes and lessons
 
