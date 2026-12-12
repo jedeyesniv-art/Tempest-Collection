@@ -154,4 +154,7 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   whole-width wipes, DXVK ClearView) and stretches stuck at 72-77 cured by saves (pacing). Fixed (0292a75): erase by
   drawing black, schedule restarts when a picture is over a refresh late. Exe + pdb: logs\deck_erase; play folder
   refreshed (.2026-12-12h.bak). OWNER-VERIFIED on the Deck (no drops felt; erase at most 1.9 ms, was 10-16).
+- 2026-12-12 (late): native T2K level select (owner): highest levels kept between runs (userdata t2k_native_levels.txt;
+  the Jaguar reset them to 15 after every attract demo), 5x scrolling (flash only where the scroll stops), down at
+  level 1 -> the top (bd30d55). Exe + pdb: logs\deck_levels; play folder refreshed (.2026-12-12i.bak). Owner to try.
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".
