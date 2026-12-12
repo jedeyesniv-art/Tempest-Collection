@@ -2,7 +2,7 @@
 
 # Tempest Collection
 
-## New in 2.0
+## 2.0 highlights
 
 - **Tempest 2000 goes native.** Frogacuda's native PC port of Tempest 2000, which we have worked on together, is now
   the default: no emulator, the game's own code rebuilt in C++, drawn in our Remaster look with the CRT++ tuning.
@@ -12,6 +12,11 @@
   Jaguar CD's Virtual Light Machine. The light synth runs natively behind the web in place of the starfield, dancing to
   T2K's soundtrack: a new effect every level (Y swaps it in play), steered by your claw, swallowed by a black hole as
   you warp out and slammed back in on the next web. It needs the free `VirtualLightMachine.jag` (see below).
+- **TxK on PC, included.** The rare 2015 PC beta of TxK - Llamasoft's PC version, cancelled before release - comes
+  with the collection, thanks to Frogacuda, who found it, opened the January 2015 TxK VR demo up to the full game
+  and made it run in 2D and in VR. Our helper adds a settings menu, save states, button remapping, PlayStation pads,
+  a PS Vita-style camera and field of view, the PS Vita's warps and bonus rounds, your name on the high-score boards
+  and, new in 2.0, spinner / mouse controls. No PS Vita or emulator needed.
 - **Spinner / mouse controls in every Tempest.** USB spinners, trackballs, a mouse, or the Steam Deck's and Steam
   Controller's trackpads turn the claw in Tempest (1981), Tempest 2000 (native and Jaguar), TEMPEST 2500, Tempest
   3000, TxK (PS Vita and the 2015 PC beta) and Tempest 4000 - alongside the pad, so you can mix the two. TxK and

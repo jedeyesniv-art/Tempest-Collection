@@ -2022,7 +2022,7 @@ t2k_settings.txt); `cmd //c build.bat` from bash silently builds nothing (use Po
   gradients) over the cover's old one: tools/t2500_art.py <repo> [--preview: sheet of 4 colourings in
   logs\t2500_art] -> art\panels\t2500.png + t2500_logo.png (entry art "t2500"; packaged). Title "TEMPEST 2500, OR
   SPACE HORSE" (the STARTING line); the version line stays "TEMPEST 2500".
-- 2.0 prep (2026-12-12): README "New in 2.0" at the top (native T2K, TEMPEST 2500 "a brand new user mod", spinner /
+- 2.0 prep (2026-12-12): README "2.0 highlights" at the top (TxK PC beta too: owner, though it shipped in 1.5.0) (native T2K, TEMPEST 2500 "a brand new user mod", spinner /
   mouse in every Tempest, fixes / QoL), per-game spinner / mouse lines; release README.txt gained SPINNER / MOUSE.
   YouTube thumbnail: tools/youtube_thumbnail.py -> art\youtube\thumbnail_2.0_1280x720.png / .jpg + 1920x1080 (art\
   not in git; steam_art.py's title / pixel font / framed covers, TEMPEST 2500's cover in front, a neon "2.0").
