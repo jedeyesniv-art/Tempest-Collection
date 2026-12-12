@@ -2038,7 +2038,13 @@ classifier (downloaded code) - ask the owner before trying again.
   rows 0-240 (PageRect viewport_width), on the page and its sub-pages (light pages at scale 2 among them) - each a
   ClearView. Cheap on Windows / WARP (erase 0.09 ms); on the Deck (DXVK: ClearView with rects -> separate clears)
   apparently 10-16 ms. Page::bottom is not kept for sub-pages (light page drawn in TriangleGpu::draw), so it can't
-  tell an empty page. Not fixed yet.
+  tell an empty page. FIX (owner OK): erasing 64 rectangles or fewer by DRAWING black (blend off, a viewport per
+  rectangle, TriangleGpu::erase_by_drawing) instead of ClearView (DXVK: a clear in a render pass of its own each time);
+  T2KN_ERASE_CLEARVIEW=1 = the old way. Pictures from slot 1 the same both ways. Not measured on the Deck yet.
+  SCHEDULE FIX (owner OK): present_at restarts the schedule when a picture is more than ONE display period late (was
+  100 ms), so it can't sit 16-20 ms behind dropping pictures; the game loses that moment. T2KN_OLD_SCHEDULE=1 = old.
+  PC check (slot 2, 5 ms test step + a 40 ms stall): new 0 dropped / 1.4-1.9 ms behind, old 7 dropped / 8.6-13.6 ms.
+  Trade-off: a machine that can't keep up now slows the game a little instead of dropping pictures.
 - PLAYER REPORT 2026-12-12 (LCD Deck): "after five or six normal stages the game and launcher freeze; force-quit".
   Owner never saw it (PC + Deck, long sessions). CODE CHECK for per-level growth: GPU pools (triangle_gpu.h) - page
   pool capped 64; picture / text / feedback-result pools reuse any free entry (text: same size only, never shrinks).

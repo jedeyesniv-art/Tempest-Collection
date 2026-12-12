@@ -161,7 +161,13 @@ struct Collection : Window {
         const auto period=std::chrono::nanoseconds(1000000000000ull/display_rate());
         // Don't accumulate a backlog of obsolete display deadlines after the
         // window was suspended. Short stalls may drop frames, never indefinitely.
-        if(now-deadline>std::chrono::milliseconds(100)){
+        // (collection) Nor fall more than a display period behind: where presenting waits for the screen (the Steam
+        // Deck) pictures can't come faster than the screen to catch up, so after one slow moment the schedule stayed
+        // 16-20 ms behind and 13-17 pictures a second were dropped for minutes, until a state save's stall reset it
+        // (owner, 2026-12-12). A picture more than a period late now restarts the schedule from it: the game loses
+        // that moment (as after the 100 ms stall below) instead of pictures for good. T2KN_OLD_SCHEDULE=1: as before.
+        static const bool old_schedule=std::getenv("T2KN_OLD_SCHEDULE")!=nullptr;
+        if(now-deadline>(old_schedule?std::chrono::nanoseconds(std::chrono::milliseconds(100)):period)){
             start+=now-deadline;deadline=now;
         }
         lateness_sum+=std::max(0.,std::chrono::duration<double,std::milli>(now-deadline).count());++lateness_count;

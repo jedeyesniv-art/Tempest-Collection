@@ -296,6 +296,33 @@ float4 main(float4 p:SV_Position):SV_Target{
         ID3D11ShaderResourceView* none=nullptr;context_->PSSetShaderResources(0,1,&none);context_->OMSetRenderTargets(0,nullptr,nullptr);
         return true;
     }
+    // (collection) Erasing a few rectangles by drawing black into them (blend off) instead of ClearView. On the Steam
+    // Deck (DXVK) the GPU "erase" stage took 10-16 ms a picture after the bonus tunnel and at deaths, where each
+    // picture wipes the whole width of the page and its layers (owner's Deck log, 2026-12-12) - ClearView with
+    // rectangles there is a clear in a render pass of its own each time; a draw stays with the page's drawing.
+    // T2KN_ERASE_CLEARVIEW=1: the old ClearView.
+    Ptr<ID3D11PixelShader> black_ps_;
+    bool erase_by_drawing(Target& target,std::span<const D3D11_RECT> rects){
+        if(!black_ps_){
+            constexpr char shader[]="float4 main(float4 p:SV_Position):SV_Target{return 0;}";
+            Ptr<ID3DBlob> ps;
+            if(!fullscreen_vertex() || FAILED(D3DCompile(shader,sizeof(shader)-1,nullptr,nullptr,nullptr,"main","ps_5_0",0,0,&ps,nullptr)) ||
+               FAILED(device_->CreatePixelShader(ps->GetBufferPointer(),ps->GetBufferSize(),nullptr,&black_ps_)))return false;
+        }
+        ContextScope scope(*this);
+        context_->RSSetState(raster_.Get());
+        context_->OMSetRenderTargets(1,target.view.GetAddressOf(),nullptr);context_->OMSetBlendState(nullptr,nullptr,~0u);
+        context_->IASetInputLayout(nullptr);context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        context_->VSSetShader(scan_vs_.Get(),nullptr,0);context_->PSSetShader(black_ps_.Get(),nullptr,0);
+        for(const auto& r:rects){
+            const LONG right=std::min<LONG>(r.right,LONG(target.width)),bottom=std::min<LONG>(r.bottom,LONG(target.height));
+            if(right<=r.left || bottom<=r.top)continue;
+            const D3D11_VIEWPORT viewport{float(r.left),float(r.top),float(right-r.left),float(bottom-r.top),0,1};
+            context_->RSSetViewports(1,&viewport);context_->Draw(3,0);
+        }
+        context_->OMSetRenderTargets(0,nullptr,nullptr);
+        return true;
+    }
     struct TextTexture {
         Ptr<ID3D11Texture2D> texture;
         Ptr<ID3D11ShaderResourceView> view;
@@ -443,6 +470,8 @@ float4 main(float4 pos:SV_Position):SV_Target{
             for(auto area:areas)if(const auto r=own(area);true)rects.push_back({LONG(r.viewport_width?0:r.left+padding*scale),LONG(r.top),LONG(r.viewport_width?columns()*scale:r.right+padding*scale),LONG(r.bottom)});
             // (collection) In batches: DXVK (the Steam Deck) crashed on one ClearView of ~1900 rectangles (a light
             // page in the bonus round, 2026-12-09).
+            static const bool clear_view=std::getenv("T2KN_ERASE_CLEARVIEW")!=nullptr;
+            if(!clear_view && rects.size()<=64 && owner.erase_by_drawing(target,rects))return;
             for(size_t at=0;at<rects.size();at+=64)
                 owner.context1_->ClearView(target.view.Get(),blank,rects.data()+at,UINT(std::min<size_t>(64,rects.size()-at)));
         }
