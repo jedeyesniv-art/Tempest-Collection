@@ -1990,6 +1990,14 @@ classifier (downloaded code) - ask the owner before trying again.
   "zoom: in-between pictures ... the game's own steps"). Real GPU: never switches (120/s); WARP: switched at 2.3 s,
   21-22 pictures/s after (= play there) vs 13-16 before. T2KN_HISTORY_STEPS=1 forces it (pictures checked).
   Not tried on a Deck.
+- PLAYER REPORT 2026-12-12 (LCD Deck): "after five or six normal stages the game and launcher freeze; force-quit".
+  Owner never saw it (PC + Deck, long sessions). CODE CHECK for per-level growth: GPU pools (triangle_gpu.h) - page
+  pool capped 64; picture / text / feedback-result pools reuse any free entry (text: same size only, never shrinks).
+  T2KN_POOL_LOG=1 (research) logs them every 10 s: attract mode 3 min at 1280x800 - pages 13 (<= 74 MB), text 5
+  (2.4 MB), pictures 9, flat after the first minute; process private memory 300-370 MB, no climb; handles flat.
+  Music = the cartridge's tracker in game memory (nothing decoded kept). Other growing members (published_history_,
+  elapsed_motion tracks_, writes_, vertex lists) are cleared / bounded. NOTHING FOUND that grows per level. Waiting
+  on the player's log (userdata\logs\t2k_native.log + .1-.5) and settings.
 
 ## Recipes and lessons
 

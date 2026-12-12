@@ -1,3 +1,6 @@
+#include <cstdio>
+#include <tuple>
+#include <chrono>
 #pragma once
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -457,6 +460,24 @@ float4 main(float4 pos:SV_Position):SV_Target{
     };
 
     std::vector<std::shared_ptr<Target>> page_pool_;
+    // (research) T2KN_POOL_LOG=1: every 10 s the GPU object pools' sizes (entries, in use, MB) - growth per level?
+    void report_pools(){
+        static const bool on=std::getenv("T2KN_POOL_LOG")!=nullptr;
+        if(!on)return;
+        static auto last=std::chrono::steady_clock::now();
+        const auto now=std::chrono::steady_clock::now();
+        if(now-last<std::chrono::seconds(10))return;
+        last=now;
+        const auto count=[](const auto& pool,auto bytes){
+            size_t used=0;double mb=0;for(const auto& t:pool){if(t.use_count()>1)++used;mb+=bytes(*t)/1048576.;}
+            return std::tuple{pool.size(),used,mb};
+        };
+        const auto [pn,pu,pm]=count(page_pool_,[](const Target& t){return double(t.width)*t.height*4*(t.read?2:1);});
+        const auto [tn,tu,tm]=count(text_pool_,[](const TextTexture& t){return double(t.width)*(t.height+1)*4;});
+        const auto [cn,cu,cm]=count(picture_pool_,[](const Picture& t){return double(t.width)*t.height*4*5;});
+        std::fprintf(stderr,"pools: pages %zu (%zu used, %.0f MB), text %zu (%zu used, %.1f MB), pictures %zu (%zu used, <= %.0f MB)\n",
+                     pn,pu,pm,tn,tu,tm,cn,cu,cm);
+    }
     void draw_text(Page& page,const TextTexture& target,const tempest2000::PageRect& r){
         GPU_TIME(text);ContextScope scope(*this);
         const D3D11_VIEWPORT viewport{float(r.left*page.scale),float(r.top*page.scale),
@@ -580,6 +601,7 @@ public:
     }
     std::shared_ptr<tempest2000::RasterPicture> scan_pages(const std::array<tempest2000::RasterPage*,3>& layers,
             std::span<const uint32_t> map,unsigned w,unsigned h,unsigned scale)override{
+        report_pools();
         GPU_TIME(scan);ContextScope restore(*this);
         if(!scan_ps_){
             static constexpr char program[]=R"(
