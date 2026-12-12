@@ -116,4 +116,6 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   ticks/s (owner's own t3k_settings.txt still has 22: theirs to change); TEMPEST 2500 launcher art (neon cover + logo,
   tools/t2500_art.py), title "TEMPEST 2500, OR SPACE HORSE". Play folder refreshed with all of it (.2026-12-12b.bak;
   art\t2500*.png new).
+- 2026-12-12 (after the release): all 28 refresh .bak files in the play folder deleted (owner); it now has none
+  outside userdata. logs\t4k_test deleted too.
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".
