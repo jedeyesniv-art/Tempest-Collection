@@ -135,4 +135,8 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
 - 2026-12-12 (night): owner's Deck: after a failed bonus round play stayed at 60 (90 Hz screen). Not reproduced
   (their log + states in logs\owner_deck60; display stayed 90 Hz). Added "display:" and "pictures:" rate-watch log
   lines (NOTES.md "OWNER ON THE DECK"). Exe + pdb: logs\deck_rate. Play folder refreshed (t2k_native .2026-12-12c.bak).
+  Their next log: stuck at 46-55 of 90, 35-51 a second "dropped as late" -> drop rule fixed (c99500a: a late picture
+  dropped only when the last went out under 3/4 of a refresh ago). Exe + pdb: logs\deck_rate2; play folder refreshed
+  (.2026-12-12d.bak). Also seen: bonus-round lives row flickers between two places (in-between pictures lose the HUD
+  anchors; cause not found) - waiting on an owner state saved while it flickers.
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".
