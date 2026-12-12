@@ -81,6 +81,8 @@ void CartridgeRuntime::display_refresh(){
     const auto first_line=uint16_t(memory_.read_word(0x18d32)+2);
     const auto rate=output_.display_rate();
     if(rate!=display_millihz_){
+        // (collection) in the log: a Deck stuck at 60 after a slow moment (owner, 2026-12-12) - did the display change?
+        std::fprintf(stderr,"display: pictures at %.2f Hz (was %.2f)\n",rate/1000.,display_millihz_/1000.);
         display_millihz_=rate;next_picture_=now();display_remainder_=0;
     }
     if(buffers_){

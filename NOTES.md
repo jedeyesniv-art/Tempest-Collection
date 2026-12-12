@@ -1990,6 +1990,11 @@ classifier (downloaded code) - ask the owner before trying again.
   "zoom: in-between pictures ... the game's own steps"). Real GPU: never switches (120/s); WARP: switched at 2.3 s,
   21-22 pictures/s after (= play there) vs 13-16 before. T2KN_HISTORY_STEPS=1 forces it (pictures checked).
   Not tried on a Deck.
+  OWNER ON THE DECK (2026-12-12): failed the 2nd bonus round -> 30s fps, then the next level LOCKED AT 60. The zoom
+  skip can't touch play (present_history returns before it when no zoom is queued; forced on with
+  T2KN_HISTORY_STEPS=1 over celeb.state, play after = 120 pictures/s here). Suspect: SteamOS switched the display mode
+  (the game follows SDL's display mode on DISPLAY_CURRENT_MODE_CHANGED, use_monitor_clock). New log line "display:
+  pictures at N Hz (was M)" on each change; the zoom line names the display period too. Waiting on the owner's Deck log.
 - PLAYER REPORT 2026-12-12 (LCD Deck): "after five or six normal stages the game and launcher freeze; force-quit".
   Owner never saw it (PC + Deck, long sessions). CODE CHECK for per-level growth: GPU pools (triangle_gpu.h) - page
   pool capped 64; picture / text / feedback-result pools reuse any free entry (text: same size only, never shrinks).
