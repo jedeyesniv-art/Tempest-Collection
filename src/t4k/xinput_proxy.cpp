@@ -667,6 +667,26 @@ extern "C" double __cdecl ClawMouseC(const BYTE* claw) {
       if (pos + add > top) { add = std::max(0.0, top - pos); g_travel = add; }
       g_travel -= add;
     }
+    {   // (diagnostic) t4k_mouse_log.txt beside the game: every claw update while the claw or the mouse moves (first
+        // 4000): what the mouse adds and what the game's own velocity / position do
+      static int enabled = -1, lines = 0;
+      if (enabled < 0) {
+        wchar_t path[MAX_PATH];
+        GetModuleFileNameW(nullptr, path, MAX_PATH);
+        if (wchar_t* slash = wcsrchr(path, L'\\')) wcscpy(slash + 1, L"t4k_mouse_log.txt");
+        enabled = GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES;
+        if (enabled) Log("claw log on\n");
+      }
+      static double last_pos = -1;
+      const double pos = *reinterpret_cast<const double*>(claw + kClawPos);
+      if (enabled && lines < 4000 && (dx || add != 0 || pos != last_pos)) {
+        ++lines;
+        Log("claw %.3f s: pos %.4f, mouse %ld, add %.4f, left %.4f, velocity %.4f, stick %.4f, step %.3f\n", Seconds(),
+            pos, dx, add, g_travel, double(*reinterpret_cast<const float*>(claw + 0x40)), double(*reinterpret_cast<const float*>(game + 0x21d0)),
+            double(step));
+      }
+      last_pos = pos + add;
+    }
     if (g_test_pad) {
       static double next = 0;
       const double pos = *reinterpret_cast<const double*>(claw + kClawPos);
