@@ -166,7 +166,17 @@ shows the exact line to paste when it is missing.
 **Mac (CrossOver):** unzip, put your game files in `game`, then double-click `Install in CrossOver.tie` (CrossOver
 shows it as "Untrusted" because it is not from CodeWeavers' own list) and choose the unzipped `TempestCollection`
 folder when CrossOver asks for the installer. CrossOver copies it into a new bottle and lists Tempest Collection there
-as a launcher. Game files added later go in the bottle (Open C: Drive > Tempest Collection > game).
+as a launcher. Game files added later go in the bottle (Open C: Drive > Tempest Collection > game). To update, do the
+same with the new release: CrossOver picks the existing bottle and keeps your settings, saves and game files.
+The TxK PC beta has its own launcher in the bottle, "TxK PC beta". CrossOver doesn't show it by itself: once per
+bottle, run this in Terminal (with your bottle's name), then quit and reopen CrossOver:
+
+    "/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/cxmenu" --bottle "Tempest Collection" --install --filter "StartMenu/TxK PC beta"
+
+It needs CrossOver's DXMT graphics, which that launcher picks for the beta alone (on Auto its web and text draw
+black; the collection itself doesn't start on DXMT, so keep the bottle's Graphics setting on Auto). Under CrossOver
+the beta is a work in progress: enemies and level ends run slow, Esc does nothing (quit from the pad's Back menu, or
+CrossOver's Quit All Applications) and it has crashed between levels.
 
 ### Per game
 
