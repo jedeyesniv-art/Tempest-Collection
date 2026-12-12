@@ -128,4 +128,8 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   in-between zoom pictures (present_history) are now dropped for the rest of a zoom screen when they can't keep up
   (owner's choice); NOTES.md "PLAYER REPORT 2026-12-12". Play folder refreshed (t2k_native .2026-12-12.bak); owner to
   try on the Deck.
+- 2026-12-12 (late): LCD Deck player: native T2K freezes after 5-6 stages (v2.0, Remaster defaults, Proton
+  Experimental); their log stops at start-up = a hang. No per-level growth found in the code (T2KN_POOL_LOG). Added a
+  hang watchdog (watchdog.h: 5 s without a picture -> main thread stacks in the log). Exe + pdb for the player:
+  logs\deck_watchdog (keep together). Play folder refreshed with it (t2k_native .2026-12-12b.bak).
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".
