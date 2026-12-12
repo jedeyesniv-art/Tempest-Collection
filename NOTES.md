@@ -1404,6 +1404,8 @@ emulator) work for T2K? First answer: YES for the 68K game logic - the first por
   from the smash (frame 251) to 570, 3 for a frame, then -1: that is the "pops back in" moment. WebFillGate now skips
   only when G+0x201d is clear AND +0x1704 < 0. Pictures (logs\txm\lg_sheet = fix off, lh_sheet = new): shatter the
   same, the dark fill panels after frame 571 gone. TXKPC_SHATTERLOG=1 also logs the web per frame ("web N:").
+  OWNER-VERIFIED 2026-12-12 (levels 1 and 34: shatters, no pop-back). Ox death fix owner-verified too (head gone
+  after its burst, horns fly as before).
   CORRECTION (owner, 2026-12-12): those "heads" are the Ox's HORNS. An Ox takes three hits (0x467f20 is its hit
   handler, not its death): one per horn - each flies off at the player as a real obstacle (shootable, kills you) - and
   the third for the head. A first patch (PatchOxHeads, removing released horns at once) broke that and was REMOVED.
