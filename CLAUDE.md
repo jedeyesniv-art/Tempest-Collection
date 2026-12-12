@@ -107,4 +107,7 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   export: the game's import now on an internal function, scripted Steam-like test passes) and the launcher lost the pad
   after T4K (SDL never re-scans Steam's returned virtual XInput pad: now polled). NOTES.md "T4K spinner / mouse". Owner
   OWNER-VERIFIED both the same day; play folder refreshed with them (launcher + T4K helper DLLs, .2026-12-12.bak).
+- 2026-12-12 (later): TxK spinner / mouse - PC beta (helper: claw step patched at 0x41a21f) and PS Vita (host writes the
+  claw in guest memory each frame); top speed or Unlocked, 5 bindable mouse buttons, with the pad. NOTES.md "TxK
+  spinner / mouse". Scripted checks pass; owner to try by hand; play folder not refreshed with it yet.
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".

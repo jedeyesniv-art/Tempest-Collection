@@ -1388,6 +1388,25 @@ option like 4k; customisable buttons for the mouse; mix mouse and pad")
   in one tick; open ends; mouse 1 fires (shot); the menu section. A real mouse moved it too (owner's hand, by chance).
   Not tried: a real spinner, jump / zap by mouse in play (same path as fire), warps (the claw update doesn't run
   there: the mouse does nothing in warps / bonus rounds).
+- PS VITA (txk.exe, txk_main.cpp MouseClaw; menu txk_menu.cpp SPINNER / MOUSE, same keys in txk_settings.txt): the
+  emulated code can't be patched (JIT), so the HOST moves the claw in guest memory after each frame. Traced in the
+  eboot (claw update 0x8102b8f8, called via 0x8102d6b4): G = 0x810E4890 (a fixed global; the camera's caller passes
+  it), claw = [G+0x1fc0] (0x810E6850), [claw+0x18] = G, position double claw+0x20 from 0.25 (lane = int(pos -
+  0.25)), velocity +0x38, state +0xfc (0 / 1 on the web; 6 seen after a death); lanes [[G+0x208c]]; closed
+  [G+0x208c]+0xc0 & G+0x2f73 (wrap 0.25 .. lanes + 0.25); open top = float G+0x2f9c - 0.5 (bounces there). Stick
+  right lowers the position (peeked: 8 -> 1.4 -> wraps to 22.3); the Vita adds inertia and settles the claw on the
+  lane centre (8.0). G+0x1d38 (float) advances every play frame, frozen in pause (memseq diff): moves only then, else
+  counts dropped. G+0x7eb4 (incremented in the update) did NOT tick in the dumps - not used. Writes: high word then
+  low (the core's llama_vita_write is a memcpy). Relative mouse mode while on + focused (as T2K); mouse buttons ->
+  Vita buttons or "Touch the screen" (taps the centre); off (0) = mouse 1 touches where it points, as before. Touch
+  now from finger events (SDL_HINT_TOUCH_MOUSE_EVENTS = 0). Default on, but OFF under Wine (the Deck: Proton turns
+  touches into clicks; Steam Input has the trackpads) - txk_menu::MouseRate.
+  Tests: --mouse=F:dx[:len], --mbutton=F:n[:len], TXK_MOUSELOG=1 (stderr "mouse:" lines, and why a move was dropped).
+  Headless from logs\txv\ud (scratch runner: the PowerShell array form put the userdata path as the game - use a
+  list in Python). Checked: 192 counts = 3 lanes (8 -> 5, 0.75 a frame), -640 = capped 3 lanes (8 -> 11), during
+  pause "ticking 0" dropped, after a death state 6 dropped, window run the same, menu shot, smoke "txk title" pass.
+  Not tried: open webs on the Vita, Unlocked on the Vita, a real mouse / spinner by hand, the Deck.
+
 
 ### TxK rings: what Tempest 4000 tells us (2026-12-07; owner: "is there anything we could learn from 4k to improve TxK")
 - T4K (2018, flat screen) has the same two bonus rounds as the TxK PC beta, word for word ("FLY THROUGH THE RINGS",

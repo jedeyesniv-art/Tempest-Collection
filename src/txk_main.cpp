@@ -6,6 +6,8 @@
 //   --shot=F:<file.bmp>                   save the picture after frame F (repeatable)
 //   --press=F:<btn>[:len]                 hold a RetroPad button from frame F (default 6 frames)
 //   --stick=F:x,y[:len]                   hold the left stick at x,y (-1..1) from frame F (headless)
+//   --mouse=F:dx[:len]                    mouse counts (spinner) on each frame from F (default 1 frame; window runs too);
+//                                         --mbutton=F:n[:len] holds mouse button n (1 left .. 5) (tests)
 //   --touch=F:x,y[:len]                   touch the screen at x,y (0..1 on the picture) from frame F (headless)
 //   --opt=key=value                       a core option (vita3k_...) for this run
 //   --wav=<file.wav>                      dump the audio
@@ -105,6 +107,7 @@ picture_filter = sharp
 struct Shot { int frame; std::string path; };
 struct Press { int frame; int btn; int len; };
 struct StickHold { int frame; float x, y; int len; };
+struct MouseMove { int frame; float dx; int len; };
 struct MemDump { int frame; std::string path; };
 struct Poke { int frame; uint32_t addr; std::vector<uint8_t> bytes; };
 struct MemSeq { int f0, f1; std::string dir; uint32_t start, len; };
@@ -519,6 +522,86 @@ void ClosePerf(FILE* out) {
   }
 }
 
+// ---- spinner / mouse (2026-12-12; owner: "add mouse support to TxK ... vita if we can; the unlocked option like 4k;
+// customisable buttons for the mouse; mix mouse and pad"). As the PC beta's helper (src\txkpc): relative mouse X turns
+// the claw, 64 counts a lane at 1x (mouse = 0 .. 5, 0 = off; mouse_reverse), at up to mouse_speed lanes a second (45;
+// 0 = unlocked: all at once, no 3-lane cap); the buttons press Vita buttons or touch the screen (txk_menu
+// MouseAction), with the pad's. The emulated game can't be patched (the core's JIT), so the host moves the claw in
+// guest memory after each frame (eboot traced 2026-12-12, claw update 0x8102b8f8): game object G = 0x810E4890 (a
+// fixed global), claw = [G+0x1fc0] (0x810E6850), [claw+0x18] = G; position in lanes = double claw+0x20, from 0.25
+// (lane = int(pos - 0.25)); state claw+0xfc (0 / 1 on the web); lanes = [[G+0x208c]] (the level record); closed =
+// [G+0x208c]+0xc0 & G+0x2f73 (wraps at lanes: 0.25 .. lanes + 0.25); an open web ends at float G+0x2f9c - 0.5.
+// Stick right lowers the position (measured, as the PC beta): mouse right does too. G+0x1d38 (a float) advances every
+// play frame and stops in the pause: the claw moves only then. The position is written high word first, then low (the
+// core's write is a memcpy: an 8-byte store could tear; half-written it is ~1e-5 lane off). The game runs on its own
+// threads: a write may meet its update (one tick of its step or ours lost, nothing worse). The Vita then pulls the
+// claw to the lane's centre itself, as it does after the stick.
+double g_mouse_travel = 0;
+float g_mouse_last_tick = -1;
+void MouseClaw(double counts, int frames) {
+  static auto rd = reinterpret_cast<ReadFn>(lr::CoreProc("llama_vita_read"));
+  static auto wr = reinterpret_cast<WriteFn>(lr::CoreProc("llama_vita_write"));
+  static const bool log = std::getenv("TXK_MOUSELOG") != nullptr;
+  if (!rd || !wr) return;
+  const double rate = std::clamp(txk_menu::MouseRate(), 0.0, 5.0);
+  auto u32 = [&](uint32_t a) { uint32_t v = 0; rd(a, &v, 4); return v; };
+  auto f32 = [&](uint32_t a) { float v = 0; rd(a, &v, 4); return v; };
+  constexpr uint32_t kG = 0x810E4890;
+  const uint32_t claw = u32(kG + 0x1fc0);
+  const float tick = f32(kG + 0x1d38);
+  const bool ticking = tick != g_mouse_last_tick;
+  g_mouse_last_tick = tick;
+  if (log && counts != 0)
+    std::fprintf(stderr, "mouse: counts %.0f, claw %08X, state %u, ticking %d\n", counts, claw,
+                 claw ? u32(claw + 0xfc) : 0u, int(ticking));
+  if (rate <= 0 || !claw || u32(claw + 0x18) != kG || u32(claw + 0xfc) >= 2 || !ticking) {
+    g_mouse_travel = 0;   // (menus, the title, pause, warps, death: counts dropped)
+    return;
+  }
+  const uint32_t rec = u32(kG + 0x208c);
+  const int lanes = int(u32(rec));
+  uint8_t rec_closed = 0, game_closed = 0;
+  rd(rec + 0xc0, &rec_closed, 1);
+  rd(kG + 0x2f73, &game_closed, 1);
+  const bool closed = (rec_closed & game_closed) != 0;
+  if (lanes < 2 || lanes > 256) { g_mouse_travel = 0; return; }
+  double pos = 0;
+  rd(claw + 0x20, &pos, 8);
+  const double was = pos;
+  const double top = settings::Num("mouse_speed", 45);
+  const bool reverse = settings::Num("mouse_reverse", 0) != 0;
+  g_mouse_travel -= counts / 64.0 * rate * (reverse ? -1.0 : 1.0);   // (right = lower, as the stick)
+  double add;
+  if (top > 0) {
+    g_mouse_travel = std::clamp(g_mouse_travel, -3.0, 3.0);
+    const double most = top / 60.0 * std::max(1, frames);
+    add = std::clamp(g_mouse_travel, -most, most);
+  } else {
+    add = g_mouse_travel;
+  }
+  if (add != 0) {
+    double p = pos + add;
+    if (closed) {
+      g_mouse_travel -= add;
+      while (p < 0.25) p += lanes;
+      while (p >= lanes + 0.25) p -= lanes;
+    } else {
+      const double end = double(f32(kG + 0x2f9c)) - 0.5;
+      const double q = std::clamp(p, 0.25, std::max(0.25, end));
+      if (q != p) g_mouse_travel = 0; else g_mouse_travel -= add;
+      p = q;
+    }
+    uint32_t w[2];
+    std::memcpy(w, &p, 8);
+    wr(claw + 0x24, &w[1], 4);   // high word first
+    wr(claw + 0x20, &w[0], 4);
+    pos = p;
+  }
+  if (log && (counts != 0 || add != 0))
+    std::fprintf(stderr, "mouse: claw %.4f -> %.4f, counts %.0f, add %.4f, travel %.4f, %s web of %d\n", was, pos, counts,
+                 add, g_mouse_travel, closed ? "closed" : "open", lanes);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -531,6 +614,8 @@ int main(int argc, char** argv) {
   std::vector<Shot> shots;
   std::vector<Press> presses;
   std::vector<StickHold> sticks, touches;   // touches: x, y from 0 to 1 on the picture
+  std::vector<MouseMove> mouse_moves;
+  std::vector<Press> mouse_presses;   // (btn = mouse button 1 .. 5)
   std::vector<MemDump> memdumps;
   std::vector<Poke> pokes;
   std::vector<MemSeq> memseqs;
@@ -609,6 +694,14 @@ int main(int argc, char** argv) {
       StickHold h{0, 0.f, 0.f, 6};
       std::sscanf(val("--stick=").c_str(), "%d:%f,%f:%d", &h.frame, &h.x, &h.y, &h.len);
       sticks.push_back(h);
+    } else if (a.rfind("--mouse=", 0) == 0) {
+      MouseMove mm{0, 0.f, 1};
+      std::sscanf(val("--mouse=").c_str(), "%d:%f:%d", &mm.frame, &mm.dx, &mm.len);
+      mouse_moves.push_back(mm);
+    } else if (a.rfind("--mbutton=", 0) == 0) {
+      Press pr{0, 1, 6};
+      std::sscanf(val("--mbutton=").c_str(), "%d:%d:%d", &pr.frame, &pr.btn, &pr.len);
+      mouse_presses.push_back(pr);
     } else if (a.rfind("--touch=", 0) == 0) {
       StickHold h{0, 0.5f, 0.5f, 6};
       std::sscanf(val("--touch=").c_str(), "%d:%f,%f:%d", &h.frame, &h.x, &h.y, &h.len);
@@ -628,6 +721,9 @@ int main(int argc, char** argv) {
   for (auto& s : shots) s.path = fs::absolute(s.path).string();
   if (!winshot_file.empty()) winshot_file = fs::absolute(winshot_file).string();
 
+  // Touches stay touches (the touchscreen below reads fingers): not also mouse clicks, which the spinner / mouse's
+  // buttons would take as theirs.
+  SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
   if (!SDL_Init(SDL_INIT_VIDEO | (headless ? 0 : SDL_INIT_AUDIO | SDL_INIT_GAMEPAD))) {
     std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
     return 1;
@@ -702,6 +798,29 @@ int main(int argc, char** argv) {
       if (f >= p.frame && f < p.frame + p.len) b |= uint16_t(1u << p.btn);
     return b;
   };
+  auto scripted_dx = [&](int f) {
+    double dx = 0;
+    for (auto& mm : mouse_moves)
+      if (f >= mm.frame && f < mm.frame + mm.len) dx += mm.dx;
+    return dx;
+  };
+  auto scripted_mouse = [&](int f) {   // (bits 1 << (button - 1))
+    uint32_t b = 0;
+    for (auto& p : mouse_presses)
+      if (f >= p.frame && f < p.frame + p.len && p.btn >= 1 && p.btn <= 5) b |= 1u << (p.btn - 1);
+    return b;
+  };
+  // The mouse's buttons as Vita buttons (RetroPad bits); touch: whether one touches the screen.
+  auto mouse_vita = [&](uint32_t mb, bool* touch) {
+    uint16_t out = 0;
+    for (int i = 0; i < txk_menu::kMouseButtons; ++i) {
+      if (!(mb >> i & 1)) continue;
+      const int act = txk_menu::MouseAction(i);
+      if (act == txk_menu::kMouseTouch) *touch = true;
+      else if (act != txk_menu::kNone) out |= txk_menu::VitaButton(act);
+    }
+    return out;
+  };
   std::vector<int16_t> wav_samples;
   FILE* perf = nullptr;
   if (!perf_file.empty()) {
@@ -718,7 +837,8 @@ int main(int argc, char** argv) {
     for (int f = 0; f < frames; ++f) {
       const uint64_t due = t0 + uint64_t(f * frame_ns);
       if (const uint64_t now = SDL_GetTicksNS(); now < due) SDL_DelayPrecise(due - now);
-      lr::SetButtons(scripted(f));
+      bool mouse_touch = false;
+      lr::SetButtons(scripted(f) | (txk_menu::MouseRate() > 0 ? mouse_vita(scripted_mouse(f), &mouse_touch) : 0));
       float sx = 0, sy = 0;
       for (auto& h : sticks)
         if (f >= h.frame && f < h.frame + h.len) { sx = h.x; sy = h.y; }
@@ -728,6 +848,7 @@ int main(int argc, char** argv) {
         float tx = 0, ty = 0;
         for (auto& h : touches)
           if (f >= h.frame && f < h.frame + h.len) { down = true; tx = h.x; ty = h.y; }
+        if (mouse_touch && !down) { down = true; tx = ty = 0.5f; }
         lr::SetTouch(down, tx, ty);
       }
       for (auto& o : setopts)
@@ -745,6 +866,7 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "poke %08X: %zu of %zu bytes\n", pk.addr, wr(pk.addr, pk.bytes.data(), pk.bytes.size()),
                          pk.bytes.size());
       lr::RunFrame();
+      MouseClaw(scripted_dx(f), 1);
       if (perf) LogPerf(perf, f, t0, 0);
       PatchPrompts(f);
       auto& au = lr::Audio();
@@ -859,6 +981,9 @@ int main(int argc, char** argv) {
       if (!v.empty()) lr::SetOption(k, v);
     }
   };
+  bool mouse_was_on = false, finger_down = false;
+  float mouse_dx = 0, finger_x = 0, finger_y = 0;
+  int win_w = 1, win_h = 1;
   while (running) {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
@@ -866,6 +991,12 @@ int main(int argc, char** argv) {
       else if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_ESCAPE && !menu::IsOpen()) menu::Open();
       else if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_F11)
         set_fullscreen(!(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN));
+      else if (e.type == SDL_EVENT_FINGER_DOWN || e.type == SDL_EVENT_FINGER_MOTION) {
+        finger_down = true;
+        finger_x = e.tfinger.x;
+        finger_y = e.tfinger.y;
+        SDL_GetWindowSize(win, &win_w, &win_h);
+      } else if (e.type == SDL_EVENT_FINGER_UP || e.type == SDL_EVENT_FINGER_CANCELED) finger_down = false;
       else if (e.type == SDL_EVENT_WINDOW_FOCUS_GAINED) SDL_HideCursor();
       else if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST) SDL_ShowCursor();
       else if (menu::HandleEvent(e)) {}   // typing into the menu's name entry
@@ -915,23 +1046,56 @@ int main(int argc, char** argv) {
       while (now >= next && todo < 4) { next += uint64_t(frame_ns); ++todo; }
       if (now > next + uint64_t(frame_ns * 8)) next = now;
     }
-    {   // The Vita's touchscreen: the left mouse button on the picture - and a touch, which SDL (and on the Deck,
-        // Proton) turns into it. TxK: a tap launches the Supertapper (its smart bomb). Not while our menu is open.
-      float mx = 0, my = 0, rx = 0, ry = 0;
-      const SDL_MouseButtonFlags mb = SDL_GetMouseState(&mx, &my);
-      SDL_RenderCoordinatesFromWindow(ren, mx, my, &rx, &ry);
-      const bool down = (mb & SDL_BUTTON_LMASK) && !menu::IsOpen() && pic.w > 0 && pic.h > 0;
-      lr::SetTouch(down, down ? (rx - pic.x) / pic.w : 0.f, down ? (ry - pic.y) / pic.h : 0.f);
+    // Spinner / mouse (MouseClaw): the cursor caught (relative mode) while it is on and the game has the focus; its
+    // X gathered across presents and handed to the next frame run; its buttons as the menu's MOUSE choices say.
+    const bool mouse_on = txk_menu::MouseRate() > 0 && !menu::IsOpen() &&
+                          (SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS) != 0;
+    if (mouse_on != mouse_was_on) {
+      SDL_SetWindowRelativeMouseMode(win, mouse_on);
+      mouse_was_on = mouse_on;
+    }
+    float rel_x = 0, rel_y = 0;
+    const SDL_MouseButtonFlags rel_buttons = SDL_GetRelativeMouseState(&rel_x, &rel_y);
+    mouse_dx = mouse_on ? mouse_dx + rel_x : 0;
+    bool mouse_touch = false;
+    uint16_t mouse_buttons = 0;
+    if (mouse_on) {
+      uint32_t mb = 0;
+      static const SDL_MouseButtonFlags kMasks[5] = {SDL_BUTTON_LMASK, SDL_BUTTON_RMASK, SDL_BUTTON_MMASK,
+                                                     SDL_BUTTON_X1MASK, SDL_BUTTON_X2MASK};
+      for (int i = 0; i < 5; ++i)
+        if (rel_buttons & kMasks[i]) mb |= 1u << i;
+      mouse_buttons = mouse_vita(mb | scripted_mouse(int(frame)), &mouse_touch);
+    }
+    {   // The Vita's touchscreen: a finger on the picture (a touchscreen: the Deck's) - and, with the spinner / mouse
+        // off, the left mouse button there (on, a mouse button set to "Touch the screen" taps its centre). TxK: a tap
+        // launches the Supertapper (its smart bomb). Not while our menu is open.
+      float tx = 0.5f, ty = 0.5f;
+      bool down = mouse_touch;
+      if (finger_down) {   // (window coordinates 0 .. 1 -> the picture)
+        float rx = 0, ry = 0;
+        SDL_RenderCoordinatesFromWindow(ren, finger_x * float(win_w), finger_y * float(win_h), &rx, &ry);
+        if (pic.w > 0 && pic.h > 0) { down = true; tx = (rx - pic.x) / pic.w; ty = (ry - pic.y) / pic.h; }
+      } else if (!mouse_on && txk_menu::MouseRate() <= 0) {
+        float mx = 0, my = 0, rx = 0, ry = 0;
+        const SDL_MouseButtonFlags mb = SDL_GetMouseState(&mx, &my);
+        SDL_RenderCoordinatesFromWindow(ren, mx, my, &rx, &ry);
+        if ((mb & SDL_BUTTON_LMASK) && pic.w > 0 && pic.h > 0) { down = true; tx = (rx - pic.x) / pic.w; ty = (ry - pic.y) / pic.h; }
+      }
+      down = down && !menu::IsOpen();
+      lr::SetTouch(down, down ? tx : 0.f, down ? ty : 0.f);
     }
     for (int k = 0; k < todo; ++k) {
       for (auto& pk : pokes)   // (tests: e.g. a level in the level select, for --perf in a window)
         if (pk.frame == frame)
           if (auto wr = reinterpret_cast<WriteFn>(lr::CoreProc("llama_vita_write"))) wr(pk.addr, pk.bytes.data(), pk.bytes.size());
-      lr::SetButtons(ReadPad(pad, SDL_GetKeyboardState(nullptr)) | scripted(frame));
+      lr::SetButtons(ReadPad(pad, SDL_GetKeyboardState(nullptr)) | scripted(frame) | mouse_buttons);
       if (pad)
         lr::SetSticks(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX), SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY),
                         SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX), SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY));
       lr::RunFrame();
+      MouseClaw(k == 0 ? double(mouse_dx) + scripted_dx(int(frame)) : scripted_dx(int(frame)), 1);
+      if (k == 0) mouse_dx = 0;
       if (perf) LogPerf(perf, frame, perf_t0, last_present_ns);
       ++frame;
       PatchPrompts(frame);
