@@ -153,5 +153,5 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
 - 2026-12-12 (after 2.0.2): owner's long Deck run - better, but bonus 2 aftermath at 45-47/s (GPU "erase" 10-16 ms:
   whole-width wipes, DXVK ClearView) and stretches stuck at 72-77 cured by saves (pacing). Fixed (0292a75): erase by
   drawing black, schedule restarts when a picture is over a refresh late. Exe + pdb: logs\deck_erase; play folder
-  refreshed (.2026-12-12h.bak). Owner to check on the Deck with T2KN_GPU_TIMES=1.
+  refreshed (.2026-12-12h.bak). OWNER-VERIFIED on the Deck (no drops felt; erase at most 1.9 ms, was 10-16).
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".

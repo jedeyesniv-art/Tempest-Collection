@@ -2045,6 +2045,8 @@ classifier (downloaded code) - ask the owner before trying again.
   100 ms), so it can't sit 16-20 ms behind dropping pictures; the game loses that moment. T2KN_OLD_SCHEDULE=1 = old.
   PC check (slot 2, 5 ms test step + a 40 ms stall): new 0 dropped / 1.4-1.9 ms behind, old 7 dropped / 8.6-13.6 ms.
   Trade-off: a machine that can't keep up now slows the game a little instead of dropping pictures.
+  OWNER-VERIFIED on the Deck (22:39-23:01, logs\owner_deck_erase): "much improved, no drops that I could feel"; GPU erase
+  at most 1.9 ms (was 10-16); no rate drops in play - the only "pictures:" lines are start-up, pauses and state saves.
 - PLAYER REPORT 2026-12-12 (LCD Deck): "after five or six normal stages the game and launcher freeze; force-quit".
   Owner never saw it (PC + Deck, long sessions). CODE CHECK for per-level growth: GPU pools (triangle_gpu.h) - page
   pool capped 64; picture / text / feedback-result pools reuse any free entry (text: same size only, never shrinks).
