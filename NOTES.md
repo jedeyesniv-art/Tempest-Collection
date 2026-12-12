@@ -1365,6 +1365,30 @@ emulator) work for T2K? First answer: YES for the 68K game logic - the first por
   Verified: lr ramps 0.073 -> 0.45 over 14 frames, 2-frame ease; aim up -> top lane, left -> left lane.
   Open webs are not verified yet.
 
+### TxK spinner / mouse (2026-12-12; owner: "add mouse support to TxK ... PC for sure, vita if we can; the unlocked
+option like 4k; customisable buttons for the mouse; mix mouse and pad")
+- PC BETA (src\txkpc\txkpc_helper.cpp, "spinner / mouse"): the claw update 0x419f12 adds velocity (claw+0x38) to the
+  position in lanes (claw+0x20, double) at 0x41a21f ("fld [ebx+20h] / fadd [ebx+38h] / fstp [ebx+20h]", one place)
+  -> call ClawStub (the same, then ClawMouseC(claw): all registers, flags, x87 stack kept) before the game's own
+  wrap / stop / lane sound. Stick input = G+0x108 x G+0x1858 (factor, -1 on the webs seen): mouse takes its sign (mouse
+  right = stick right, checked: both lower the position). Closed web = [G+0x944]+0xc0 & G+0x182b, wraps at
+  [[G+0x944]] points (24 on level 1); open web ends 0 .. [G+0x1854] - 1 (13.99 on level 6's 16 points; the stick
+  stops at 14.005 = the same lane 14). 64 counts a lane x setting; travel capped at 3 lanes, spent at <= top speed x
+  frame time; Unlocked (mouse_speed = 0) = all at once. Counts dropped after 0.15 s without a claw update.
+- Mouse: raw input on a message-only window of our own (thread, RIDEV_INPUTSINK), counted only while a game window
+  has the focus (no subclassing). Buttons -> the game's functions (fire zap jump hold x y start options none), ORed
+  with the pad's and the keys' in GameState (mouse + pad together). Menu SPINNER / MOUSE: Spinner / mouse (mouse,
+  1x), direction (mouse_reverse), Top speed 15..90 / Unlocked (mouse_speed, 45), Mouse 1-5 (mouse_left / _right /
+  _middle / _x1 / _x2: fire, jump, zap, nothing, nothing) - in txkpc_settings.txt, live.
+- Tests: TXKPC_TEST gained mdx=N (counts, once) and mleft / mright / mmid; TXKPC_MOUSELOG=1 (or any TXKPC_TEST) logs
+  the claw (pos, vel, mouse, add, travel, web, factor, stick); TXKPC_TEST_ALL_LEVELS=1 = the demo's 17-level select
+  (test data reaches level 1 only; right x5 = level 6, an open web). Scratch runner: TxKLauncher --launch monitor
+  --source "TxK VR Demo" --data-dir logs\txm\ud\txk_pc (helper copied into its Game\). Checked: in play ~2000
+  presents; 192 counts = 3 lanes at 0.75 a tick (45 lanes/s); closed wrap 0.15 -> 23.41; Unlocked 640 = 10 lanes
+  in one tick; open ends; mouse 1 fires (shot); the menu section. A real mouse moved it too (owner's hand, by chance).
+  Not tried: a real spinner, jump / zap by mouse in play (same path as fire), warps (the claw update doesn't run
+  there: the mouse does nothing in warps / bonus rounds).
+
 ### TxK rings: what Tempest 4000 tells us (2026-12-07; owner: "is there anything we could learn from 4k to improve TxK")
 - T4K (2018, flat screen) has the same two bonus rounds as the TxK PC beta, word for word ("FLY THROUGH THE RINGS",
   "FOLLOW THE GREEN PATH", "YOU MISSED A RING", ...). Its exe is plain x86 like the beta's: a second reference beside

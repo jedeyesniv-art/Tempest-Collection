@@ -154,8 +154,16 @@ bool g_vr_pads = false;
 fs::path g_udir;
 uint64_t g_presents = 0;   // Present calls (the game's and the menu's)
 
+// ---- the mouse: its buttons' settings (the game's functions, enum Fn below), test presses ----
+constexpr int kMouseButtons = 5;
+const char* const kMouseKeys[kMouseButtons] = {"mouse_left", "mouse_right", "mouse_middle", "mouse_x1", "mouse_x2"};
+const char* const kMouseDefaults[kMouseButtons] = {"fire", "jump", "zap", "none", "none"};
+const char* const kFnNames[9] = {"none", "fire", "zap", "x", "y", "jump", "start", "options", "hold"};
+LONG g_test_mdx_left = 0;            // (tests: TXKPC_TEST mdx=N, counts handed to the next claw update)
+uint32_t g_test_mbuttons = 0;        // (tests: mleft / mright / mmid held now)
+
 // ---- test input / shots ----
-struct TestPress { uint64_t at, len; WORD button; bool lt, rt; SHORT lx = 0, ly = 0; };
+struct TestPress { uint64_t at, len; WORD button; bool lt, rt; SHORT lx = 0, ly = 0; int mdx = 0, mbuttons = 0; };
 std::vector<TestPress> g_test;
 struct TestShot { uint64_t at; std::string file; };
 std::vector<TestShot> g_shots;
@@ -188,6 +196,10 @@ void ParseTests() {
       if (name == "str") tp.lx = 32767;
       if (name == "stu") tp.ly = 32767;    // ... up / down (XInput: up is positive)
       if (name == "std") tp.ly = -32767;
+      if (name.rfind("mdx=", 0) == 0) tp.mdx = std::atoi(name.c_str() + 4);   // (mouse counts, once at its start)
+      if (name == "mleft") tp.mbuttons = 1;
+      if (name == "mright") tp.mbuttons = 2;
+      if (name == "mmid") tp.mbuttons = 4;
       g_test.push_back(tp);
       Log("test press: %llu %s (%04x) for %llu\n", (unsigned long long)tp.at, name.c_str(), tp.button,
           (unsigned long long)tp.len);
@@ -324,8 +336,17 @@ bool ReadPad(XINPUT_STATE* st) {
   if (!g_test.empty() && !(late && !g_sdl_start)) {
     if (!ok) std::memset(st, 0, sizeof(*st));
     ok = true;
+    // (the mouse's: counts once, at the press's first present; buttons while it lasts)
+    static uint64_t mdx_done = 0;
+    g_test_mbuttons = 0;
+    for (const TestPress& t : g_test) {
+      if (!t.mdx || g_presents < t.at || t.at < mdx_done) continue;
+      g_test_mdx_left += t.mdx;
+      mdx_done = t.at + 1;
+    }
     for (const TestPress& t : g_test)
       if (g_presents >= t.at && g_presents < t.at + t.len) {
+        g_test_mbuttons |= uint32_t(t.mbuttons);
         st->Gamepad.wButtons |= t.button;
         if (t.lt) st->Gamepad.bLeftTrigger = 255;
         if (t.rt) st->Gamepad.bRightTrigger = 255;
@@ -395,6 +416,7 @@ bool GameHasFocus() {
   const HWND w = GetForegroundWindow();
   return w && GetWindowThreadProcessId(w, &pid) && pid == GetCurrentProcessId();
 }
+bool InGameFocus() { return GameHasFocus(); }
 bool WindowsKeyReader(SDL_Scancode k) {
   const int vk = ScancodeToVk(k);
   return vk && GameHasFocus() && (GetAsyncKeyState(vk) & 0x8000);
@@ -481,6 +503,22 @@ void InstallMenu() {
     p.Button("  Load state", menu::kLoadState)->slot_info = true;
   }
   p.Choice("Save states (next start)", "txkpc_states", {"1", "0"}, {"On", "Off"});
+  p.Header("SPINNER / MOUSE");   // (a USB spinner / trackball / mouse turns the claw, with the pad)
+  p.Number("Spinner / mouse (0 = off)", "mouse", 0, 5, 0.05, "%.2fx", 1);
+  auto mouse_on = [] { return settings::Num("mouse", 1) > 0; };
+  p.Choice("  Spinner direction", "mouse_reverse", {"0", "1"}, {"Normal", "Reversed"})->when = mouse_on;
+  p.Choice("  Top speed", "mouse_speed", {"15", "30", "45", "60", "90", "0"},
+           {"15 lanes/s", "30 lanes/s", "45 lanes/s", "60 lanes/s", "90 lanes/s", "Unlocked"})->def_value = "45";
+  p.items.back().when = mouse_on;
+  static const char* const kMouseLabels[kMouseButtons] = {"  Mouse 1 (left)", "  Mouse 2 (right)",
+                                                          "  Mouse 3 (middle)", "  Mouse 4 (side, back)",
+                                                          "  Mouse 5 (side, forward)"};
+  for (int i = 0; i < kMouseButtons; ++i) {
+    p.Choice(kMouseLabels[i], kMouseKeys[i], {"fire", "zap", "jump", "hold", "x", "y", "start", "options", "none"},
+             {"Fire", "Superzapper", "Jump", "Hold", "X", "Y", "Start / pause", "Options / mode", "Nothing"})
+        ->def_value = kMouseDefaults[i];
+    p.items.back().when = mouse_on;
+  }
   p.Header("CONTROLS");
   p.Binds();
   p.Header("TEST (DURING PLAY)");
@@ -596,6 +634,212 @@ void WarpSteer(XINPUT_GAMEPAD& g) {
   }
 }
 
+// ---- spinner / mouse (2026-12-12; owner: "add mouse support to TxK ... the unlocked option like 4k, customisable
+// buttons for the mouse, mix mouse and pad"). USB spinners are mice. As Tempest 4000's helper: relative mouse X turns
+// the claw, 64 counts a lane at 1x (mouse = 0 .. 5, 0 = off; mouse_reverse = 1 the other way), at up to mouse_speed
+// lanes a second (45 = 0.75 lanes a 60 Hz tick; 0 = unlocked: all at once, no 3-lane cap); each mouse button does one
+// of the game's functions (mouse_left / _right / _middle / _x1 / _x2 = fire zap x y jump start options hold none),
+// ORed with the pad's and the keys' - mouse and pad together.
+// The claw (claw = [G+0x680], G = [0x59381c]): position in lanes = double claw+0x20, velocity claw+0x38; the update
+// 0x419f12 (states other than 4 / 5) adds velocity to position at 0x41a21f ("fld [ebx+20h] / fadd [ebx+38h] / fstp
+// [ebx+20h]", 9 bytes, one place) -> a call to ClawStub: the same, then ClawMouseC moves the position by the mouse's
+// lanes (wrapped on a closed web, stopped at an open web's ends) before the game's own wrap / stop / lane-change sound.
+// The stick's input there = stick x (G+0x108) x G+0x1858 (the web's direction factor): the mouse takes that factor's
+// sign, so mouse right = stick right. Points round the web = [[G+0x944]] (a closed web wraps at that); closed =
+// [G+0x944]+0xc0 & G+0x182b; an open web's ends: 0 and [G+0x1854] - 1 (the game's own limits at 0x419f4e).
+// Mouse input: raw input on our own message-only window (RIDEV_INPUTSINK, a thread of ours), counted only
+// while one of the game's windows has the focus.
+volatile LONG g_mouse_dx = 0;        // counts since the last claw update
+volatile LONG g_mouse_buttons = 0;   // 1 left, 2 right, 4 middle, 8 / 16 side
+volatile LONG g_raw_events = 0;
+double g_travel = 0;                 // lanes still to move
+
+bool InGameFocus();
+LRESULT CALLBACK MouseWindowProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+  if (msg == WM_INPUT) {
+    RAWINPUT ri;
+    UINT size = sizeof(ri);
+    if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lp), RID_INPUT, &ri, &size, sizeof(RAWINPUTHEADER)) != UINT(-1) &&
+        ri.header.dwType == RIM_TYPEMOUSE) {
+      if (!InGameFocus()) {
+        InterlockedExchange(&g_mouse_buttons, 0);
+      } else {
+        const RAWMOUSE& m = ri.data.mouse;
+        if (!(m.usFlags & MOUSE_MOVE_ABSOLUTE)) InterlockedExchangeAdd(&g_mouse_dx, m.lLastX);
+        const USHORT f = m.usButtonFlags;
+        LONG b = g_mouse_buttons;
+        static const USHORT kDown[kMouseButtons] = {RI_MOUSE_LEFT_BUTTON_DOWN, RI_MOUSE_RIGHT_BUTTON_DOWN,
+                                                    RI_MOUSE_MIDDLE_BUTTON_DOWN, RI_MOUSE_BUTTON_4_DOWN,
+                                                    RI_MOUSE_BUTTON_5_DOWN};
+        for (int i = 0; i < kMouseButtons; ++i) {
+          if (f & kDown[i]) b |= 1 << i;
+          if (f & (kDown[i] << 1)) b &= ~(1 << i);   // (each _UP flag is its _DOWN flag x 2)
+        }
+        InterlockedExchange(&g_mouse_buttons, b);
+        if (InterlockedIncrement(&g_raw_events) == 1) Log("spinner / mouse: first mouse input\n");
+      }
+    }
+  }
+  return DefWindowProcW(w, msg, wp, lp);
+}
+DWORD WINAPI MouseThread(void*) {
+  WNDCLASSW wc{};
+  wc.lpfnWndProc = MouseWindowProc;
+  wc.hInstance = reinterpret_cast<HINSTANCE>(&__ImageBase);
+  wc.lpszClassName = L"txkpc_helper_mouse";
+  RegisterClassW(&wc);
+  HWND w = CreateWindowExW(0, wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, wc.hInstance, nullptr);
+  RAWINPUTDEVICE rid{0x01, 0x02, RIDEV_INPUTSINK, w};   // generic desktop, mouse; also while not in front (we check)
+  const BOOL ok = w && RegisterRawInputDevices(&rid, 1, sizeof(rid));
+  Log("spinner / mouse: raw mouse %s\n", ok ? "on" : "refused");
+  if (!ok) return 0;
+  MSG msg;
+  while (GetMessageW(&msg, nullptr, 0, 0) > 0) DispatchMessageW(&msg);
+  return 0;
+}
+void StartMouse() { CloseHandle(CreateThread(nullptr, 0, MouseThread, nullptr, 0, nullptr)); }
+
+// The functions the mouse's buttons hold now (bits 1 << Fn).
+uint32_t MouseFns() {
+  if (settings::Num("mouse", 1) <= 0) return 0;
+  const uint32_t b = uint32_t(g_mouse_buttons) | g_test_mbuttons;
+  uint32_t fns = 0;
+  for (int i = 0; i < kMouseButtons; ++i) {
+    if (!(b & (1u << i))) continue;
+    const std::string what = settings::Str(kMouseKeys[i], kMouseDefaults[i]);
+    for (int f = 1; f < kFnCount; ++f)
+      if (what == kFnNames[f]) fns |= 1u << f;
+  }
+  return fns;
+}
+
+double Seconds() {
+  static LARGE_INTEGER f{}, t0{};
+  if (!f.QuadPart) { QueryPerformanceFrequency(&f); QueryPerformanceCounter(&t0); }
+  LARGE_INTEGER t;
+  QueryPerformanceCounter(&t);
+  return double(t.QuadPart - t0.QuadPart) / double(f.QuadPart);
+}
+
+void ClawMove(BYTE* claw, LONG dx, double dt, double now, double rate, double top, bool reverse);
+// After the game's position += velocity: the mouse's lanes. Game thread, from ClawStub (x87 untouched: SSE2 only).
+extern "C" void __cdecl ClawMouseC(BYTE* claw) {
+  static double last = -1;
+  const double now = Seconds();
+  const double dt = last < 0 ? 0 : now - last;
+  last = now;
+  LONG dx = InterlockedExchange(&g_mouse_dx, 0);
+  if (g_test_mdx_left) { dx += g_test_mdx_left; g_test_mdx_left = 0; }
+  if (dt > 0.15) { dx = 0; g_travel = 0; }   // (the first update after menus / pause / death / the warp)
+  const double rate = std::clamp(settings::Num("mouse", 1), 0.0, 5.0);
+  if (rate <= 0) { g_travel = 0; return; }
+  const double top = settings::Num("mouse_speed", 45);   // lanes a second; 0 = unlocked
+  const bool reverse = settings::Num("mouse_reverse", 0) != 0;
+  ClawMove(claw, dx, dt, now, rate, top, reverse);
+}
+void ClawMove(BYTE* claw, LONG dx, double dt, double now, double rate, double top, bool reverse) {
+  static const bool log = std::getenv("TXKPC_MOUSELOG") != nullptr || std::getenv("TXKPC_TEST") != nullptr;
+  __try {
+    BYTE* g = *reinterpret_cast<BYTE**>(claw + 0x1c);
+    BYTE* rec = *reinterpret_cast<BYTE**>(g + 0x944);
+    const float factor = *reinterpret_cast<float*>(g + 0x1858);
+    const int lanes = *reinterpret_cast<int*>(rec);
+    const bool closed = (g[0x182b] & rec[0xc0]) != 0;
+    double& pos = *reinterpret_cast<double*>(claw + 0x20);
+    g_travel += double(dx) / 64.0 * rate * (factor < 0 ? -1.0 : 1.0) * (reverse ? -1.0 : 1.0);
+    double add;
+    if (top > 0) {
+      g_travel = std::clamp(g_travel, -3.0, 3.0);
+      const double most = top * std::clamp(dt, 1.0 / 240, 1.0 / 20);
+      add = std::clamp(g_travel, -most, most);
+    } else {
+      add = g_travel;
+    }
+    const double was = pos;
+    if (add != 0 && lanes > 1) {
+      if (closed) {   // round the web: 0 .. lanes
+        g_travel -= add;
+        double p = pos + add;
+        while (p < 0) p += lanes;
+        while (p >= lanes) p -= lanes;
+        pos = p;
+      } else {        // stopped at the game's own ends (0 .. [G+0x1854] - 1: 13.99 on a 16-point web), the rest dropped
+        const double top = double(*reinterpret_cast<float*>(g + 0x1854)) - 1.0;
+        const double p = std::clamp(pos + add, 0.0, std::max(0.0, top));
+        if (p != pos + add) g_travel = 0; else g_travel -= add;
+        pos = p;
+      }
+    }
+    if (log) {
+      static double next = 0;
+      if (dx || add != 0 || now >= next) {
+        next = now + 0.5;
+        Log("%.2f s: claw %.4f -> %.4f, vel %.4f, mouse %ld, add %.4f, travel %.4f, %s web of %d, factor %.2f, "
+            "stick %.3f, [G+1854] %.2f, dt %.4f\n", now, was, pos, *reinterpret_cast<double*>(claw + 0x38), dx, add,
+            g_travel, closed ? "closed" : "open", lanes, double(factor), double(*reinterpret_cast<float*>(g + 0x108)),
+            double(*reinterpret_cast<float*>(g + 0x1854)), dt);
+      }
+    }
+  } __except (EXCEPTION_EXECUTE_HANDLER) {
+    g_travel = 0;
+  }
+}
+
+// In place of the claw update's "fld [ebx+20h] / fadd [ebx+38h] / fstp [ebx+20h]" (called; 4 nops after the call):
+// the same, then ClawMouseC(ebx). Every general and xmm register and the flags kept; the x87 stack as it was.
+__declspec(naked) void ClawStub() {
+  __asm {
+    fld qword ptr [ebx + 0x20]
+    fadd qword ptr [ebx + 0x38]
+    fstp qword ptr [ebx + 0x20]
+    pushfd
+    pushad
+    sub esp, 128
+    movdqu xmmword ptr [esp], xmm0
+    movdqu xmmword ptr [esp + 16], xmm1
+    movdqu xmmword ptr [esp + 32], xmm2
+    movdqu xmmword ptr [esp + 48], xmm3
+    movdqu xmmword ptr [esp + 64], xmm4
+    movdqu xmmword ptr [esp + 80], xmm5
+    movdqu xmmword ptr [esp + 96], xmm6
+    movdqu xmmword ptr [esp + 112], xmm7
+    push ebx
+    call ClawMouseC
+    add esp, 4
+    movdqu xmm0, xmmword ptr [esp]
+    movdqu xmm1, xmmword ptr [esp + 16]
+    movdqu xmm2, xmmword ptr [esp + 32]
+    movdqu xmm3, xmmword ptr [esp + 48]
+    movdqu xmm4, xmmword ptr [esp + 64]
+    movdqu xmm5, xmmword ptr [esp + 80]
+    movdqu xmm6, xmmword ptr [esp + 96]
+    movdqu xmm7, xmmword ptr [esp + 112]
+    add esp, 128
+    popad
+    popfd
+    ret
+  }
+}
+
+void PatchClawStep() {
+  BYTE* const site = reinterpret_cast<BYTE*>(0x41a21f);
+  static const BYTE kStep[9] = {0xDD, 0x43, 0x20, 0xDC, 0x43, 0x38, 0xDD, 0x5B, 0x20};
+  if (reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr)) != reinterpret_cast<BYTE*>(0x400000) ||
+      std::memcmp(site, kStep, sizeof(kStep)) != 0) {
+    Log("spinner / mouse: claw step not found - not patched\n");
+    return;
+  }
+  BYTE patch[9] = {0xE8, 0, 0, 0, 0, 0x90, 0x90, 0x90, 0x90};
+  const int32_t rel = int32_t(reinterpret_cast<uintptr_t>(&ClawStub) - (uintptr_t(site) + 5));
+  std::memcpy(patch + 1, &rel, 4);
+  DWORD old = 0;
+  VirtualProtect(site, sizeof(patch), PAGE_EXECUTE_READWRITE, &old);
+  std::memcpy(site, patch, sizeof(patch));
+  VirtualProtect(site, sizeof(patch), old, &old);
+  FlushInstructionCache(GetCurrentProcess(), site, sizeof(patch));
+  Log("spinner / mouse: claw step patched\n");
+}
+
 DWORD GameState(XINPUT_STATE* out) {
   XINPUT_STATE st;
   // Pad 1 is always reported connected (idle without a pad): the game asks once at its start and, told "not
@@ -614,14 +858,16 @@ DWORD GameState(XINPUT_STATE* out) {
   g.wButtons = w & (XINPUT_GAMEPAD_DPAD_UP | XINPUT_GAMEPAD_DPAD_DOWN | XINPUT_GAMEPAD_DPAD_LEFT | XINPUT_GAMEPAD_DPAD_RIGHT);
   g.bLeftTrigger = g.bRightTrigger = 0;
   if (g_menu_request) held = 0;
-  if (controls::FnHeld(held, kFire)) g.wButtons |= XINPUT_GAMEPAD_A;
-  if (controls::FnHeld(held, kZap)) g.wButtons |= XINPUT_GAMEPAD_B;
-  if (controls::FnHeld(held, kX)) g.wButtons |= XINPUT_GAMEPAD_X;
-  if (controls::FnHeld(held, kY)) g.wButtons |= XINPUT_GAMEPAD_Y;
-  if (controls::FnHeld(held, kStart)) g.wButtons |= XINPUT_GAMEPAD_START;
-  if (controls::FnHeld(held, kOptions)) g.wButtons |= XINPUT_GAMEPAD_BACK;
-  if (controls::FnHeld(held, kJump)) g.bRightTrigger = 255;
-  if (controls::FnHeld(held, kHold)) g.bLeftTrigger = 255;
+  const uint32_t mouse = g_menu_request ? 0 : MouseFns();   // (the mouse's buttons, with the pad's)
+  auto fn_held = [&](int f) { return controls::FnHeld(held, f) || (mouse & (1u << f)) != 0; };
+  if (fn_held(kFire)) g.wButtons |= XINPUT_GAMEPAD_A;
+  if (fn_held(kZap)) g.wButtons |= XINPUT_GAMEPAD_B;
+  if (fn_held(kX)) g.wButtons |= XINPUT_GAMEPAD_X;
+  if (fn_held(kY)) g.wButtons |= XINPUT_GAMEPAD_Y;
+  if (fn_held(kStart)) g.wButtons |= XINPUT_GAMEPAD_START;
+  if (fn_held(kOptions)) g.wButtons |= XINPUT_GAMEPAD_BACK;
+  if (fn_held(kJump)) g.bRightTrigger = 255;
+  if (fn_held(kHold)) g.bLeftTrigger = 255;
   if (!g_menu_request) {   // the movement keys as the d-pad
     if (controls::DirHeld(controls::kUp)) g.wButtons |= XINPUT_GAMEPAD_DPAD_UP;
     if (controls::DirHeld(controls::kDown)) g.wButtons |= XINPUT_GAMEPAD_DPAD_DOWN;
@@ -1234,6 +1480,8 @@ void ApplyCamera() {
 void PatchLevelSelect() {
   static const BYTE kDemo[10] = {0xc7, 0x86, 0x8c, 0x73, 0x00, 0x00, 0x11, 0x00, 0x00, 0x00};   // mov [esi+738c], 11h
   static const BYTE kFix[10] = {0xff, 0x8e, 0x8c, 0x73, 0x00, 0x00, 0x90, 0x90, 0x90, 0x90};    // dec [esi+738c]
+  static const bool all = std::getenv("TXKPC_TEST_ALL_LEVELS") != nullptr;   // (tests: the demo's 17 levels)
+  if (all) return;
   auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
   BYTE* at = base + (0x438621 - 0x400000);
   if (std::memcmp(at, kFix, 10) == 0) return;
@@ -2180,6 +2428,8 @@ void Start() {
   InstallMenu();
   ParseTests();
   PatchPrompts();
+  PatchClawStep();
+  StartMouse();
   InstallCamera();
   probe::Install();
   probe_d3d::Install();
