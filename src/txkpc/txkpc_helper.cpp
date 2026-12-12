@@ -515,7 +515,7 @@ void InstallMenu() {
       ->def_value = "10";
   p.Choice("Level-end web", "web_fill_gate", {"1", "0"},
            {"Shatters away (PS Vita)", "Fill comes back (2015 beta)"});
-  p.Choice("Ox / bugger / flower death", "ox_death_pop", {"1", "0"},
+  p.Choice("Enemy deaths", "ox_death_pop", {"1", "0"},
            {"Gone after the burst (PS Vita)", "Linger (2015 beta)"});
   p.Text("Player name (high scores)", "player_name", "", 16, kPlayerNameAction);
   p.Choice("Halo (next start)", "halo", {"t4k", "original"}, {"Tempest 4000 (Frogacuda's)", "Original 2015 dot"});
@@ -1620,17 +1620,34 @@ void PatchWebFill() {
 // fld [edi+128]; fld qword [0x519b70]; fadd st1, st0) -> mov byte [edi+10c], 1; pop edi; pop esi; mov esp, ebp; pop
 // ebp; ret. The other dying states (flipper, flower, shot, plShot, spinner, git, beamer) set those terms and so blow
 // apart on screen: left alone. (The PS Vita has no timed dying state at all: one cmp 0x6f in its eboot, a draw.)
-struct DeathPatch { uintptr_t at; BYTE head[8]; uintptr_t konst; BYTE tail[4]; int len; BYTE pop[16]; const char* name; };
+// Each patch: the original bytes (with a 4-byte absolute address at konst_at, rebased at run time) and what replaces
+// them. jmp_at >= 0: a rel32 jump at that offset, to the game address jmp_to (rebased with the rest of the module).
+struct DeathPatch {
+  uintptr_t at;
+  BYTE orig[24];
+  int konst_at;
+  uintptr_t konst;
+  int len;
+  BYTE pop[24];
+  int jmp_at;
+  uintptr_t jmp_to;
+  const char* name;
+};
 void PatchDeath(const DeathPatch& d, bool pop) {
-  BYTE demo[16] = {};
-  std::memcpy(demo, d.head, 8);
+  BYTE demo[24], mine[24];
+  std::memcpy(demo, d.orig, sizeof(demo));
+  std::memcpy(mine, d.pop, sizeof(mine));
   const uint32_t k = uint32_t(GameAddr(d.konst));
-  std::memcpy(demo + 8, &k, 4);
-  std::memcpy(demo + 12, d.tail, 4);
+  std::memcpy(demo + d.konst_at, &k, 4);
   BYTE* at = reinterpret_cast<BYTE*>(GameAddr(d.at));
-  const BYTE* want = pop ? d.pop : demo;
+  if (d.jmp_at >= 0) {
+    const int32_t rel = int32_t(GameAddr(d.jmp_to) - (uintptr_t(at) + d.jmp_at + 5));
+    mine[d.jmp_at] = 0xe9;
+    std::memcpy(mine + d.jmp_at + 1, &rel, 4);
+  }
+  const BYTE* want = pop ? mine : demo;
   if (std::memcmp(at, want, d.len) == 0) return;
-  if (std::memcmp(at, pop ? demo : d.pop, d.len) != 0) {
+  if (std::memcmp(at, pop ? demo : mine, d.len) != 0) {
     Log("%s death: unexpected bytes at %08x: left alone\n", d.name, unsigned(d.at));
     return;
   }
@@ -1642,29 +1659,39 @@ void PatchDeath(const DeathPatch& d, bool pop) {
   Log("%s death: %s\n", d.name, pop ? "gone after its burst" : "lingers (2015 beta)");
 }
 void PatchOxDeath() {
-  static const DeathPatch kOx = {0x467a72, {0xd9, 0x86, 0x28, 0x01, 0x00, 0x00, 0xdc, 0x05}, 0x519f88, {}, 12,
-                                 {0xc6, 0x86, 0x0c, 0x01, 0x00, 0x00, 0x01, 0x5e, 0x8b, 0xe5, 0x5d, 0xc3}, "ox"};
-  static const DeathPatch kBugger = {0x43daea, {0xd9, 0x87, 0x28, 0x01, 0x00, 0x00, 0xdd, 0x05}, 0x519b70, {0xdc, 0xc1}, 14,
-                                     {0xc6, 0x87, 0x0c, 0x01, 0x00, 0x00, 0x01, 0x5f, 0x5e, 0x8b, 0xe5, 0x5d, 0xc3, 0xcc},
-                                     "bugger"};
-  // The flower (vtable 0x513424; owner: "when flowers die they send a ghost image floating up the web"): its death
-  // (0x42d010) spawns a "flash" object and sets state 0x6f, whose update (0x42c860) grows the explode sizes (10.2 t /
-  // 15.3 t) for 500 frames (+0x128 += 0.002). Ended at once at 0x42c877 (16 bytes: fld [edi+128]; fadd [0x519f88];
-  // fstp [esp+38]) -> mov byte [edi+10c], 1; pop edi; pop esi; pop ebx; mov esp, ebp; pop ebp; ret. The flash stays.
-  static const DeathPatch kFlower = {0x42c877, {0xd9, 0x87, 0x28, 0x01, 0x00, 0x00, 0xdc, 0x05}, 0x519f88,
-                                     {0xd9, 0x5c, 0x24, 0x38}, 16,
-                                     {0xc6, 0x87, 0x0c, 0x01, 0x00, 0x00, 0x01, 0x5f, 0x5e, 0x5b, 0x8b, 0xe5, 0x5d, 0xc3,
-                                      0xcc, 0xcc},
-                                     "flower"};
+  // mov byte [esi+10c], 1 = c6 86 0c 01 00 00 01 (edi: c6 87 ...); then each function's own epilogue.
+  static const DeathPatch kPatches[] = {
+      // spaceOx 0x467a72: fld [esi+128]; fadd [k] -> ...; pop esi; mov esp, ebp; pop ebp; ret
+      {0x467a72, {0xd9, 0x86, 0x28, 0x01, 0x00, 0x00, 0xdc, 0x05}, 8, 0x519f88, 12,
+       {0xc6, 0x86, 0x0c, 0x01, 0x00, 0x00, 0x01, 0x5e, 0x8b, 0xe5, 0x5d, 0xc3}, -1, 0, "ox"},
+      // bugger 0x43daea: fld [edi+128]; fld qword [k]; fadd st1, st0 -> ...; pop edi; pop esi; mov esp, ebp; pop ebp; ret
+      {0x43daea, {0xd9, 0x87, 0x28, 0x01, 0x00, 0x00, 0xdd, 0x05, 0, 0, 0, 0, 0xdc, 0xc1}, 8, 0x519b70, 14,
+       {0xc6, 0x87, 0x0c, 0x01, 0x00, 0x00, 0x01, 0x5f, 0x5e, 0x8b, 0xe5, 0x5d, 0xc3, 0xcc}, -1, 0, "bugger"},
+      // flower 0x42c877 (vtable 0x513424; owner: "a ghost image floating up the web"): its death (0x42d010) spawns a
+      // "flash" (kept) and state 0x6f grows the explode sizes 10.2 t / 15.3 t for 500 frames. fld [edi+128]; fadd [k];
+      // fstp [esp+38] -> ...; pop edi; pop esi; pop ebx; mov esp, ebp; pop ebp; ret
+      {0x42c877, {0xd9, 0x87, 0x28, 0x01, 0x00, 0x00, 0xdc, 0x05, 0, 0, 0, 0, 0xd9, 0x5c, 0x24, 0x38}, 8, 0x519f88, 16,
+       {0xc6, 0x87, 0x0c, 0x01, 0x00, 0x00, 0x01, 0x5f, 0x5e, 0x5b, 0x8b, 0xe5, 0x5d, 0xc3, 0xcc, 0xcc}, -1, 0,
+       "flower"},
+      // beamer 0x40a750 (the UFO-like one from level 81; vtable 0x513574, update 0x40a710): state 0x6f writes the
+      // explode sizes from the fldz still on the FPU stack (0x40a724) = 0, a still body drifting 100 frames. fld
+      // [esi+128]; fadd [k]; fstp [esp+4] -> ...; fstp st0 (that fldz); pop esi; mov esp, ebp; pop ebp; ret
+      {0x40a750, {0xd9, 0x86, 0x28, 0x01, 0x00, 0x00, 0xdc, 0x05, 0, 0, 0, 0, 0xd9, 0x5c, 0x24, 0x04}, 8, 0x519b70, 16,
+       {0xc6, 0x86, 0x0c, 0x01, 0x00, 0x00, 0x01, 0xdd, 0xd8, 0x5e, 0x8b, 0xe5, 0x5d, 0xc3, 0xcc, 0xcc}, -1, 0,
+       "beamer"},
+      // boulder 0x46ce83 (the one that splits, "C" in the level scripts; vtable 0x5133a4, update 0x46ce20): state 0x6f
+      // (its death 0x46d050 splits it, 0x46d4b0) flies on 100 frames fading, explode sizes 0.007 t / 0.005 t. fld
+      // [esi+128]; mov eax, [esi]; fadd [k] -> mov byte [esi+10c], 1; jmp 0x46cf07 (its own end: call 0x426b90 ...)
+      {0x46ce83, {0xd9, 0x86, 0x28, 0x01, 0x00, 0x00, 0x8b, 0x06, 0xdc, 0x05}, 10, 0x519b70, 14,
+       {0xc6, 0x86, 0x0c, 0x01, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0xcc, 0xcc}, 7, 0x46cf07, "boulder"},
+  };
   static bool told = false;
   static bool last = false;
   const bool pop = settings::Num("ox_death_pop", 1) != 0;
   if (told && pop == last) return;
   told = true;
   last = pop;
-  PatchDeath(kOx, pop);
-  PatchDeath(kBugger, pop);
-  PatchDeath(kFlower, pop);
+  for (const DeathPatch& d : kPatches) PatchDeath(d, pop);
 }
 
 void PatchLevelSelect() {

@@ -1429,6 +1429,13 @@ emulator) work for T2K? First answer: YES for the 68K game logic - the first por
   death"); the others blow apart on screen and are left.
   Owner: dying flowers "send a ghost image floating up the web" - the flower's 500-frame growing state, ended at once
   too (0x42c877, 16 bytes; its death's "flash" object stays). Option now "Ox / bugger / flower death".
+  Player, more: "an enemy from level 81 that acts like T2K's UFO" = BEAMER ("L", first on level 81; its 0x6f sizes
+  come from a leftover fldz = 0: a still body 100 frames) and "from level 73, shoot a big thing and it splits" =
+  BOULDER ("C" = case 2, constructor 0x433520, vtable 0x5133a4; first on 49, in 73's script; 0x6f flies on 100 frames
+  fading, sizes 0.007 t / 0.005 t; its smaller pieces are new objects, untouched). Both ended at once too (beamer
+  0x40a750 + fstp st0 for that fldz; boulder 0x46ce83 -> jmp to its own end 0x46cf07). Option renamed "Enemy deaths".
+  Unnamed letters: C = boulder, T / p / u = tanker (0x46b820, +0x3180 = 0 / 1 / 2; no dying state).
+  First level per letter: A 1, F 5, T B 8, U 9, b 13, P 17, S 25, O 33, M 41, C 49, u 55, p 56, G 57, I 65, L 81, D 89.
   Enemy spawns: level scripts, table 0x572f78 indexed by G+0x6f70 (= level - 1); "l<letter>" spawns via 0x433110,
   letter - 'A' -> byte table 0x4334e8 -> jump table 0x4334a0: A flipper, B armedFlipper, D bottomShooter, F flower,
   G git, I mirror, L beamer, M mangler, O spaceOx, P pulsar, S spinner, U fuseball, b bugger (C, T, p, u: classes not
