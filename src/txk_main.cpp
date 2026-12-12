@@ -524,8 +524,8 @@ void ClosePerf(FILE* out) {
 
 // ---- spinner / mouse (2026-12-12; owner: "add mouse support to TxK ... vita if we can; the unlocked option like 4k;
 // customisable buttons for the mouse; mix mouse and pad"). As the PC beta's helper (src\txkpc): relative mouse X turns
-// the claw, 64 counts a lane at 1x (mouse = 0 .. 5, 0 = off; mouse_reverse), at up to mouse_speed lanes a second (45;
-// 0 = unlocked: all at once, no 3-lane cap); the buttons press Vita buttons or touch the screen (txk_menu
+// the claw, 64 counts a lane at 1x (mouse = 0 .. 5, 0 = off; mouse_reverse), at up to mouse_speed lanes a second
+// (0 = unlocked, the default (owner): all at once, no 3-lane cap); the buttons press Vita buttons or touch the screen (txk_menu
 // MouseAction), with the pad's. The emulated game can't be patched (the core's JIT), so the host moves the claw in
 // guest memory after each frame (eboot traced 2026-12-12, claw update 0x8102b8f8): game object G = 0x810E4890 (a
 // fixed global), claw = [G+0x1fc0] (0x810E6850), [claw+0x18] = G; position in lanes = double claw+0x20, from 0.25
@@ -568,7 +568,7 @@ void MouseClaw(double counts, int frames) {
   double pos = 0;
   rd(claw + 0x20, &pos, 8);
   const double was = pos;
-  const double top = settings::Num("mouse_speed", 45);
+  const double top = settings::Num("mouse_speed", 0);
   const bool reverse = settings::Num("mouse_reverse", 0) != 0;
   g_mouse_travel -= counts / 64.0 * rate * (reverse ? -1.0 : 1.0);   // (right = lower, as the stick)
   double add;

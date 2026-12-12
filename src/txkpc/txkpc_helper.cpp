@@ -508,7 +508,7 @@ void InstallMenu() {
   auto mouse_on = [] { return settings::Num("mouse", 1) > 0; };
   p.Choice("  Spinner direction", "mouse_reverse", {"0", "1"}, {"Normal", "Reversed"})->when = mouse_on;
   p.Choice("  Top speed", "mouse_speed", {"15", "30", "45", "60", "90", "0"},
-           {"15 lanes/s", "30 lanes/s", "45 lanes/s", "60 lanes/s", "90 lanes/s", "Unlocked"})->def_value = "45";
+           {"15 lanes/s", "30 lanes/s", "45 lanes/s", "60 lanes/s", "90 lanes/s", "Unlocked"})->def_value = "0";
   p.items.back().when = mouse_on;
   static const char* const kMouseLabels[kMouseButtons] = {"  Mouse 1 (left)", "  Mouse 2 (right)",
                                                           "  Mouse 3 (middle)", "  Mouse 4 (side, back)",
@@ -637,7 +637,7 @@ void WarpSteer(XINPUT_GAMEPAD& g) {
 // ---- spinner / mouse (2026-12-12; owner: "add mouse support to TxK ... the unlocked option like 4k, customisable
 // buttons for the mouse, mix mouse and pad"). USB spinners are mice. As Tempest 4000's helper: relative mouse X turns
 // the claw, 64 counts a lane at 1x (mouse = 0 .. 5, 0 = off; mouse_reverse = 1 the other way), at up to mouse_speed
-// lanes a second (45 = 0.75 lanes a 60 Hz tick; 0 = unlocked: all at once, no 3-lane cap); each mouse button does one
+// lanes a second (45 = 0.75 lanes a 60 Hz tick; 0 = unlocked, the default (owner): all at once, no 3-lane cap); each mouse button does one
 // of the game's functions (mouse_left / _right / _middle / _x1 / _x2 = fire zap x y jump start options hold none),
 // ORed with the pad's and the keys' - mouse and pad together.
 // The claw (claw = [G+0x680], G = [0x59381c]): position in lanes = double claw+0x20, velocity claw+0x38; the update
@@ -733,7 +733,7 @@ extern "C" void __cdecl ClawMouseC(BYTE* claw) {
   if (dt > 0.15) { dx = 0; g_travel = 0; }   // (the first update after menus / pause / death / the warp)
   const double rate = std::clamp(settings::Num("mouse", 1), 0.0, 5.0);
   if (rate <= 0) { g_travel = 0; return; }
-  const double top = settings::Num("mouse_speed", 45);   // lanes a second; 0 = unlocked
+  const double top = settings::Num("mouse_speed", 0);   // lanes a second; 0 = unlocked (default)
   const bool reverse = settings::Num("mouse_reverse", 0) != 0;
   ClawMove(claw, dx, dt, now, rate, top, reverse);
 }

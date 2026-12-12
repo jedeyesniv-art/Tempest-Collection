@@ -74,7 +74,7 @@ void Install(bool from_launcher) {
   auto mouse_on = [] { return MouseRate() > 0; };
   p.Choice("  Spinner direction", "mouse_reverse", {"0", "1"}, {"Normal", "Reversed"})->when = mouse_on;
   p.Choice("  Top speed", "mouse_speed", {"15", "30", "45", "60", "90", "0"},
-           {"15 lanes/s", "30 lanes/s", "45 lanes/s", "60 lanes/s", "90 lanes/s", "Unlocked"})->def_value = "45";
+           {"15 lanes/s", "30 lanes/s", "45 lanes/s", "60 lanes/s", "90 lanes/s", "Unlocked"})->def_value = "0";
   p.items.back().when = mouse_on;
   static const char* const kLabels[kMouseButtons] = {"  Mouse 1 (left)", "  Mouse 2 (right)", "  Mouse 3 (middle)",
                                                      "  Mouse 4 (side, back)", "  Mouse 5 (side, forward)"};

@@ -561,7 +561,7 @@ int TestMouseButtons() {
 // then wraps it on a closed web or stops it at an open web's ends ([game + 0x7384] - 1). We add the mouse's lanes to
 // that step (cvtps2pd xmm1,xmm0 / addsd xmm1,[esi+0x28] / movsd [esi+0x28],xmm1 -> a jump to ClawStub), so the game's
 // own wrap / stop code takes it from there. Mouse counts go into travel still to do (capped at 3 lanes), spent at up to
-// "mouse_top_speed" lanes a second (default 45 = 0.75 lanes a 60 Hz frame; [game + 0x24] = the frame step in 60ths;
+// "mouse_top_speed" lanes a second (45 = 0.75 lanes a 60 Hz frame; [game + 0x24] = the frame step in 60ths;
 // 0 = uncapped: all of it at once, no 3-lane cap), stopped at an open web's ends (the rest dropped, so turning back
 // answers at once); counts from menus / pause (no claw update for 0.15 s) are dropped.
 // Mouse input: raw input on the game's window (CreateWindowExA hooked, the window subclassed for WM_INPUT).
@@ -570,7 +570,7 @@ constexpr int kWebClosedMask = 0xc0, kClawGame = 0x20, kClawPos = 0x28;
 int g_stick_factor_off = 0x7388;   // (read from the code)
 double g_mouse_rate = 1.0;         // lanes per 64 counts; 0 = off
 bool g_mouse_reverse = false;
-double g_mouse_top_speed = 45;  // lanes a second; 0 = uncapped
+double g_mouse_top_speed = 0;   // lanes a second; 0 = uncapped (the default; no t4k_helper.txt too)
 // What each mouse button does (left, right, middle, side "back" X1, side "forward" X2): t4k_helper.txt
 // mouse_left = fire / jump / zap / pause / menu / none (launcher CONTROLS), defaults left fire, right jump, middle zap.
 enum MouseAction { kNone, kFire, kJump, kZap, kPause, kMenu };

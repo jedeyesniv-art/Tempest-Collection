@@ -1406,6 +1406,10 @@ option like 4k; customisable buttons for the mouse; mix mouse and pad")
   list in Python). Checked: 192 counts = 3 lanes (8 -> 5, 0.75 a frame), -640 = capped 3 lanes (8 -> 11), during
   pause "ticking 0" dropped, after a death state 6 dropped, window run the same, menu shot, smoke "txk title" pass.
   Not tried: open webs on the Vita, Unlocked on the Vita, a real mouse / spinner by hand, the Deck.
+- DEFAULT TOP SPEED = UNLOCKED (owner, 2026-12-12: "default setting should be unlocked speed for the mouse
+  control"): mouse_speed 0 in both TxKs, t4k_mouse_speed 0 in the launcher (label "Unlocked" there too) and the T4K
+  helper's own default (no t4k_helper.txt). A choice already saved is kept. Checked: fresh Vita userdata, 640 counts
+  = 10 lanes in one frame.
 
 
 ### TxK rings: what Tempest 4000 tells us (2026-12-07; owner: "is there anything we could learn from 4k to improve TxK")

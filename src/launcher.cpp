@@ -386,7 +386,7 @@ std::string PrepareT4K(const fs::path& base, const fs::path& own = {}) {
   char nums[200];
   std::snprintf(nums, sizeof(nums), "mouse = %.2f\nmouse_reverse = %d\nmouse_top_speed = %.0f\nskip_intro = %d\n",
                 settings::Num("t4k_mouse", 1), settings::Num("t4k_mouse_reverse", 0) != 0 ? 1 : 0,
-                settings::Num("t4k_mouse_speed", 45), settings::Num("t4k_skip_intro", 0) != 0 ? 1 : 0);
+                settings::Num("t4k_mouse_speed", 0), settings::Num("t4k_skip_intro", 0) != 0 ? 1 : 0);
   std::string text = std::string("# Written by the Tempest Collection launcher.\n") + nums;
   for (const auto& [key, def] : {std::pair<const char*, const char*>{"mouse_left", "fire"}, {"mouse_right", "jump"},
                                  {"mouse_middle", "zap"}, {"mouse_x1", "none"}, {"mouse_x2", "none"}})
@@ -1630,9 +1630,10 @@ int main(int argc, char** argv) {
     p.Number("Spinner / mouse (0 = off)", "t4k_mouse", 0, 5, 0.05, "%.2fx", 1);
     auto t4k_mouse_on = [] { return settings::Num("t4k_mouse", 1) > 0; };
     p.Choice("  Spinner direction", "t4k_mouse_reverse", {"0", "1"}, {"Normal", "Reversed"})->when = t4k_mouse_on;
-    // The claw's top speed from the mouse (lanes a second; 45 = 0.75 a 60 Hz frame, as T2K's), or none.
+    // The claw's top speed from the mouse (lanes a second; 45 = 0.75 a 60 Hz frame, as T2K's), or none (Unlocked, the
+    // default: owner 2026-12-12).
     p.Choice("  Top speed", "t4k_mouse_speed", {"15", "30", "45", "60", "90", "0"},
-             {"15 lanes/s", "30 lanes/s", "45 lanes/s", "60 lanes/s", "90 lanes/s", "Uncapped"})->def_value = "45";
+             {"15 lanes/s", "30 lanes/s", "45 lanes/s", "60 lanes/s", "90 lanes/s", "Unlocked"})->def_value = "0";
     p.items.back().when = t4k_mouse_on;
     // What each mouse button does (the helper presses the game's own pad buttons for it).
     for (const auto& [label, key, def] :
