@@ -116,6 +116,10 @@ public:
     std::array<int8_t,384*48> hud_anchors{};
     void anchor_hud(unsigned x,unsigned y,unsigned width,unsigned height,int8_t corner);
     void forget_hud(GameAddress,uint32_t size);
+    // (collection) While the HUD itself is drawn its own copies keep the anchors: copying a digit or a life icon spends
+    // blitter time, which can take a picture mid-row (the bonus tunnel; Deck owner, 2026-12-12: the lives row jumped
+    // between two places every step). Not saved: only true inside one draw.
+    bool hud_drawing=false;
     NativeBuffers* native_buffers=nullptr;
     bool sampling_picture=false,batch_glows=false,batch_pixel_art=false;
     double picture_tick_fraction=0,solid_angle_fraction=0;

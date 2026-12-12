@@ -72,6 +72,7 @@ void GameMemory::anchor_hud(unsigned x,unsigned y,unsigned width,unsigned height
         std::fill_n(hud_anchors.begin()+row*384+x,std::min(width,384-x),corner);
 }
 void GameMemory::forget_hud(GameAddress a,uint32_t size){
+    if(hud_drawing)return;
     if(!size || a>=hud_sheet+2*hud_anchors.size() || uint64_t(a)+size<=hud_sheet)return;
     const auto first=(std::max(a,hud_sheet)-hud_sheet)/2;
     const auto end=(std::min<uint64_t>(uint64_t(a)+size,hud_sheet+2*hud_anchors.size())-hud_sheet+1)/2;

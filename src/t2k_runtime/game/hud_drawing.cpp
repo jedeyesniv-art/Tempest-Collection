@@ -108,6 +108,10 @@ void draw_demo_prompt(GameMemory& m) {
 void draw_remaining_lives(GameMemory& m) {
     const auto remaining=std::bit_cast<int16_t>(uint16_t(m.read_word(0x7d3c)-1));
     FramebufferRectangle rect{148,111,26,17,48,30};
+    // (collection) anchor the row before drawing it and keep the anchors while it is drawn (GameMemory::hud_drawing)
+    const int copies=std::max(0,std::min<int>(remaining,7)+1)+2;
+    m.anchor_hud(48,30,32*(copies-1)+rect.width,rect.height,-1);
+    const bool was_drawing=m.hud_drawing;m.hud_drawing=true;
     for (int i=0;i<=std::min<int>(remaining,7);++i) {
         copy_framebuffer_rectangle(m,digits,overlay,rect,FramebufferCopy::picture);
         rect.dest_x+=32;
@@ -116,6 +120,7 @@ void draw_remaining_lives(GameMemory& m) {
     copy_framebuffer_rectangle(m,digits,overlay,rect,FramebufferCopy::picture);
     rect.dest_x+=32;
     copy_framebuffer_rectangle(m,digits,overlay,rect,FramebufferCopy::picture);
+    m.hud_drawing=was_drawing;
     m.anchor_hud(48,30,rect.dest_x+rect.width-48,rect.height,-1);
 }
 
@@ -161,12 +166,16 @@ void draw_score_overlay(GameMemory& m) {
     FramebufferRectangle rect{148,89,16,19,48,10};
     unsigned i=0;
     while (i<8 && !m.read_byte(score+i)) ++i;
+    // (collection) anchor the score before drawing it and keep the anchors while it is drawn (GameMemory::hud_drawing)
+    m.anchor_hud(48,10,16*std::max(1u,8-i),rect.height,-1);
+    m.hud_drawing=true;
     if (i==8) copy_framebuffer_rectangle(m,digits,overlay,rect,FramebufferCopy::picture);
     for (;i<8;++i) {
         rect.source_x=uint16_t(148+(m.read_byte(score+i)&15)*16);
         copy_framebuffer_rectangle(m,digits,overlay,rect,FramebufferCopy::picture);
         rect.dest_x+=16;
     }
+    m.hud_drawing=false;
     m.anchor_hud(48,10,std::max(16,int(rect.dest_x)-48),rect.height,-1);
     draw_remaining_lives(m);
 }
