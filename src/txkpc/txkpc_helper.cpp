@@ -513,6 +513,8 @@ void InstallMenu() {
   p.Choice("Score and lives", "hud_edge", {"15", "10", "5", "0"},
            {"15% from the edge", "10% from the edge", "5% from the edge", "As made"})
       ->def_value = "10";
+  p.Choice("Level-end web", "web_fill_gate", {"1", "0"},
+           {"Shatters away (PS Vita)", "Fill comes back (2015 beta)"});
   p.Text("Player name (high scores)", "player_name", "", 16, kPlayerNameAction);
   p.Choice("Halo (next start)", "halo", {"t4k", "original"}, {"Tempest 4000 (Frogacuda's)", "Original 2015 dot"});
   p.Choice("Game speed (next start)", "gameplay_hz", {"60", "75"}, {"Normal (60 ticks)", "Faster (75 ticks, VR)"});
@@ -1552,6 +1554,46 @@ bool CallPatch7(uintptr_t demo_at, const BYTE (&demo)[7], void* stub, const char
   FlushInstructionCache(GetCurrentProcess(), at, 7);
   return true;
 }
+// ---- level-end web fill (2026-12-12; a player: "the web shatter at level end is bugged, the web fills come back in").
+// The smash 0x4767c0 breaks the fill into shards and clears the web's "intact" flag (G+0x201d), but the fill drawing
+// 0x4749c0 (called each frame at 0x434221, push esi; ebx = G) never tests it: once the shards have flown, the solid
+// fill is drawn again for the whole fly-down. The PS Vita draws no fill after its smash (its rim ring stays a moment,
+// as here: the rings are 0x4756b0, left alone). So the call goes through WebFillGate: flag clear = skip (pop the
+// pushed argument, as the callee's ret 4 would). Measured (owner's level-end state, TXKPC_TEST_NOP at 0x434220): with
+// the call gone the fill stays away and the game goes on into the next level. Option "Level-end web" (web_fill_gate).
+uintptr_t g_web_fill_fn = 0;   // the game's 0x4749c0, rebased
+bool g_web_fill_gate = true;
+__declspec(naked) void WebFillGate() {
+  __asm {
+    cmp byte ptr [g_web_fill_gate], 0
+    je draw
+    cmp byte ptr [ebx + 0x201d], 0
+    jne draw
+    ret 4
+  draw:
+    jmp dword ptr [g_web_fill_fn]
+  }
+}
+void PatchWebFill() {
+  g_web_fill_gate = settings::Num("web_fill_gate", 1) != 0;
+  static bool done = false;
+  if (done) return;
+  done = true;
+  BYTE* at = reinterpret_cast<BYTE*>(GameAddr(0x434221));
+  g_web_fill_fn = GameAddr(0x4749c0);
+  if (at[0] != 0xe8 || uintptr_t(at + 5 + *reinterpret_cast<int32_t*>(at + 1)) != g_web_fill_fn) {
+    Log("web fill: unexpected bytes at 00434221: left alone\n");
+    return;
+  }
+  const int32_t rel = int32_t(reinterpret_cast<BYTE*>(&WebFillGate) - (at + 5));
+  DWORD old;
+  if (!VirtualProtect(at, 5, PAGE_EXECUTE_READWRITE, &old)) return;
+  std::memcpy(at + 1, &rel, 4);
+  VirtualProtect(at, 5, old, &old);
+  FlushInstructionCache(GetCurrentProcess(), at, 5);
+  Log("web fill: hidden after the level-end smash\n");
+}
+
 void PatchLevelSelect() {
   static const BYTE kDemo[10] = {0xc7, 0x86, 0x8c, 0x73, 0x00, 0x00, 0x11, 0x00, 0x00, 0x00};   // mov [esi+738c], 11h
   static const BYTE kFix[10] = {0xff, 0x8e, 0x8c, 0x73, 0x00, 0x00, 0x90, 0x90, 0x90, 0x90};    // dec [esi+738c]
@@ -2392,6 +2434,27 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* sc, UINT sync, UINT flags)
         if (s) ++s;
       }
     }
+    // TXKPC_TEST_NOP=<present>:<demo address hex>:<length>,... (research): NOP that many code bytes at that present.
+    if (static const char* np = std::getenv("TXKPC_TEST_NOP"); np) {
+      for (const char* s = np; s && *s;) {
+        char* e = nullptr;
+        const uint64_t at = std::strtoull(s, &e, 10);
+        const uint32_t addr = (e && *e == ':') ? std::strtoul(e + 1, &e, 16) : 0;
+        const int len = (e && *e == ':') ? int(std::strtol(e + 1, &e, 10)) : 0;
+        if (at == g_presents && addr && len > 0 && len < 64) {
+          BYTE* p = reinterpret_cast<BYTE*>(GameAddr(addr));
+          DWORD old;
+          if (VirtualProtect(p, len, PAGE_EXECUTE_READWRITE, &old)) {
+            std::memset(p, 0x90, len);
+            VirtualProtect(p, len, old, &old);
+            FlushInstructionCache(GetCurrentProcess(), p, len);
+            Log("test nop: %08x x %d\n", addr, len);
+          }
+        }
+        s = std::strchr(s, ',');
+        if (s) ++s;
+      }
+    }
     ShatterLog();
     // TXKPC_WARPLOG=<n> (research): every n Presents, the game's input fields and the claw's warp state.
     if (static const int wl = std::getenv("TXKPC_WARPLOG") ? std::atoi(std::getenv("TXKPC_WARPLOG")) : 0;
@@ -2455,6 +2518,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* sc, UINT sync, UINT flags)
     PatchRingsStickY();
     RingsVita();
     PatchLevelSelect();
+    PatchWebFill();
     PatchBonusMessage();
     ApplyPlayerName();
     KeepImport();

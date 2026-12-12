@@ -1383,6 +1383,17 @@ emulator) work for T2K? First answer: YES for the 68K game logic - the first por
   0x473248 in 0x473010, read by the web drawing 0x4756b0 at 0x475892). The G+0x6acc list is the general shard /
   particle list (enemy explosions too). TXKPC_SHATTERLOG=n logs flag / claw state / list length.
 - Owner's level-end state: logs\txm\owner\owner_levelend.state (copy of the play folder's txkpc slot 1).
+- FIXED (menu "Level-end web", web_fill_gate, default on): the shards were fine; the fill drawing 0x4749c0 (call at
+  0x434221, push esi, ebx = G) never tests the intact flag, so the solid fill was drawn again for the whole fly-down.
+  The call now goes through WebFillGate (flag clear = skip). Found by TXKPC_TEST_NOP=<present>:<addr>:<len> (NOPs code
+  at a present): 0x434220 x 6 = fill gone, rings stay; 0x43423c x 7 (0x4756b0) = the rim rings gone. PS Vita
+  reference: orange fill shatters, its rim ring stays a moment, then stars + warp. Owner watched it: fixed, the next
+  level gets its web.
+- Owner states load only from a userdata path of the SAME LENGTH as the play folder's (start-up heap layout):
+  logs\txs__________________ (+ txkpc_run3.ps1 -Ud in the scratchpad). Load at present 240 (~4 s), not later.
+- Ox (owner's state logs\txm\owner\owner_ox.state, level 33 "PRECIOUS OX"): death routine 0x467f20 - with no heads
+  left it plays spaceox (45); else head slot +0x150 / +0x154 gets state 1, 0x4685a0 spawns a particle burst, and the
+  head is released into the enemy list G+0x678 (sound 52).
 - CHEAT "Unlock all levels" (menu CHEATS, txkpc_unlock_levels): the limit store at 0x438621 = 99 (levels 1 - 100;
   level 100 "CAPRICIOUS OX" exists and plays); an unreached level (lives - 1 = -1 at G+0x7530 + 4 * level) begins with
   level 1's lives, substituted where it is read (0x4314cc start, 0x43678e "BEGIN WITH n LIVES"), never written: the
