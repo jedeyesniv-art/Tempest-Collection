@@ -132,4 +132,7 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   Experimental); their log stops at start-up = a hang. No per-level growth found in the code (T2KN_POOL_LOG). Added a
   hang watchdog (watchdog.h: 5 s without a picture -> main thread stacks in the log). Exe + pdb for the player:
   logs\deck_watchdog (keep together). Play folder refreshed with it (t2k_native .2026-12-12b.bak).
+- 2026-12-12 (night): owner's Deck: after a failed bonus round play stayed at 60 (90 Hz screen). Not reproduced
+  (their log + states in logs\owner_deck60; display stayed 90 Hz). Added "display:" and "pictures:" rate-watch log
+  lines (NOTES.md "OWNER ON THE DECK"). Exe + pdb: logs\deck_rate. Play folder refreshed (t2k_native .2026-12-12c.bak).
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".
