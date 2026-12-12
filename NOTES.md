@@ -1399,6 +1399,12 @@ emulator) work for T2K? First answer: YES for the 68K game logic - the first por
   v = -0.03 a frame from z 2.3 - 2.9 = gone after 274 / 442 frames (4.5 - 7 s), tumbling. The PS Vita's update
   0x8105ccfa is the same code (same -4 limit, 0.98 scale, -0.03 written in several places): the drift looks to be the
   design, not a PC fault - unconfirmed by eye on the Vita.
+  Owner (by eye, PS Vita): the heads "pop into a swirl of pixels, they don't stick around". Further compare found
+  nothing different (same time step 0.951 at Vita G+0x40, same draw apart from the PC's depth fade, same burst
+  0x8105c844 / 0x4685a0, same list), so the Vita is taken as the reference: PatchOxHeads makes the state-1 branch
+  (0x468fcb, 11 bytes) mark the head removed at once - menu "Ox heads", ox_heads_pop, default on. Owner's Ox state run:
+  no released head seen any more (before: two each run, 274 - 498 frames), no crash to present 2380. Not yet seen by
+  eye. (A scripted Vita run on the Ox level failed: the selection poke before the start didn't take, no fire.)
 - CHEAT "Unlock all levels" (menu CHEATS, txkpc_unlock_levels): the limit store at 0x438621 = 99 (levels 1 - 100;
   level 100 "CAPRICIOUS OX" exists and plays); an unreached level (lives - 1 = -1 at G+0x7530 + 4 * level) begins with
   level 1's lives, substituted where it is read (0x4314cc start, 0x43678e "BEGIN WITH n LIVES"), never written: the

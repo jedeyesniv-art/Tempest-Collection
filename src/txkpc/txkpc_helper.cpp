@@ -515,6 +515,7 @@ void InstallMenu() {
       ->def_value = "10";
   p.Choice("Level-end web", "web_fill_gate", {"1", "0"},
            {"Shatters away (PS Vita)", "Fill comes back (2015 beta)"});
+  p.Choice("Ox heads", "ox_heads_pop", {"1", "0"}, {"Pop when the Ox dies (PS Vita)", "Drift away (2015 beta)"});
   p.Text("Player name (high scores)", "player_name", "", 16, kPlayerNameAction);
   p.Choice("Halo (next start)", "halo", {"t4k", "original"}, {"Tempest 4000 (Frogacuda's)", "Original 2015 dot"});
   p.Choice("Game speed (next start)", "gameplay_hz", {"60", "75"}, {"Normal (60 ticks)", "Faster (75 ticks, VR)"});
@@ -1594,6 +1595,35 @@ void PatchWebFill() {
   Log("web fill: hidden after the level-end smash\n");
 }
 
+// ---- Ox heads (2026-12-12; a player: "some enemies don't explode when killed, such as the Ox heads: their heads linger a
+// bit before disappearing"). Killing an Ox (0x467f20) bursts each head still on it into a swirl of shards (0x4685a0) and
+// sets it loose (state 1) in the enemy list; the head (vtable 0x517444, update 0x468f70) then drifts toward the camera
+// at 0.03 a frame, tumbling, until its depth passes -4 - measured 4.5 - 7 s (owner's Ox state). The owner's PS Vita pops
+// them into the swirl at once, though its eboot's head code reads the same (update 0x8105ccfa) - the Vita is taken as
+// the reference. So the state-1 branch's first 11 bytes (0x468fcb: fld [ebp-8]; fld st0; fmul [ecx+48]; fadd [ecx+30])
+// become: mov byte [ecx+10c], 1 (removed, as at its -4 end); mov esp, ebp; pop ebp; ret. The update is the head's only
+// (one data reference). Option "Ox heads" (ox_heads_pop), live.
+void PatchOxHeads() {
+  static const BYTE kDemo[11] = {0xd9, 0x45, 0xf8, 0xd9, 0xc0, 0xdc, 0x49, 0x48, 0xdc, 0x41, 0x30};
+  static const BYTE kPop[11] = {0xc6, 0x81, 0x0c, 0x01, 0x00, 0x00, 0x01, 0x8b, 0xe5, 0x5d, 0xc3};
+  const bool pop = settings::Num("ox_heads_pop", 1) != 0;
+  BYTE* at = reinterpret_cast<BYTE*>(GameAddr(0x468fcb));
+  const BYTE* want = pop ? kPop : kDemo;
+  if (std::memcmp(at, want, 11) == 0) return;
+  if (std::memcmp(at, pop ? kDemo : kPop, 11) != 0) {
+    static bool told = false;
+    if (!told) Log("ox heads: unexpected bytes at 00468fcb: left alone\n");
+    told = true;
+    return;
+  }
+  DWORD old;
+  if (!VirtualProtect(at, 11, PAGE_EXECUTE_READWRITE, &old)) return;
+  std::memcpy(at, want, 11);
+  VirtualProtect(at, 11, old, &old);
+  FlushInstructionCache(GetCurrentProcess(), at, 11);
+  Log("ox heads: %s\n", pop ? "pop when the Ox dies" : "drift away (2015 beta)");
+}
+
 void PatchLevelSelect() {
   static const BYTE kDemo[10] = {0xc7, 0x86, 0x8c, 0x73, 0x00, 0x00, 0x11, 0x00, 0x00, 0x00};   // mov [esi+738c], 11h
   static const BYTE kFix[10] = {0xff, 0x8e, 0x8c, 0x73, 0x00, 0x00, 0x90, 0x90, 0x90, 0x90};    // dec [esi+738c]
@@ -2555,6 +2585,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* sc, UINT sync, UINT flags)
     RingsVita();
     PatchLevelSelect();
     PatchWebFill();
+    PatchOxHeads();
     PatchBonusMessage();
     ApplyPlayerName();
     KeepImport();
