@@ -2017,6 +2017,11 @@ t2k_settings.txt); `cmd //c build.bat` from bash silently builds nothing (use Po
   built from the zip; not sent by us).
   Then TEMPEST 2500 = the launcher's 3rd T2K choice (t2k_native --t2500), credit "FROGACUDA AND JEDEYESNIV" on
   native + 2500 (owner). Play folder launcher + t2k_native refreshed (.2026-12-09h.bak).
+  2026-12-12 (owner): its launcher art = the T2K cover in lurid neon (reds -> magenta, yellows -> acid green, blues ->
+  cyan, greys deep violet, a bloom) with its own logo "TEMPEST 2500 / or Space Horse" (Arial Black + Segoe Script
+  gradients) over the cover's old one: tools/t2500_art.py <repo> [--preview: sheet of 4 colourings in
+  logs\t2500_art] -> art\panels\t2500.png + t2500_logo.png (entry art "t2500"; packaged). Title "TEMPEST 2500, OR
+  SPACE HORSE" (the STARTING line); the version line stays "TEMPEST 2500".
 - 2026-12-09 (evening): Deck game step: T2KN_SAMPLE profiler (PLAN.md "DECK GAME STEP"; exe + pdb in logs\deck_sample),
   title scan -35% CPU; Deck sample 1 -> scan_gpu table in 3 bands; sample 2 (title 70-80, play ~90, level select heavy)
   -> frame scan pixels on 3 threads. Play folder t2k_native refreshed (.2026-12-09e.bak; symbols logs\deck_sample3).

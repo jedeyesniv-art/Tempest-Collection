@@ -795,7 +795,7 @@ std::vector<Game> MakeGames(const fs::path& base) {
         x.target = "t2k_native.exe";
       }
       if (v == "t2500") {
-        x.title = "TEMPEST 2500";
+        x.title = "TEMPEST 2500, OR SPACE HORSE";   // (owner 2026-12-12)
         x.detail = "NATIVE T2K + VLM-1 LIGHT SYNTH";
         x.args = L" --t2500";
         if (!fs::exists(base / "game" / "VirtualLightMachine.jag")) {
@@ -965,6 +965,8 @@ std::vector<lview::Entry> ViewEntries(const std::vector<Game>& games) {
       e.variant = settings::Str("sg_flavour", "acid") == "acid" ? "ACID" : "NUXX";
     if (!g.variant.empty()) e.variant = g.variant;
     if (std::strcmp(g.id, "txk") == 0 && g.variant.rfind("PC BETA", 0) == 0) e.art = "txk_pc";   // (purple, "PC BETA")
+    // TEMPEST 2500: the T2K cover in lurid neon with its own logo (tools/t2500_art.py; owner 2026-12-12)
+    if (std::strcmp(g.id, "t2k") == 0 && g.variant == "TEMPEST 2500") e.art = "t2500";
     if (!g.page.empty()) e.link_hint = g.page_hint;
     out.push_back(e);
   }
