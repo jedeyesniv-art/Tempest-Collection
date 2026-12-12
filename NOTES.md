@@ -1399,6 +1399,11 @@ emulator) work for T2K? First answer: YES for the 68K game logic - the first por
   v = -0.03 a frame from z 2.3 - 2.9 = gone after 274 / 442 frames (4.5 - 7 s), tumbling. The PS Vita's update
   0x8105ccfa is the same code (same -4 limit, 0.98 scale, -0.03 written in several places): the drift looks to be the
   design, not a PC fault - unconfirmed by eye on the Vita.
+  LEVEL-END WEB, CORRECTION (owner, slot 4 = level 34, copy logs\txm\owner\owner_levelend2.state): skipping the whole
+  fill call also hid the shatter - the flying blue pieces are the fill's own. The web's phase +0x1704 (-1 normal) is 1
+  from the smash (frame 251) to 570, 3 for a frame, then -1: that is the "pops back in" moment. WebFillGate now skips
+  only when G+0x201d is clear AND +0x1704 < 0. Pictures (logs\txm\lg_sheet = fix off, lh_sheet = new): shatter the
+  same, the dark fill panels after frame 571 gone. TXKPC_SHATTERLOG=1 also logs the web per frame ("web N:").
   CORRECTION (owner, 2026-12-12): those "heads" are the Ox's HORNS. An Ox takes three hits (0x467f20 is its hit
   handler, not its death): one per horn - each flies off at the player as a real obstacle (shootable, kills you) - and
   the third for the head. A first patch (PatchOxHeads, removing released horns at once) broke that and was REMOVED.

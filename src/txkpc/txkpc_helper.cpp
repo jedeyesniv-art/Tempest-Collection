@@ -1562,14 +1562,23 @@ bool CallPatch7(uintptr_t demo_at, const BYTE (&demo)[7], void* stub, const char
 // as here: the rings are 0x4756b0, left alone). So the call goes through WebFillGate: flag clear = skip (pop the
 // pushed argument, as the callee's ret 4 would). Measured (owner's level-end state, TXKPC_TEST_NOP at 0x434220): with
 // the call gone the fill stays away and the game goes on into the next level. Option "Level-end web" (web_fill_gate).
+// CORRECTION (owner, level 34 state): the shatter itself is drawn by this same call - the smash sets the web's phase
+// +0x1704 to 1 (normal -1; 0x4763e0 / 0x4765a1 / 0x47662b), the flying pieces are the fill's, and the phase goes 3 then
+// back to -1 when they are done (measured frames 251 - 571), which is when the whole fill "pops back in". So the call
+// is skipped only when the flag is clear AND the phase is back below 0: the shatter plays, the pop-back does not.
 uintptr_t g_web_fill_fn = 0;   // the game's 0x4749c0, rebased
 bool g_web_fill_gate = true;
+BYTE* g_web_obj = nullptr;     // (research: the web the fill drawing was last given)
 __declspec(naked) void WebFillGate() {
   __asm {
+    mov eax, dword ptr [esp + 4]
+    mov dword ptr [g_web_obj], eax
     cmp byte ptr [g_web_fill_gate], 0
     je draw
     cmp byte ptr [ebx + 0x201d], 0
     jne draw
+    cmp dword ptr [eax + 0x1704], 0
+    jge draw
     ret 4
   draw:
     jmp dword ptr [g_web_fill_fn]
@@ -2421,6 +2430,15 @@ void ShatterLog() {
           } else {
             ++i;
           }
+        }
+        if (BYTE* w = g_web_obj; w && sl == 1) {
+          const double* l0 = reinterpret_cast<const double*>(w + 0x28);
+          const double* l3 = reinterpret_cast<const double*>(w + 0x28 + 3 * 0x18);
+          const float* a = reinterpret_cast<const float*>(w + 0x740);
+          Log("web %llu: intact %d +8 %d +c %d +1704 %d +1740 %d lane0 %.3f %.3f %.3f a %.3f lane3 %.3f %.3f %.3f a %.3f\n",
+              (unsigned long long)g_presents, g[0x201d], *reinterpret_cast<int*>(w + 8),
+              *reinterpret_cast<int*>(w + 0xc), *reinterpret_cast<int*>(w + 0x1704),
+              *reinterpret_cast<int*>(w + 0x1740), l0[0], l0[1], l0[2], a[0], l3[0], l3[1], l3[2], a[3]);
         }
         static int last[3] = {-2, -2, -2};
         const int now[3] = {g[0x201d], state, shards};
