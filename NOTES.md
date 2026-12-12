@@ -2003,6 +2003,15 @@ classifier (downloaded code) - ask the owner before trying again.
   WATCH (always on, cartridge_runtime.cpp rate_watch): "pictures: N/s of M Hz - zoom a, scene b, plain c a second;
   d dropped as late" when under 85% of the display (every 10 s while so, and "back to full rate"); T2KN_PICTURE_KINDS=1
   logs every 2 s. Exe + pdb: logs\deck_rate.
+  THEIR NEXT LOG: stuck at 46-55 of 90 with 35-51 a second "dropped as late" = the drop rule (drop when late and the
+  last picture under 50 ms ago: on the Deck, where presenting waits for the screen, late stays late) -> drop only when
+  the last went out under 3/4 of a refresh ago (c99500a; T2KN_OLD_DROP=1 = old rule; 14 ms test step: old 80/40 for
+  good, new back to 120/0). Owner's Deck afterwards: 88-90 of 90.
+  BONUS LIVES FLICKER (owner state logs\owner_flicker\flicker.state, taken while it flickers): the lives row jumped
+  between two places every step in widescreen. copy_framebuffer_rectangle spends blitter time, which can run
+  after_events -> a picture (and the line-99 step scan) mid-row: the icons drawn, anchor_hud not yet called (it came
+  after the copies), so the HUD sheet's cells had no anchors. Fix (372b43f): draw_score_overlay / draw_remaining_lives
+  anchor first and set GameMemory::hud_drawing so their own copies don't forget_hud. 16 steps from the state: steady.
 - PLAYER REPORT 2026-12-12 (LCD Deck): "after five or six normal stages the game and launcher freeze; force-quit".
   Owner never saw it (PC + Deck, long sessions). CODE CHECK for per-level growth: GPU pools (triangle_gpu.h) - page
   pool capped 64; picture / text / feedback-result pools reuse any free entry (text: same size only, never shrinks).
