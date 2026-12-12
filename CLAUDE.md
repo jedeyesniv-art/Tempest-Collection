@@ -160,4 +160,8 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
 - 2026-12-12 (late): T3K player report - Infinite lives cheat dead (wrote the Nuance-era lives word) and no score on the
   game-over screen (digit loop advanced on 60 Hz boundaries only) - both fixed (8bb562d); play folder refreshed
   (t3k.exe .2026-12-12.bak). Owner to try by hand.
+- 2026-12-12 (late): T4K mouse player (Razer, 1800 DPI, Win10 build, Steam Input off, 0.25x / 45): claw drifts after the
+  mouse stops, buttons dead; helper loads and sees the mouse. Suspect a phantom XInput pad (Synapse). Pad diagnostics
+  in t4k_autostart.log (76630d9; DLLs logs\player_t4k\diag_helper); play folder helper refreshed (.2026-12-12.bak).
+  Owner to check the log lines, then send to the player. Strip the diagnostics once answered.
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".
