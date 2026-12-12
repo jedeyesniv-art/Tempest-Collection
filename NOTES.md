@@ -33,6 +33,8 @@ picture 30, --winshot counts menu presents). Smoke test: t3k play = --check (win
 boot / menus / audio, scene timing (menu TIMING: ticks/s per scene, gameplay 24; Picture Framerate Original / 60 / 120
 Hz, no interpolation; restart to apply), mouse / trackball, stick curve + gain. Save states only in the legacy
 --logic-hz=24 --scene-hz=0 path. As received = local branch frog-stable (47bdc7a + both patches + our two commits).
+DEFAULTS since (native_timing_profile.h timingFields): gameplay 22 + level-end travel 22 (2026-11-27), then 20 + 20
+(owner 2026-12-12, after testing play speed; a value already in t3k_settings.txt is kept). README says so.
 Old game_speed / menu_speed rows only show in that legacy path. Checks: ctest in build\ (4 tests); his
 tools\run_t3k_*_checks.ps1; smoke t3k play = --check --fine-check-limit=600 (plain --check plays forever now).
 **2026-11-27: his STABLE REVISION 3** (R3 handoff zip, tempest-native-stable-r3-full.patch over 47bdc7a; we never got R2 -
