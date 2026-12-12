@@ -150,4 +150,8 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   (logs\owner_deck2050). CAUSE: Remaster particle squares / line strips 4x their lit size -> trimmed to 0.3, same
   texels (ace2ec0 particles, b9b794a lines; software renderer: tunnel draw 11.5 -> 4.4 ms, play 2.4 -> 1.8). Exe + pdb:
   logs\deck_trim; play folder refreshed (.2026-12-12g.bak). Owner to check on the Deck.
+- 2026-12-12 (after 2.0.2): owner's long Deck run - better, but bonus 2 aftermath at 45-47/s (GPU "erase" 10-16 ms:
+  whole-width wipes, DXVK ClearView) and stretches stuck at 72-77 cured by saves (pacing). Fixed (0292a75): erase by
+  drawing black, schedule restarts when a picture is over a refresh late. Exe + pdb: logs\deck_erase; play folder
+  refreshed (.2026-12-12h.bak). Owner to check on the Deck with T2KN_GPU_TIMES=1.
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".
