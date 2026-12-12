@@ -1399,12 +1399,19 @@ emulator) work for T2K? First answer: YES for the 68K game logic - the first por
   v = -0.03 a frame from z 2.3 - 2.9 = gone after 274 / 442 frames (4.5 - 7 s), tumbling. The PS Vita's update
   0x8105ccfa is the same code (same -4 limit, 0.98 scale, -0.03 written in several places): the drift looks to be the
   design, not a PC fault - unconfirmed by eye on the Vita.
-  Owner (by eye, PS Vita): the heads "pop into a swirl of pixels, they don't stick around". Further compare found
-  nothing different (same time step 0.951 at Vita G+0x40, same draw apart from the PC's depth fade, same burst
-  0x8105c844 / 0x4685a0, same list), so the Vita is taken as the reference: PatchOxHeads makes the state-1 branch
-  (0x468fcb, 11 bytes) mark the head removed at once - menu "Ox heads", ox_heads_pop, default on. UNVERIFIED: the one
-  run from the owner's Ox state played differently (few kills, the claw died; no Ox death seen, no released head
-  logged); patch applied and no crash to present 2380. Owner to try by hand. (A scripted Vita run on the Ox level failed: the selection poke before the start didn't take, no fire.)
+  CORRECTION (owner, 2026-12-12): those "heads" are the Ox's HORNS. An Ox takes three hits (0x467f20 is its hit
+  handler, not its death): one per horn - each flies off at the player as a real obstacle (shootable, kills you) - and
+  the third for the head. A first patch (PatchOxHeads, removing released horns at once) broke that and was REMOVED.
+  The real fault, third hit: 0x467f20 bursts the head (rings of shards into G+0x6acc), plays spaceox, sets state
+  +0xfc = 0x6f; the update 0x467a60 then only counts +0x128 up by 0.002 a frame and removes the Ox at 1 = 500 frames
+  (8 s) of a still head - its size terms +0x12c / +0x130 are multiplied by 0 (unfinished). PS Vita hit handler
+  0x8105cb0a: head burst 0x8105c844, then +0x10c = 1 (removed) at once; its update 0x8105c39a has no 0x6f branch.
+  PatchOxDeath: 0x467a72 (12 bytes: fld [esi+128]; fadd [0x519f88], rebased) -> mov byte [esi+10c], 1; pop esi; mov
+  esp, ebp; pop ebp; ret. Menu "Ox death" (ox_death_pop), default on. Not seen working yet (no Ox in the enemy list
+  G+0x678 by vtable 0x5134c4 in a scripted run) - owner to try by hand.
+  Other enemies with a 0x6f state (cmp [+0xfc], 0x6f; step from the fadd after it): 0x429690 33 frames, 0x463170 40,
+  0x469940 100, 0x463940 125, 0x42c860 (vtable 0x513424) 500 but its size grows (+0x12c / +0x130 = t * k): candidates
+  for "some later enemies also linger", not changed.
 - CHEAT "Unlock all levels" (menu CHEATS, txkpc_unlock_levels): the limit store at 0x438621 = 99 (levels 1 - 100;
   level 100 "CAPRICIOUS OX" exists and plays); an unreached level (lives - 1 = -1 at G+0x7530 + 4 * level) begins with
   level 1's lives, substituted where it is read (0x4314cc start, 0x43678e "BEGIN WITH n LIVES"), never written: the

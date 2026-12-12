@@ -515,7 +515,7 @@ void InstallMenu() {
       ->def_value = "10";
   p.Choice("Level-end web", "web_fill_gate", {"1", "0"},
            {"Shatters away (PS Vita)", "Fill comes back (2015 beta)"});
-  p.Choice("Ox heads", "ox_heads_pop", {"1", "0"}, {"Pop when the Ox dies (PS Vita)", "Drift away (2015 beta)"});
+  p.Choice("Ox death", "ox_death_pop", {"1", "0"}, {"Gone after its burst (PS Vita)", "Lingers 8 s (2015 beta)"});
   p.Text("Player name (high scores)", "player_name", "", 16, kPlayerNameAction);
   p.Choice("Halo (next start)", "halo", {"t4k", "original"}, {"Tempest 4000 (Frogacuda's)", "Original 2015 dot"});
   p.Choice("Game speed (next start)", "gameplay_hz", {"60", "75"}, {"Normal (60 ticks)", "Faster (75 ticks, VR)"});
@@ -1595,33 +1595,36 @@ void PatchWebFill() {
   Log("web fill: hidden after the level-end smash\n");
 }
 
-// ---- Ox heads (2026-12-12; a player: "some enemies don't explode when killed, such as the Ox heads: their heads linger a
-// bit before disappearing"). Killing an Ox (0x467f20) bursts each head still on it into a swirl of shards (0x4685a0) and
-// sets it loose (state 1) in the enemy list; the head (vtable 0x517444, update 0x468f70) then drifts toward the camera
-// at 0.03 a frame, tumbling, until its depth passes -4 - measured 4.5 - 7 s (owner's Ox state). The owner's PS Vita pops
-// them into the swirl at once, though its eboot's head code reads the same (update 0x8105ccfa) - the Vita is taken as
-// the reference. So the state-1 branch's first 11 bytes (0x468fcb: fld [ebp-8]; fld st0; fmul [ecx+48]; fadd [ecx+30])
-// become: mov byte [ecx+10c], 1 (removed, as at its -4 end); mov esp, ebp; pop ebp; ret. The update is the head's only
-// (one data reference). Option "Ox heads" (ox_heads_pop), live.
-void PatchOxHeads() {
-  static const BYTE kDemo[11] = {0xd9, 0x45, 0xf8, 0xd9, 0xc0, 0xdc, 0x49, 0x48, 0xdc, 0x41, 0x30};
-  static const BYTE kPop[11] = {0xc6, 0x81, 0x0c, 0x01, 0x00, 0x00, 0x01, 0x8b, 0xe5, 0x5d, 0xc3};
-  const bool pop = settings::Num("ox_heads_pop", 1) != 0;
-  BYTE* at = reinterpret_cast<BYTE*>(GameAddr(0x468fcb));
-  const BYTE* want = pop ? kPop : kDemo;
-  if (std::memcmp(at, want, 11) == 0) return;
-  if (std::memcmp(at, pop ? kDemo : kPop, 11) != 0) {
+// ---- Ox death (2026-12-12; a player: "some enemies don't explode when killed, such as the Ox heads: their heads linger a
+// bit before disappearing"). An Ox takes three hits (0x467f20): one per horn (each flies off at the player, a real
+// obstacle: left as is) and the last for the head, which bursts into shards and puts the Ox in state 0x6f. Its update
+// (0x467a60) then only counts +0x128 up by 0.002 a frame and removes it at 1: the head sits there 500 frames (8 s); the
+// size terms it sets (+0x12c / +0x130) are multiplied by 0, so nothing animates - unfinished. The PS Vita's hit handler
+// (0x8105cb0a) bursts the head and removes the Ox at once (+0x10c = 1). So the 0x6f branch's first 12 bytes (0x467a72:
+// fld [esi+128]; fadd [0x519f88]) become: mov byte [esi+10c], 1 (removed, as at its end); pop esi; mov esp, ebp; pop
+// ebp; ret. Option "Ox death" (ox_death_pop), live. (Other enemies' 0x6f states run 33 - 125 frames, with animation;
+// one more, 0x42c860 (vtable 0x513424), also runs 500 frames but grows - not changed.)
+void PatchOxDeath() {
+  BYTE demo[12] = {0xd9, 0x86, 0x28, 0x01, 0x00, 0x00, 0xdc, 0x05};
+  const uint32_t k = uint32_t(GameAddr(0x519f88));
+  std::memcpy(demo + 8, &k, 4);
+  static const BYTE kPop[12] = {0xc6, 0x86, 0x0c, 0x01, 0x00, 0x00, 0x01, 0x5e, 0x8b, 0xe5, 0x5d, 0xc3};
+  const bool pop = settings::Num("ox_death_pop", 1) != 0;
+  BYTE* at = reinterpret_cast<BYTE*>(GameAddr(0x467a72));
+  const BYTE* want = pop ? kPop : demo;
+  if (std::memcmp(at, want, 12) == 0) return;
+  if (std::memcmp(at, pop ? demo : kPop, 12) != 0) {
     static bool told = false;
-    if (!told) Log("ox heads: unexpected bytes at 00468fcb: left alone\n");
+    if (!told) Log("ox death: unexpected bytes at 00467a72: left alone\n");
     told = true;
     return;
   }
   DWORD old;
-  if (!VirtualProtect(at, 11, PAGE_EXECUTE_READWRITE, &old)) return;
-  std::memcpy(at, want, 11);
-  VirtualProtect(at, 11, old, &old);
-  FlushInstructionCache(GetCurrentProcess(), at, 11);
-  Log("ox heads: %s\n", pop ? "pop when the Ox dies" : "drift away (2015 beta)");
+  if (!VirtualProtect(at, 12, PAGE_EXECUTE_READWRITE, &old)) return;
+  std::memcpy(at, want, 12);
+  VirtualProtect(at, 12, old, &old);
+  FlushInstructionCache(GetCurrentProcess(), at, 12);
+  Log("ox death: %s\n", pop ? "gone after its burst" : "lingers (2015 beta)");
 }
 
 void PatchLevelSelect() {
@@ -2389,15 +2392,18 @@ void ShatterLog() {
         int ncur = 0, n = 0;
         for (BYTE* e = *reinterpret_cast<BYTE**>(g + 0x678); e && n < 2000 && ncur < 64;
              e = *reinterpret_cast<BYTE**>(e + 0xc), ++n)
-          if (*reinterpret_cast<int*>(e + 0xfc) == 1) cur[ncur++] = e;
+          if (*reinterpret_cast<int*>(e + 0xfc) == 0x6f ||
+              *reinterpret_cast<uintptr_t*>(e) - uintptr_t(GameBase()) + 0x400000 == 0x5134c4)
+            cur[ncur++] = e;
         for (int k = 0; k < ncur; ++k) {
           bool known = false;
           for (int i = 0; i < nheads; ++i) known = known || heads[i] == cur[k];
           if (!known && nheads < 64) {
             heads[nheads] = cur[k];
             since[nheads++] = g_presents;
-            Log("shatter %llu: state-1 enemy %p vtable %08x appears\n", (unsigned long long)g_presents, cur[k],
-                unsigned(*reinterpret_cast<uintptr_t*>(cur[k]) - uintptr_t(GameBase()) + 0x400000));
+            Log("shatter %llu: enemy %p vtable %08x state %d dead %d appears\n", (unsigned long long)g_presents, cur[k],
+                unsigned(*reinterpret_cast<uintptr_t*>(cur[k]) - uintptr_t(GameBase()) + 0x400000),
+                *reinterpret_cast<int*>(cur[k] + 0xfc), cur[k][0x10c]);
             const float* gf = reinterpret_cast<const float*>(g + 0x40);
             const double* hd = reinterpret_cast<const double*>(cur[k]);
             Log("  game +40..+50 %g %g %g %g %g; head z(+30) %g v(+48) %g +90 %g +a8 %g\n", gf[0], gf[1], gf[2], gf[3],
@@ -2585,7 +2591,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* sc, UINT sync, UINT flags)
     RingsVita();
     PatchLevelSelect();
     PatchWebFill();
-    PatchOxHeads();
+    PatchOxDeath();
     PatchBonusMessage();
     ApplyPlayerName();
     KeepImport();

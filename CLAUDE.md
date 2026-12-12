@@ -121,6 +121,7 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
 - 2026-12-12 (later): TxK PC beta - level-end web fill fixed (menu "Level-end web", default on; owner watched it),
   "Unlock all levels" cheat; save-states-off fix for its patches. Ox heads drifting away = same code on the Vita (left
   as is, owner to compare by eye). PS Vita TxK - the same unlock cheat. NOTES.md "TxK PC beta: level-end shatter".
-  Play folder refreshed (txk.exe + txkpc helper, .2026-12-12c/d.bak). Then Ox heads pop at the Ox's death (owner: the
-  Vita does; menu "Ox heads", default on) - unverified, owner to try; helper refreshed (.2026-12-12e.bak).
+  Play folder refreshed (txk.exe + txkpc helper, .2026-12-12c/d.bak). Then an Ox-heads patch that turned
+  out to remove the Ox's HORNS (flying obstacles, owner) - replaced by "Ox death": the Ox's 500-frame dying state
+  (0x467a60) ended at once, as the Vita; owner to try.
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".
