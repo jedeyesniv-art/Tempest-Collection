@@ -2072,7 +2072,9 @@ classifier (downloaded code) - ask the owner before trying again.
   logs\owner_t4k\claw.log): the game's own velocity / stick 0 throughout, and EACH CLAW UPDATE GOT ONE RAW EVENT
   (1, -1, -2 counts) - the game dispatches one window message a frame, so WM_INPUT from a fast device queued and
   played out late (not Steam's trackball, my first wrong guess). FIX: GameWindowProc takes every queued WM_INPUT
-  (PeekMessage PM_REMOVE + DefWindowProc clean-up) with the first; diag line counts them. Not yet tried by hand.
+  (PeekMessage PM_REMOVE + DefWindowProc clean-up) with the first. Owner's run: 904 raw events, 679 of them taken
+  from the queue at once; OWNER-VERIFIED ("much better"). Diagnostics then removed (claw log, pad reports, queue
+  count); the pad connect / gone log lines kept.
 - PLAYER REPORT 2026-12-12 (LCD Deck): "after five or six normal stages the game and launcher freeze; force-quit".
   Owner never saw it (PC + Deck, long sessions). CODE CHECK for per-level growth: GPU pools (triangle_gpu.h) - page
   pool capped 64; picture / text / feedback-result pools reuse any free entry (text: same size only, never shrinks).

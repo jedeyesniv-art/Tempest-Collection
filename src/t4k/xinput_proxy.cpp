@@ -586,11 +586,6 @@ uintptr_t g_claw_return = 0;
 double g_claw_add = 0;
 HWND g_game_window = nullptr;
 LONG g_raw_events = 0;
-LONG g_button_downs = 0;   // (diagnostic) mouse button presses seen
-// (diagnostic, a player 2026-12-12: claw drifting after the mouse stops and mouse buttons dead, Razer mouse, Steam
-// Input off) what the game's XInput polls see: which users it asks for, which are connected, their sticks / buttons.
-DWORD g_polled_users = 0;
-BYTE g_pad_seen[4][16] = {};
 
 bool g_skip_intro_setting() { return g_skip_intro; }
 
@@ -666,26 +661,6 @@ extern "C" double __cdecl ClawMouseC(const BYTE* claw) {
       if (pos + add < 0) { add = std::min(0.0, -pos); g_travel = add; }
       if (pos + add > top) { add = std::max(0.0, top - pos); g_travel = add; }
       g_travel -= add;
-    }
-    {   // (diagnostic) t4k_mouse_log.txt beside the game: every claw update while the claw or the mouse moves (first
-        // 4000): what the mouse adds and what the game's own velocity / position do
-      static int enabled = -1, lines = 0;
-      if (enabled < 0) {
-        wchar_t path[MAX_PATH];
-        GetModuleFileNameW(nullptr, path, MAX_PATH);
-        if (wchar_t* slash = wcsrchr(path, L'\\')) wcscpy(slash + 1, L"t4k_mouse_log.txt");
-        enabled = GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES;
-        if (enabled) Log("claw log on\n");
-      }
-      static double last_pos = -1;
-      const double pos = *reinterpret_cast<const double*>(claw + kClawPos);
-      if (enabled && lines < 4000 && (dx || add != 0 || pos != last_pos)) {
-        ++lines;
-        Log("claw %.3f s: pos %.4f, mouse %ld, add %.4f, left %.4f, velocity %.4f, stick %.4f, step %.3f\n", Seconds(),
-            pos, dx, add, g_travel, double(*reinterpret_cast<const float*>(claw + 0x40)), double(*reinterpret_cast<const float*>(game + 0x21d0)),
-            double(step));
-      }
-      last_pos = pos + add;
     }
     if (g_test_pad) {
       static double next = 0;
@@ -803,11 +778,10 @@ void TakeRawMouse(HRAWINPUT handle) {
   if (f & RI_MOUSE_BUTTON_4_UP) b &= ~8;
   if (f & RI_MOUSE_BUTTON_5_DOWN) b |= 16;
   if (f & RI_MOUSE_BUTTON_5_UP) b &= ~16;
-  if (b & ~g_mouse_buttons) {g_mouse_pressed_once = true; InterlockedIncrement(&g_button_downs);}
+  if (b & ~g_mouse_buttons) g_mouse_pressed_once = true;
   InterlockedExchange(&g_mouse_buttons, b);
   if (++g_raw_events == 1) Log("spinner / mouse: first mouse input\n");
 }
-LONG g_drained = 0;   // (diagnostic) raw mouse messages taken from the queue at once
 LONG g_proc_msgs = 0;
 LRESULT CALLBACK GameWindowProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
   InterlockedIncrement(&g_proc_msgs);
@@ -821,7 +795,6 @@ LRESULT CALLBACK GameWindowProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     while (PeekMessageW(&queued, w, WM_INPUT, WM_INPUT, PM_REMOVE)) {
       TakeRawMouse(reinterpret_cast<HRAWINPUT>(queued.lParam));
       DefWindowProcW(w, WM_INPUT, queued.wParam, queued.lParam);   // (the system's clean-up of that input)
-      InterlockedIncrement(&g_drained);
     }
   } else if (msg == WM_ACTIVATE && LOWORD(wp) == WA_INACTIVE) {
     InterlockedExchange(&g_mouse_buttons, 0);   // (a button held while leaving the window would stay down)
@@ -895,7 +868,6 @@ void TestSteamDetour(void* exported) {
   }
 }
 
-struct XINPUT_STATE_LITE {DWORD packet; WORD buttons; BYTE lt, rt; SHORT lx, ly, rx, ry;};
 // The game's XInputGetState: the system DLL's (under Steam Input: Steam's virtual pad), plus the mouse's buttons.
 DWORD WINAPI GameGetState(DWORD user, void* state) {
   static auto f = reinterpret_cast<DWORD(WINAPI*)(DWORD, void*)>(Real("XInputGetState"));
@@ -907,32 +879,14 @@ DWORD WINAPI GameGetState(DWORD user, void* state) {
       RAWINPUTDEVICE devs[8];
       UINT n = 8;
       const UINT got = GetRegisteredRawInputDevices(devs, &n, sizeof(RAWINPUTDEVICE));
-      Log("diag: proc ours %d, msgs %ld, raw events %ld (%ld taken from the queue at once), registered %d",
-          int(GetWindowLongPtrW(g_game_window, GWLP_WNDPROC) == LONG_PTR(&GameWindowProc)), g_proc_msgs, g_raw_events,
-          g_drained, int(got));
+      Log("diag: proc ours %d, msgs %ld, raw events %ld, registered %d", int(GetWindowLongPtrW(g_game_window,
+          GWLP_WNDPROC) == LONG_PTR(&GameWindowProc)), g_proc_msgs, g_raw_events, int(got));
       for (UINT i = 0; i < got && i < 8; ++i) Log(" [%x/%x flags %lx target %p]", devs[i].usUsagePage, devs[i].usUsage,
                                                   devs[i].dwFlags, static_cast<void*>(devs[i].hwndTarget));
       Log(", foreground %p focus-thread %lu game-thread %lu\n", static_cast<void*>(GetForegroundWindow()),
           GetWindowThreadProcessId(GetForegroundWindow(), nullptr), GetWindowThreadProcessId(g_game_window, nullptr));
     }
-    // (diagnostic) the pads at 13, 30, 60 and 120 s: users asked for, and each connected one's buttons and sticks
-    static int report = 0;
-    static const double at[] = {13, 30, 60, 120};
-    if (report < 4 && Seconds() > at[report]) {
-      ++report;
-      Log("pads at %.0f s: game asks for users mask %lx, mouse button presses %ld, mouse buttons now %ld\n", Seconds(),
-          g_polled_users, g_button_downs, g_mouse_buttons);
-      for (int u = 0; u < 4; ++u) {
-        if (!(g_polled_users & (1u << u))) continue;
-        XINPUT_STATE_LITE st;
-        const DWORD rr = f ? f(DWORD(u), &st) : ERROR_DEVICE_NOT_CONNECTED;
-        if (rr != ERROR_SUCCESS) {Log("  user %d: not connected\n", u); continue;}
-        Log("  user %d: buttons %04x, left stick %d %d, right stick %d %d, triggers %u %u\n", u, st.buttons, st.lx,
-            st.ly, st.rx, st.ry, st.lt, st.rt);
-      }
-    }
   }
-  if (user < 4) g_polled_users |= 1u << user;
   DWORD r;
   if (g_test_pad) {
     r = ERROR_DEVICE_NOT_CONNECTED;
@@ -948,7 +902,7 @@ DWORD WINAPI GameGetState(DWORD user, void* state) {
   // what we hand over changes (the game ignores a state with an unchanged number).
   static DWORD connected = 0;
   if (user >= 4 || !state || g_mouse_rate <= 0) return r;
-  {   // (diagnostic) a pad coming or going
+  {   // a pad coming or going (in the log)
     const DWORD was = connected & (1u << user);
     if (r == ERROR_SUCCESS) connected |= 1u << user; else connected &= ~(1u << user);
     if (was != (connected & (1u << user))) {
