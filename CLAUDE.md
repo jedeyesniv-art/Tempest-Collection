@@ -28,7 +28,9 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   the userdata\ beside itself - from the play folder only --shot / LAUNCHER_DRY_URL=1, never a real game start
   (2026-12-04: one started the PC beta in the owner's userdata; cleaned up). Owner bug reports with a save state: copy it
   into logs\ first and test from the copy.
-- OWNER'S PLAY FOLDER: C:\JohnGames\TempestCollection (hooked to Steam, played most; the owner copies it to the Deck).
+- OWNER'S PLAY FOLDER: C:\JohnGames\TempestCollection (hooked to Steam, played most). Since 2026-12-12 SYNCED with
+  the Deck's copy by Syncthing (.stfolder; conflicts = *.sync-conflict-*): Deck states / logs show up in its userdata -
+  read them from there (copy into logs\ first); a refresh reaches the Deck by itself.
   "Refresh / update the play copy" = copy the changed exes / DLLs from build\ (tempest.exe -> TempestCollection.exe)
   with a dated .bak of each replaced file; NEVER touch its userdata; then a quick run from it with --userdata=logs\...
   dist\TempestCollection is only packaging output.
