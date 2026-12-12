@@ -162,7 +162,14 @@ struct Collection : Window {
         if(now-deadline>std::chrono::milliseconds(100)){
             start+=now-deadline;deadline=now;
         }
-        if(!repaint_requested && now>deadline+period && now-last_picture<std::chrono::milliseconds(50))return false;
+        // (collection) A late picture is dropped only when the last one went out less than 3/4 of a display period ago
+        // (two in one refresh). It was "within 50 ms": on the Steam Deck, where presenting waits for the screen,
+        // once the pictures were late (a slow screen: a failed bonus round) they stayed late and about every other one
+        // was dropped for good - 46-55 a second of 90 (owner, 2026-12-12; the "pictures:" log line). T2KN_OLD_DROP=1
+        // (tests): the old rule.
+        static const bool old_drop=std::getenv("T2KN_OLD_DROP")!=nullptr;
+        const auto spacing=old_drop?std::chrono::nanoseconds(std::chrono::milliseconds(50)):period*3/4;
+        if(!repaint_requested && now>deadline+period && now-last_picture<spacing)return false;
         {profile::Waiting wait;std::this_thread::sleep_until(deadline);}   // (collection) T2KN_SAMPLE
         repaint_requested=false;last_picture=Clock::now();return true;
     }
