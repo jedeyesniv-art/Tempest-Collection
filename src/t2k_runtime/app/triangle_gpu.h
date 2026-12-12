@@ -1251,10 +1251,17 @@ float4 pixel(float4 pos:SV_Position):SV_Target{
         }
         const float face_bottom=bottom+1;
         glow_vertices_.clear();
+        // (collection) Remaster: the disc / strip texture is lit only within a quarter of its reach (clamp(2-2r), r in
+        // 128 texels of 512), so a line's strip and caps are trimmed to `trim` of it with the same texels - a quarter of
+        // the pixels (Deck draw stage, owner 2026-12-12). The particles' squares the same in the photon VS (`reach`).
+        // T2KN_FULL_PARTICLES=1 (tests): the full sizes.
+        static const bool full_squares=std::getenv("T2KN_FULL_PARTICLES")!=nullptr;
+        const float trim=materials.remaster && !full_squares?.3f:1.f;
+        const float across=511.9995f*trim,cap=256+511.999f*trim;
         const auto append=[&](tempest2000::WebPoint a,tempest2000::WebPoint b,unsigned chroma,float weight){
             const auto hue=tempest2000::decode_jaguar_colour(uint16_t((chroma<<8)|255));
             const float dx=(b.x-a.x)/horizontal,dy=b.y-a.y,len=std::hypot(dx,dy);
-            const float ux=len?dx/len:1,uy=len?dy/len:0,r=4*weight;
+            const float ux=len?dx/len:1,uy=len?dy/len:0,r=4*weight*trim;
             bottom=std::max(bottom,std::max(a.y,b.y)+.5f+r);
             const auto quad=[&](float from,float to,float tex0,float tex1,float top,float bottom,float shade0,float shade1){
                 for(int corner:{0,1,2,2,1,3}){
@@ -1265,10 +1272,11 @@ float4 pixel(float4 pos:SV_Position):SV_Target{
                         end?tex1:tex0,lower?bottom:top,end?shade1:shade0,float(hue.red),float(hue.green),float(hue.blue)});
                 }
             };
-            quad(-r,0,767.999f,256,0,1023.999f,a.shade,a.shade);
-            if(len>0)quad(0,len,768.5f,768.5f,0,1023.999f,a.shade,b.shade);
+            const float top=511.9995f-across,bottom_texel=511.9995f+across;
+            quad(-r,0,cap,256,top,bottom_texel,a.shade,a.shade);
+            if(len>0)quad(0,len,768.5f,768.5f,top,bottom_texel,a.shade,b.shade);
             const float cap_shade=len?b.shade:a.shade;
-            quad(len,len+r,256,767.999f,0,1023.999f,cap_shade,cap_shade);
+            quad(len,len+r,256,cap,top,bottom_texel,cap_shade,cap_shade);
         };
         static const auto palette=[]{
             std::array<uint32_t,256> colours{};
@@ -1355,8 +1363,7 @@ float4 pixel(float4 pos:SV_Position):SV_Target{
         if(!photons_.empty()){
             // (collection) the Remaster disc is lit to a quarter of the square (clamp(2-2r), r in 32 texels of 128):
             // squares of 0.3 of it hold every lit texel. T2KN_FULL_PARTICLES=1 (tests): the full squares.
-            static const bool full=std::getenv("T2KN_FULL_PARTICLES")!=nullptr;
-            const float reach=materials.remaster && !full?.3f:1.f;
+            const float reach=trim;
             const float transform[]={2.f/width,-2.f/height,(1.f+2*page.padding)/width-1,1-1.f/height,horizontal,reach,0,0};
             context_->UpdateSubresource(photon_transform_.Get(),0,nullptr,transform,0,0);
             context_->VSSetConstantBuffers(0,1,photon_transform_.GetAddressOf());
