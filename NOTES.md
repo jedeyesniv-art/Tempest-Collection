@@ -1419,6 +1419,19 @@ emulator) work for T2K? First answer: YES for the 68K game logic - the first por
   Other enemies with a 0x6f state (cmp [+0xfc], 0x6f; step from the fadd after it): 0x429690 33 frames, 0x463170 40,
   0x469940 100, 0x463940 125, 0x42c860 (vtable 0x513424) 500 but its size grows (+0x12c / +0x130 = t * k): candidates
   for "some later enemies also linger", not changed.
+- "SOME LATER ENEMIES ALSO LINGER" (2026-12-12): the exe keeps MSVC RTTI, so class names come from vtable[-1] (COL
+  +12 -> type descriptor +8: ".?AVbugger@@"). Timed dying states (state 0x6f; step = the fadd after cmp [+0xfc], 0x6f):
+  flipper 0x429690 33 frames, shot 0x463170 40, plShot 0x463940 125, spinner 0x469940 100, git 0x43c330 100, beamer
+  0x40a750 100, flower 0x42c860 500, spaceOx 0x467a60 500, bugger 0x43dad0 100. A dying enemy is drawn through an
+  explode shader (0x4346c5: +0x128 progress, +0x12c / +0x130 sizes * +0x134 into G+0x21e0..); spaceOx and bugger
+  write 0 sizes = no explosion, a still body (the Ox's 8 s was the report). The PS Vita has no timed dying state (one
+  cmp 0x6f in the whole eboot, a draw). Bugger fixed like the Ox (0x43daea, 14 bytes; same option, now "Ox / bugger
+  death"); the others blow apart on screen and are left.
+  Enemy spawns: level scripts, table 0x572f78 indexed by G+0x6f70 (= level - 1); "l<letter>" spawns via 0x433110,
+  letter - 'A' -> byte table 0x4334e8 -> jump table 0x4334a0: A flipper, B armedFlipper, D bottomShooter, F flower,
+  G git, I mirror, L beamer, M mangler, O spaceOx, P pulsar, S spinner, U fuseball, b bugger (C, T, p, u: classes not
+  named). Buggers on levels 13, 21, 28, 37, 38, 78, 79, 96, 98; Oxen on 33 - 40, 46, 61, 63, 64, 69 - 72, 76, 77, 80,
+  86 - 88, 91 - 93, 95 - 100. (The name records at 0x52c0ac, stride 0xf8, are NOT in level order: level 34 = "DROP".)
 - CHEAT "Unlock all levels" (menu CHEATS, txkpc_unlock_levels): the limit store at 0x438621 = 99 (levels 1 - 100;
   level 100 "CAPRICIOUS OX" exists and plays); an unreached level (lives - 1 = -1 at G+0x7530 + 4 * level) begins with
   level 1's lives, substituted where it is read (0x4314cc start, 0x43678e "BEGIN WITH n LIVES"), never written: the

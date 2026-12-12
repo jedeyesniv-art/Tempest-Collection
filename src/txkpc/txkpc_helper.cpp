@@ -515,7 +515,7 @@ void InstallMenu() {
       ->def_value = "10";
   p.Choice("Level-end web", "web_fill_gate", {"1", "0"},
            {"Shatters away (PS Vita)", "Fill comes back (2015 beta)"});
-  p.Choice("Ox death", "ox_death_pop", {"1", "0"}, {"Gone after its burst (PS Vita)", "Lingers 8 s (2015 beta)"});
+  p.Choice("Ox / bugger death", "ox_death_pop", {"1", "0"}, {"Gone after the burst (PS Vita)", "Linger (2015 beta)"});
   p.Text("Player name (high scores)", "player_name", "", 16, kPlayerNameAction);
   p.Choice("Halo (next start)", "halo", {"t4k", "original"}, {"Tempest 4000 (Frogacuda's)", "Original 2015 dot"});
   p.Choice("Game speed (next start)", "gameplay_hz", {"60", "75"}, {"Normal (60 ticks)", "Faster (75 ticks, VR)"});
@@ -1613,27 +1613,47 @@ void PatchWebFill() {
 // fld [esi+128]; fadd [0x519f88]) become: mov byte [esi+10c], 1 (removed, as at its end); pop esi; mov esp, ebp; pop
 // ebp; ret. Option "Ox death" (ox_death_pop), live. (Other enemies' 0x6f states run 33 - 125 frames, with animation;
 // one more, 0x42c860 (vtable 0x513424), also runs 500 frames but grows - not changed.)
-void PatchOxDeath() {
-  BYTE demo[12] = {0xd9, 0x86, 0x28, 0x01, 0x00, 0x00, 0xdc, 0x05};
-  const uint32_t k = uint32_t(GameAddr(0x519f88));
+// The bugger (vtable 0x513544, research 2026-12-12) dies the same way: a particle burst (0x43e260), then state 0x6f
+// (0x43e171) whose update (0x43dad0) zeroes the explode shader's size terms (+0x12c / +0x130; drawn at 0x4346c5 with
+// +0x134) and drifts it for 100 frames (+0x128 += 0.01) - a still body for 1.7 s. Same treatment at 0x43daea (14 bytes:
+// fld [edi+128]; fld qword [0x519b70]; fadd st1, st0) -> mov byte [edi+10c], 1; pop edi; pop esi; mov esp, ebp; pop
+// ebp; ret. The other dying states (flipper, flower, shot, plShot, spinner, git, beamer) set those terms and so blow
+// apart on screen: left alone. (The PS Vita has no timed dying state at all: one cmp 0x6f in its eboot, a draw.)
+struct DeathPatch { uintptr_t at; BYTE head[8]; uintptr_t konst; BYTE tail[4]; int len; BYTE pop[16]; const char* name; };
+void PatchDeath(const DeathPatch& d, bool pop) {
+  BYTE demo[16] = {};
+  std::memcpy(demo, d.head, 8);
+  const uint32_t k = uint32_t(GameAddr(d.konst));
   std::memcpy(demo + 8, &k, 4);
-  static const BYTE kPop[12] = {0xc6, 0x86, 0x0c, 0x01, 0x00, 0x00, 0x01, 0x5e, 0x8b, 0xe5, 0x5d, 0xc3};
-  const bool pop = settings::Num("ox_death_pop", 1) != 0;
-  BYTE* at = reinterpret_cast<BYTE*>(GameAddr(0x467a72));
-  const BYTE* want = pop ? kPop : demo;
-  if (std::memcmp(at, want, 12) == 0) return;
-  if (std::memcmp(at, pop ? demo : kPop, 12) != 0) {
-    static bool told = false;
-    if (!told) Log("ox death: unexpected bytes at 00467a72: left alone\n");
-    told = true;
+  std::memcpy(demo + 12, d.tail, 4);
+  BYTE* at = reinterpret_cast<BYTE*>(GameAddr(d.at));
+  const BYTE* want = pop ? d.pop : demo;
+  if (std::memcmp(at, want, d.len) == 0) return;
+  if (std::memcmp(at, pop ? demo : d.pop, d.len) != 0) {
+    Log("%s death: unexpected bytes at %08x: left alone\n", d.name, unsigned(d.at));
     return;
   }
   DWORD old;
-  if (!VirtualProtect(at, 12, PAGE_EXECUTE_READWRITE, &old)) return;
-  std::memcpy(at, want, 12);
-  VirtualProtect(at, 12, old, &old);
-  FlushInstructionCache(GetCurrentProcess(), at, 12);
-  Log("ox death: %s\n", pop ? "gone after its burst" : "lingers (2015 beta)");
+  if (!VirtualProtect(at, d.len, PAGE_EXECUTE_READWRITE, &old)) return;
+  std::memcpy(at, want, d.len);
+  VirtualProtect(at, d.len, old, &old);
+  FlushInstructionCache(GetCurrentProcess(), at, d.len);
+  Log("%s death: %s\n", d.name, pop ? "gone after its burst" : "lingers (2015 beta)");
+}
+void PatchOxDeath() {
+  static const DeathPatch kOx = {0x467a72, {0xd9, 0x86, 0x28, 0x01, 0x00, 0x00, 0xdc, 0x05}, 0x519f88, {}, 12,
+                                 {0xc6, 0x86, 0x0c, 0x01, 0x00, 0x00, 0x01, 0x5e, 0x8b, 0xe5, 0x5d, 0xc3}, "ox"};
+  static const DeathPatch kBugger = {0x43daea, {0xd9, 0x87, 0x28, 0x01, 0x00, 0x00, 0xdd, 0x05}, 0x519b70, {0xdc, 0xc1}, 14,
+                                     {0xc6, 0x87, 0x0c, 0x01, 0x00, 0x00, 0x01, 0x5f, 0x5e, 0x8b, 0xe5, 0x5d, 0xc3, 0xcc},
+                                     "bugger"};
+  static bool told = false;
+  static bool last = false;
+  const bool pop = settings::Num("ox_death_pop", 1) != 0;
+  if (told && pop == last) return;
+  told = true;
+  last = pop;
+  PatchDeath(kOx, pop);
+  PatchDeath(kBugger, pop);
 }
 
 void PatchLevelSelect() {
@@ -2443,8 +2463,8 @@ void ShatterLog() {
         static int last[3] = {-2, -2, -2};
         const int now[3] = {g[0x201d], state, shards};
         if (std::memcmp(now, last, sizeof(now)) != 0) {
-          Log("shatter %llu: web intact %d, claw state %d, shards %d\n", (unsigned long long)g_presents, now[0], now[1],
-              now[2]);
+          Log("shatter %llu: web intact %d, claw state %d, shards %d, level index %d\n", (unsigned long long)g_presents,
+              now[0], now[1], now[2], *reinterpret_cast<int*>(g + 0x6f70));
           std::memcpy(last, now, sizeof(now));
         }
       }
