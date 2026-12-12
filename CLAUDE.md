@@ -118,4 +118,8 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   art\t2500*.png new).
 - 2026-12-12 (after the release): all 28 refresh .bak files in the play folder deleted (owner); it now has none
   outside userdata. logs\t4k_test deleted too.
+- 2026-12-12 (later): TxK PC beta - level-end web fill fixed (menu "Level-end web", default on; owner watched it),
+  "Unlock all levels" cheat; save-states-off fix for its patches. Ox heads drifting away = same code on the Vita (left
+  as is, owner to compare by eye). PS Vita TxK - the same unlock cheat. NOTES.md "TxK PC beta: level-end shatter".
+  Play folder refreshed (txk.exe + txkpc helper, .2026-12-12c/d.bak).
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".
