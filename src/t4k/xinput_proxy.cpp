@@ -586,6 +586,11 @@ uintptr_t g_claw_return = 0;
 double g_claw_add = 0;
 HWND g_game_window = nullptr;
 LONG g_raw_events = 0;
+LONG g_button_downs = 0;   // (diagnostic) mouse button presses seen
+// (diagnostic, a player 2026-12-12: claw drifting after the mouse stops and mouse buttons dead, Razer mouse, Steam
+// Input off) what the game's XInput polls see: which users it asks for, which are connected, their sticks / buttons.
+DWORD g_polled_users = 0;
+BYTE g_pad_seen[4][16] = {};
 
 bool g_skip_intro_setting() { return g_skip_intro; }
 
@@ -781,7 +786,7 @@ LRESULT CALLBACK GameWindowProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
       if (f & RI_MOUSE_BUTTON_4_UP) b &= ~8;
       if (f & RI_MOUSE_BUTTON_5_DOWN) b |= 16;
       if (f & RI_MOUSE_BUTTON_5_UP) b &= ~16;
-      if (b & ~g_mouse_buttons) g_mouse_pressed_once = true;
+      if (b & ~g_mouse_buttons) {g_mouse_pressed_once = true; InterlockedIncrement(&g_button_downs);}
       InterlockedExchange(&g_mouse_buttons, b);
       if (++g_raw_events == 1) Log("spinner / mouse: first mouse input\n");
     }
@@ -857,6 +862,7 @@ void TestSteamDetour(void* exported) {
   }
 }
 
+struct XINPUT_STATE_LITE {DWORD packet; WORD buttons; BYTE lt, rt; SHORT lx, ly, rx, ry;};
 // The game's XInputGetState: the system DLL's (under Steam Input: Steam's virtual pad), plus the mouse's buttons.
 DWORD WINAPI GameGetState(DWORD user, void* state) {
   static auto f = reinterpret_cast<DWORD(WINAPI*)(DWORD, void*)>(Real("XInputGetState"));
@@ -875,7 +881,24 @@ DWORD WINAPI GameGetState(DWORD user, void* state) {
       Log(", foreground %p focus-thread %lu game-thread %lu\n", static_cast<void*>(GetForegroundWindow()),
           GetWindowThreadProcessId(GetForegroundWindow(), nullptr), GetWindowThreadProcessId(g_game_window, nullptr));
     }
+    // (diagnostic) the pads at 13, 30, 60 and 120 s: users asked for, and each connected one's buttons and sticks
+    static int report = 0;
+    static const double at[] = {13, 30, 60, 120};
+    if (report < 4 && Seconds() > at[report]) {
+      ++report;
+      Log("pads at %.0f s: game asks for users mask %lx, mouse button presses %ld, mouse buttons now %ld\n", Seconds(),
+          g_polled_users, g_button_downs, g_mouse_buttons);
+      for (int u = 0; u < 4; ++u) {
+        if (!(g_polled_users & (1u << u))) continue;
+        XINPUT_STATE_LITE st;
+        const DWORD rr = f ? f(DWORD(u), &st) : ERROR_DEVICE_NOT_CONNECTED;
+        if (rr != ERROR_SUCCESS) {Log("  user %d: not connected\n", u); continue;}
+        Log("  user %d: buttons %04x, left stick %d %d, right stick %d %d, triggers %u %u\n", u, st.buttons, st.lx,
+            st.ly, st.rx, st.ry, st.lt, st.rt);
+      }
+    }
   }
+  if (user < 4) g_polled_users |= 1u << user;
   DWORD r;
   if (g_test_pad) {
     r = ERROR_DEVICE_NOT_CONNECTED;
@@ -891,7 +914,17 @@ DWORD WINAPI GameGetState(DWORD user, void* state) {
   // what we hand over changes (the game ignores a state with an unchanged number).
   static DWORD connected = 0;
   if (user >= 4 || !state || g_mouse_rate <= 0) return r;
-  if (r == ERROR_SUCCESS) connected |= 1u << user; else connected &= ~(1u << user);
+  {   // (diagnostic) a pad coming or going
+    const DWORD was = connected & (1u << user);
+    if (r == ERROR_SUCCESS) connected |= 1u << user; else connected &= ~(1u << user);
+    if (was != (connected & (1u << user))) {
+      if (r == ERROR_SUCCESS) {
+        const auto* q = static_cast<const BYTE*>(state);
+        short lx, ly; std::memcpy(&lx, q + 8, 2); std::memcpy(&ly, q + 10, 2);
+        Log("pad: user %lu connected at %.1f s (left stick %d %d)\n", user, Seconds(), lx, ly);
+      } else Log("pad: user %lu gone at %.1f s\n", user, Seconds());
+    }
+  }
   int mb = g_mouse_buttons;
   if (g_test_pad) mb |= TestMouseButtons();
   if (mb) g_mouse_pressed_once = true;
