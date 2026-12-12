@@ -109,5 +109,5 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   OWNER-VERIFIED both the same day; play folder refreshed with them (launcher + T4K helper DLLs, .2026-12-12.bak).
 - 2026-12-12 (later): TxK spinner / mouse - PC beta (helper: claw step patched at 0x41a21f) and PS Vita (host writes the
   claw in guest memory each frame); top speed or Unlocked, 5 bindable mouse buttons, with the pad. NOTES.md "TxK
-  spinner / mouse". Scripted checks pass; owner to try by hand; play folder not refreshed with it yet.
+  spinner / mouse". Scripted checks pass; owner to try by hand; play folder refreshed (txk.exe + txkpc helper, .2026-12-12.bak).
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".
