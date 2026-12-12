@@ -257,10 +257,11 @@ void CartridgeRuntime::rate_watch(){
     const bool say=every || (slow && (!watch_slow_ || std::chrono::duration<double>(now-watch_said_).count()>=10)) || (!slow && watch_slow_);
     const double behind=output_.take_lateness();
     if(say){
-        std::fprintf(stderr,"pictures: %.0f/s of %.0f Hz%s - zoom %.0f, scene %.0f, plain %.0f a second; %.0f dropped as late; %.1f ms behind\n",
-                     shown,display,!slow && watch_slow_?" (back to full rate)":"",watch_kinds_[0]/secs,watch_kinds_[1]/secs,watch_kinds_[2]/secs,watch_dropped_/secs,behind);
+        std::fprintf(stderr,"pictures: %.0f/s of %.0f Hz%s - zoom %.0f, scene %.0f, plain %.0f a second; %.0f dropped as late; %.1f ms behind; worst CPU: game step %.1f ms, picture %.1f ms\n",
+                     shown,display,!slow && watch_slow_?" (back to full rate)":"",watch_kinds_[0]/secs,watch_kinds_[1]/secs,watch_kinds_[2]/secs,watch_dropped_/secs,behind,worst_step_ms_,worst_picture_ms_);
         watch_said_=now;
     }
+    worst_step_ms_=worst_picture_ms_=0;
     watch_slow_=slow;watch_since_=now;watch_kinds_[0]=watch_kinds_[1]=watch_kinds_[2]=0;watch_dropped_=0;
 }
 void CartridgeRuntime::service_presentation(uint64_t cycle){
@@ -273,7 +274,12 @@ void CartridgeRuntime::service_presentation(uint64_t cycle){
         next_picture_+=display_remainder_/display_millihz_;
         display_remainder_%=display_millihz_;
     }while(next_picture_<=cycle);
+    const auto entered=std::chrono::steady_clock::now();
     if(!output_.present_at(deadline,master_hz_)){++watch_dropped_;rate_watch();return;}
+    struct PictureTime{CartridgeRuntime& r;std::chrono::steady_clock::time_point entered,drawn=std::chrono::steady_clock::now();
+        ~PictureTime(){const auto now=std::chrono::steady_clock::now();r.pictures_in_step_+=now-entered;
+            r.worst_picture_ms_=std::max(r.worst_picture_ms_,std::chrono::duration<double,std::milli>(now-drawn).count());}
+    } picture_time{*this,entered};
     // (collection) A rate watch in the log (owner, 2026-12-12, Deck: after a failed bonus round play stayed at 60 on
     // the 90 Hz screen; not reproduced here): every 2 s the pictures shown, by kind - in-between zoom / scene (smooth
     // play) / the game's own last picture again - and the deadlines dropped as late. A line when the rate falls under
@@ -771,7 +777,9 @@ void CartridgeRuntime::step_foreground() {
         do {devices_.step(memory_);} while(memory_.read_word(0xe366));
     }
     resume_cpu();
+    const auto started=std::chrono::steady_clock::now();pictures_in_step_={};
     advance_cartridge_session(memory_,devices_,devices_,save_,session_);
+    worst_step_ms_=std::max(worst_step_ms_,std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started-pictures_in_step_).count());
 }
 }
 

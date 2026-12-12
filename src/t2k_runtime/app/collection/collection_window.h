@@ -153,8 +153,7 @@ struct Collection : Window {
             std::this_thread::sleep_for(std::chrono::milliseconds(SDL_getenv("T2KN_TEST_STALL_MS")?SDL_atoi(SDL_getenv("T2KN_TEST_STALL_MS")):400));
         std::this_thread::sleep_until(wall_deadline(cycle,hz));
     }
-    Clock::time_point late_since{},last_catch_up{};unsigned late_seen=0,late_all=0;   // (collection) see present_at
-    double lateness_sum=0;unsigned lateness_count=0;
+    double lateness_sum=0;unsigned lateness_count=0;   // (collection) the rate watch's "ms behind"
     double take_lateness() override{const double v=lateness_count?lateness_sum/lateness_count:0;lateness_sum=0;lateness_count=0;return v;}
     bool present_at(uint64_t cycle,unsigned hz) override{
         auto deadline=wall_deadline(cycle,hz);
@@ -163,22 +162,7 @@ struct Collection : Window {
         // Don't accumulate a backlog of obsolete display deadlines after the
         // window was suspended. Short stalls may drop frames, never indefinitely.
         if(now-deadline>std::chrono::milliseconds(100)){
-            start+=now-deadline;deadline=now;late_since={};
-        }
-        // (collection) When 3/4 of a second's pictures are more than a refresh late the schedule catches up, at most once every
-        // 10 s: on the Deck the schedule could sit about one refresh behind for minutes - under the 100 ms above, so
-        // never reset - dropping 12-17 pictures a second (73-77 of 90; owner 2026-12-12; saving a state cured it: its
-        // stall reset the schedule). T2KN_NO_CATCH_UP=1 (tests): without.
-        static const bool no_catch_up=std::getenv("T2KN_NO_CATCH_UP")!=nullptr;
-        if(late_since==Clock::time_point{}){late_since=now;late_seen=late_all=0;}
-        ++late_all;if(now>deadline+period)++late_seen;
-        if(now-late_since>=std::chrono::seconds(1)){
-            if(!no_catch_up && late_seen*4>=late_all*3 && now-last_catch_up>=std::chrono::seconds(10)){
-                std::fprintf(stderr,"pictures: caught up %.1f ms behind schedule (%u of %u late)\n",
-                             std::chrono::duration<double,std::milli>(now-deadline).count(),late_seen,late_all);
-                start+=now-deadline;deadline=now;last_catch_up=now;
-            }
-            late_since={};
+            start+=now-deadline;deadline=now;
         }
         lateness_sum+=std::max(0.,std::chrono::duration<double,std::milli>(now-deadline).count());++lateness_count;
         // (collection) A late picture is dropped only when the last one went out less than 3/4 of a display period ago

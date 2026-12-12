@@ -31,6 +31,7 @@ struct State{
     bool open=false;Frame frame;std::deque<Frame> pending;std::vector<Query> pool;
     std::array<int,count> depth{};
     std::array<double,count> ms{};std::array<unsigned,count> calls{};unsigned frames=0,lost=0;
+    std::array<double,count> worst{};double worst_total=0;   // (collection) the slowest picture of the 2 s
     std::chrono::steady_clock::time_point since=std::chrono::steady_clock::now();
 };
 inline State& state(){static State s;return s;}
@@ -76,12 +77,15 @@ inline void EndFrame(){
             s.pending.pop_front();++s.lost;continue;
         }
         bool ok=!dj.Disjoint && dj.Frequency;
+        std::array<double,count> one{};
         for(auto& sp:f.spans){
             UINT64 t0=0,t1=0;
             if(s.context->GetData(sp.a.Get(),&t0,sizeof t0,0)!=S_OK || s.context->GetData(sp.b.Get(),&t1,sizeof t1,0)!=S_OK)ok=false;
-            else if(ok){s.ms[sp.kind]+=double(t1-t0)*1000./double(dj.Frequency);++s.calls[sp.kind];}
+            else if(ok){const double v=double(t1-t0)*1000./double(dj.Frequency);s.ms[sp.kind]+=v;one[sp.kind]+=v;++s.calls[sp.kind];}
             s.pool.push_back(std::move(sp.a));s.pool.push_back(std::move(sp.b));
         }
+        if(ok){double t=0;for(int k=0;k<count;++k)if(k!=crt_trails && k!=crt_glow && k!=crt_main)t+=one[k];
+            if(t>s.worst_total){s.worst_total=t;s.worst=one;}}
         if(ok)++s.frames;else ++s.lost;
         s.pending.pop_front();
     }
@@ -92,7 +96,10 @@ inline void EndFrame(){
     std::fprintf(stderr,"gpu ms a picture (%.0f pictures/s, %u lost): total %.2f |",s.frames/secs,s.lost,sum/s.frames);
     for(int k=0;k<count;++k)if(s.calls[k])std::fprintf(stderr," %s %.2f (x%.1f)",names[k],s.ms[k]/s.frames,double(s.calls[k])/s.frames);
     std::fprintf(stderr,"\n");
-    s.ms={};s.calls={};s.frames=s.lost=0;s.since=now;
+    std::fprintf(stderr,"gpu ms the slowest picture: total %.2f |",s.worst_total);
+    for(int k=0;k<count;++k)if(s.worst[k]>0.005)std::fprintf(stderr," %s %.2f",names[k],s.worst[k]);
+    std::fprintf(stderr,"\n");
+    s.ms={};s.calls={};s.frames=s.lost=0;s.since=now;s.worst={};s.worst_total=0;
 }
 }
 #define GPU_TIME_CAT2(a,b) a##b

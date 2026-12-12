@@ -78,6 +78,9 @@ private:
     // (collection) the rate watch (service_presentation)
     void rate_watch();
     unsigned watch_kinds_[3]{},watch_dropped_=0;bool watch_slow_=false;
+    // (collection) the rate watch's worst game step (CPU, without the pictures drawn inside it) and worst picture (CPU
+    // from after its wait to the end of presenting it)
+    double worst_step_ms_=0,worst_picture_ms_=0;std::chrono::steady_clock::duration pictures_in_step_{};
     std::chrono::steady_clock::time_point watch_since_{},watch_said_{};
     uint64_t last_publication_=0;
     LogoPose last_logo_;
