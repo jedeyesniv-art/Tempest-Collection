@@ -2012,6 +2012,12 @@ classifier (downloaded code) - ask the owner before trying again.
   after_events -> a picture (and the line-99 step scan) mid-row: the icons drawn, anchor_hud not yet called (it came
   after the copies), so the HUD sheet's cells had no anchors. Fix (372b43f): draw_score_overlay / draw_remaining_lives
   anchor first and set GameMemory::hud_drawing so their own copies don't forget_hud. 16 steps from the state: steady.
+  STUCK AT 73-77 OF 90 (owner, long Deck run, logs\owner_deck70\deck.log): minutes of 12-17 a second "dropped as
+  late"; saving a state cured it (its stall > 100 ms reset the schedule). The schedule sat about a refresh behind - too
+  little for the 100 ms reset. Fix (b4479df, present_at): when 3/4 of a second's pictures are more than a refresh late,
+  catch up once (at most every 10 s; "pictures: caught up N ms behind schedule"; T2KN_NO_CATCH_UP=1 = without). The
+  rate-watch line now ends "N ms behind" (mean lateness). PC: after a state load play sat 11.6 ms behind (122 of 122
+  late, none dropped) -> caught up -> 0.0 ms behind. The 14 ms test step stays noisy here (the PC can't keep up then).
 - PLAYER REPORT 2026-12-12 (LCD Deck): "after five or six normal stages the game and launcher freeze; force-quit".
   Owner never saw it (PC + Deck, long sessions). CODE CHECK for per-level growth: GPU pools (triangle_gpu.h) - page
   pool capped 64; picture / text / feedback-result pools reuse any free entry (text: same size only, never shrinks).
