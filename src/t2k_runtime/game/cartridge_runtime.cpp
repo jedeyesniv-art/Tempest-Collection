@@ -255,9 +255,10 @@ void CartridgeRuntime::rate_watch(){
     const double shown=(watch_kinds_[0]+watch_kinds_[1]+watch_kinds_[2])/secs,display=display_millihz_/1000.;
     const bool slow=display>0 && shown<0.85*display;
     const bool say=every || (slow && (!watch_slow_ || std::chrono::duration<double>(now-watch_said_).count()>=10)) || (!slow && watch_slow_);
+    const double behind=output_.take_lateness();
     if(say){
-        std::fprintf(stderr,"pictures: %.0f/s of %.0f Hz%s - zoom %.0f, scene %.0f, plain %.0f a second; %.0f dropped as late\n",
-                     shown,display,!slow && watch_slow_?" (back to full rate)":"",watch_kinds_[0]/secs,watch_kinds_[1]/secs,watch_kinds_[2]/secs,watch_dropped_/secs);
+        std::fprintf(stderr,"pictures: %.0f/s of %.0f Hz%s - zoom %.0f, scene %.0f, plain %.0f a second; %.0f dropped as late; %.1f ms behind\n",
+                     shown,display,!slow && watch_slow_?" (back to full rate)":"",watch_kinds_[0]/secs,watch_kinds_[1]/secs,watch_kinds_[2]/secs,watch_dropped_/secs,behind);
         watch_said_=now;
     }
     watch_slow_=slow;watch_since_=now;watch_kinds_[0]=watch_kinds_[1]=watch_kinds_[2]=0;watch_dropped_=0;

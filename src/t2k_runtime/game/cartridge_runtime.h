@@ -35,6 +35,7 @@ public:
     virtual unsigned display_rate() const {return 0;}
     virtual void logic_refresh(uint64_t,unsigned) {}
     virtual bool present_at(uint64_t,unsigned) {return true;}
+    virtual double take_lateness() {return 0;}   // (collection) mean ms behind schedule since the last call
     virtual void display_picture(std::span<const uint16_t>) {}
 };
 
