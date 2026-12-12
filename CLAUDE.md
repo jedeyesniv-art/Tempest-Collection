@@ -142,4 +142,9 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   (.2026-12-12d.bak). Also seen: bonus-round lives row flickers between two places (in-between pictures lose the HUD
   anchors) - FIXED from the owner's state (372b43f: HUD rows anchored before drawing; a picture could be taken mid-row).
   Owner's Deck log after the drop-rule fix: 88-90 of 90. Exe + pdb: logs\deck_hud; play folder refreshed (.2026-12-12e.bak).
+  Long Deck run: stuck at 73-77 of 90 for minutes (12-17/s dropped), cured by a state save (logs\owner_deck70). A
+  catch-up fix (b4479df) was taken out again (owner: a hack - find the cause; they suspect a mass explosion's
+  particles). Now the rate-watch line names the worst game step / picture (CPU) and T2KN_GPU_TIMES the slowest picture
+  by stage (6a7d9f5). Exe + pdb: logs\deck_spikes; play folder refreshed (.2026-12-12f.bak). Owner to play on the
+  Deck with T2KN_GPU_TIMES=1 and say when a drop happened.
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".
