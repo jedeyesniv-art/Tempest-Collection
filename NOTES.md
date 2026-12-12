@@ -1414,6 +1414,13 @@ option like 4k; customisable buttons for the mouse; mix mouse and pad")
   = 10 lanes in one frame.
 
 
+- SAVE STATES OFF (found 2026-12-12 after the 2.0 release, chasing a level-end report): the game is then TxK-Desktop.exe,
+  which Windows loads anywhere (ASLR; 0x610000 seen), not the fixed-base TxK-Desktop.fixed.exe. The claw-step patch
+  required base 0x400000, so the mouse did nothing; the PS Vita camera's eye-offset patch and rings damping / spin compared
+  bytes holding a fixed operand (relocated there: "unexpected bytes ... left alone"); warp steering and the bonus
+  request read [0x59381c] unguarded (random memory there). Fixed: GameAddr() / GameOperand() / GameObj() in
+  txkpc_helper.cpp, every address through them; the first log line names the exe and where it loaded. Checked states
+  off and on: claw step patched, PS Vita camera, rings damping, mouse 192 counts = 3 lanes.
 ### TxK rings: what Tempest 4000 tells us (2026-12-07; owner: "is there anything we could learn from 4k to improve TxK")
 - T4K (2018, flat screen) has the same two bonus rounds as the TxK PC beta, word for word ("FLY THROUGH THE RINGS",
   "FOLLOW THE GREEN PATH", "YOU MISSED A RING", ...). Its exe is plain x86 like the beta's: a second reference beside

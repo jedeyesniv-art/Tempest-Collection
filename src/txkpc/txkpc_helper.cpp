@@ -67,6 +67,26 @@ extern "C" IMAGE_DOS_HEADER __ImageBase;
 
 namespace {
 
+// The demo's addresses (as built: base 0x400000) where the game really is. With save states on it runs the fixed-base
+// copy (TxK-Desktop.fixed.exe) at 0x400000; with them off, TxK-Desktop.exe, which Windows may load anywhere (ASLR) -
+// fixed addresses then read the wrong memory, and patched code holds relocated operands (2026-12-12: the mouse, the
+// PS Vita camera, warp / rings steering and the bonus request did nothing there, or worse).
+BYTE* GameBase() {
+  static BYTE* const base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+  return base;
+}
+uintptr_t GameAddr(uintptr_t demo) { return uintptr_t(GameBase()) + (demo - 0x400000); }
+// An absolute operand as the loaded code holds it (the loader added the same difference).
+uint32_t GameOperand(uint32_t demo) { return uint32_t(GameAddr(demo)); }
+// The game object (G = [0x59381c]), or null.
+BYTE* GameObj() {
+  __try {
+    return *reinterpret_cast<BYTE**>(GameAddr(0x59381c));
+  } __except (EXCEPTION_EXECUTE_HANDLER) {
+    return nullptr;
+  }
+}
+
 const char kDefaults[] =
     "# TxK 2015 PC beta: the collection's settings (its menu: Back on the pad).\n"
     "\n"
@@ -589,7 +609,7 @@ void WarpSteer(XINPUT_GAMEPAD& g) {
   const double dt = active ? std::min(double(now.QuadPart - last.QuadPart) / double(freq.QuadPart), 0.05) : 0.0;
   last = now;
   if (!g_warp_vita) { active = false; return; }
-  BYTE* gm = *reinterpret_cast<BYTE**>(0x59381c);
+  BYTE* gm = GameObj();
   __try {
     BYTE* c = gm ? *reinterpret_cast<BYTE**>(gm + 0x680) : nullptr;
     const bool warp = c && *reinterpret_cast<int*>(c + 0xfc) == 5 && *reinterpret_cast<BYTE**>(c + 0x1c) == gm &&
@@ -822,10 +842,11 @@ __declspec(naked) void ClawStub() {
 }
 
 void PatchClawStep() {
-  BYTE* const site = reinterpret_cast<BYTE*>(0x41a21f);
+  // (Relative to the exe's base: with save states off the game is not at 0x400000 - the mouse did nothing there
+  // until 2026-12-12. ClawMove reads only offsets from the game's own pointers.)
+  BYTE* const site = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr)) + (0x41a21f - 0x400000);
   static const BYTE kStep[9] = {0xDD, 0x43, 0x20, 0xDC, 0x43, 0x38, 0xDD, 0x5B, 0x20};
-  if (reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr)) != reinterpret_cast<BYTE*>(0x400000) ||
-      std::memcmp(site, kStep, sizeof(kStep)) != 0) {
+  if (std::memcmp(site, kStep, sizeof(kStep)) != 0) {
     Log("spinner / mouse: claw step not found - not patched\n");
     return;
   }
@@ -1004,7 +1025,7 @@ void CamLog() {
   if (every <= 0 || g_presents % every) return;
   if (reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)) != 0x400000) return;
   __try {
-    auto* g = *reinterpret_cast<BYTE**>(0x59381c);
+    auto* g = GameObj();
     if (!g) return;
     auto f = [&](BYTE* b, int o) { return *reinterpret_cast<float*>(b + o); };
     auto d = [&](BYTE* b, int o) { return *reinterpret_cast<double*>(b + o); };
@@ -1160,7 +1181,7 @@ double g_claw_centre[3] = {0, 0, 0};   // (the web's centre, for the test log)
 // In play: a level running, not paused, not the title / the game's menus (the claw margin's test, measured for it).
 bool InPlayNow() {
   auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
-  BYTE* g = *reinterpret_cast<BYTE**>(base + (0x59381c - 0x400000));
+  BYTE* g = GameObj();
   if (!g) return false;
   __try {
     return (*reinterpret_cast<uint32_t*>(g + 0x64) & 0xff) == 0 && !*reinterpret_cast<void**>(g + 0x70c8) &&
@@ -1241,7 +1262,7 @@ void __stdcall HookBonusLookAt(void* r, float a0, float a1, float a2, float a3, 
   const double eye = test_eye ? std::atof(test_eye) : g_tube_eye;
   bool path = false;
   __try {
-    BYTE* g = *reinterpret_cast<BYTE**>(0x59381c);
+    BYTE* g = GameObj();
     BYTE* b = g ? *reinterpret_cast<BYTE**>(g + 0x70c8) : nullptr;
     path = g_tube_centre && b && *reinterpret_cast<int*>(b + 0xc) == 1;
   } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -1277,7 +1298,7 @@ void __stdcall HookBonusLookAt(void* r, float a0, float a1, float a2, float a3, 
 
 void KeepClawInView(BYTE* frame, const float* view, const float* proj) {
   auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
-  BYTE* g = *reinterpret_cast<BYTE**>(base + (0x59381c - 0x400000));
+  BYTE* g = GameObj();
   if (!g) return;
   auto& ex = *reinterpret_cast<float*>(g + 0x71a0);
   auto& ey = *reinterpret_cast<float*>(g + 0x71a4);
@@ -1447,7 +1468,9 @@ void FixFollow(BYTE* base) {
 
 // Each Present: the menu's choices, the eye offset in or out.
 void ApplyCamera() {
-  static const BYTE kFsub[6] = {0xdc, 0x25, 0x10, 0x9c, 0x51, 0x00};   // fsub qword ptr [0x519c10]
+  BYTE kFsub[6] = {0xdc, 0x25, 0, 0, 0, 0};   // fsub qword ptr [0x519c10], as loaded
+  const uint32_t fsub_operand = GameOperand(0x519c10);
+  std::memcpy(kFsub + 2, &fsub_operand, 4);
   static const BYTE kNops[6] = {0x90, 0x90, 0x90, 0x90, 0x90, 0x90};
   auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
   ReadCameraSettings();
@@ -1593,11 +1616,11 @@ double g_rings_damp = 0.9;
 double g_ring_spin = 0.0004;
 // A 6-byte x87 "op qword ptr [abs]" at `at` (exe address; opcode bytes op0 op1, as made reading `demo`) pointed at `to`.
 bool RedirectFpuOperand(uintptr_t at, BYTE op0, BYTE op1, uint32_t demo, const double* to, const char* what) {
-  BYTE* p = reinterpret_cast<BYTE*>(at);
+  BYTE* p = reinterpret_cast<BYTE*>(GameAddr(at));
   BYTE want[6] = {op0, op1, 0, 0, 0, 0}, made[6] = {op0, op1, 0, 0, 0, 0};
-  const uint32_t addr = uint32_t(reinterpret_cast<uintptr_t>(to));
+  const uint32_t addr = uint32_t(reinterpret_cast<uintptr_t>(to)), loaded = GameOperand(demo);
   std::memcpy(want + 2, &addr, 4);
-  std::memcpy(made + 2, &demo, 4);
+  std::memcpy(made + 2, &loaded, 4);
   if (std::memcmp(p, want, 6) == 0) return true;
   if (std::memcmp(p, made, 6) != 0) {
     Log("%s: unexpected bytes at %08x: left alone\n", what, unsigned(at));
@@ -1611,10 +1634,10 @@ bool RedirectFpuOperand(uintptr_t at, BYTE op0, BYTE op1, uint32_t demo, const d
   return true;
 }
 void RingsVita() {
-  static const BYTE kDemo[6] = {0xdd, 0x05, 0xf0, 0x9c, 0x51, 0x00};   // fld qword ptr [0x519cf0]
-  auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
-  if (base != reinterpret_cast<BYTE*>(0x400000)) return;   // (absolute addresses: the fixed-base copy only)
-  BYTE* at = base + (0x40e49f - 0x400000);
+  BYTE kDemo[6] = {0xdd, 0x05, 0, 0, 0, 0};   // fld qword ptr [0x519cf0], as loaded
+  const uint32_t demo_operand = GameOperand(0x519cf0);
+  std::memcpy(kDemo + 2, &demo_operand, 4);
+  BYTE* at = reinterpret_cast<BYTE*>(GameAddr(0x40e49f));
   BYTE fix[6] = {0xdd, 0x05, 0, 0, 0, 0};
   const uint32_t addr = uint32_t(reinterpret_cast<uintptr_t>(&g_rings_damp));
   std::memcpy(fix + 2, &addr, 4);
@@ -1644,7 +1667,7 @@ void RingsVita() {
   static BYTE* seen = nullptr;   // the round whose own numbers are kept
   static float own[4] = {0, 0, 0, 0};
   __try {
-    BYTE* g = *reinterpret_cast<BYTE**>(0x59381c);
+    BYTE* g = GameObj();
     BYTE* b = g ? *reinterpret_cast<BYTE**>(g + 0x70c8) : nullptr;
     if (!b || *reinterpret_cast<int*>(b + 0xc) != 0) { seen = nullptr; return; }
     auto* f = reinterpret_cast<float*>(b + 0xa48);   // x top, x accel, y top, y accel
@@ -1653,7 +1676,7 @@ void RingsVita() {
       seen = b;
       const int layout = *reinterpret_cast<int*>(b + 0xa3c);
       if (layout < 0 || layout > 7) { seen = nullptr; return; }
-      const BYTE* rec = reinterpret_cast<const BYTE*>(0x50c590 + 96 * layout);
+      const BYTE* rec = reinterpret_cast<const BYTE*>(GameAddr(0x50c590) + 96 * layout);
       own[0] = float(*reinterpret_cast<const float*>(rec + 0x4c) * 10.0);
       own[1] = float(own[0] / 20.0);
       own[2] = *reinterpret_cast<const float*>(rec + 0x5c) * own[0];
@@ -1683,7 +1706,7 @@ void StartBonusRequest() {
   if (g_bonus_request < 0) return;
   const int kind = g_bonus_request;
   g_bonus_request = -1;
-  BYTE* g = *reinterpret_cast<BYTE**>(0x59381c);
+  BYTE* g = GameObj();
   if (!g || !InPlayNow()) return;
   int& counter = *reinterpret_cast<int*>(g + 0x6f50);
   counter = (counter & ~1) | kind;
@@ -2269,7 +2292,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* sc, UINT sync, UINT flags)
         const long val = (e && *e == ':') ? std::strtol(e + 1, &e, 0) : 0;
         const bool byte = e && e[0] == ':' && e[1] == '1';
         if (at == g_presents) {
-          if (BYTE* g = *reinterpret_cast<BYTE**>(0x59381c)) {
+          if (BYTE* g = GameObj()) {
             if (byte) g[off] = BYTE(val); else std::memcpy(g + off, &val, 4);
             Log("test poke: game+%x = %ld\n", off, val);
           }
@@ -2281,7 +2304,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* sc, UINT sync, UINT flags)
     // TXKPC_WARPLOG=<n> (research): every n Presents, the game's input fields and the claw's warp state.
     if (static const int wl = std::getenv("TXKPC_WARPLOG") ? std::atoi(std::getenv("TXKPC_WARPLOG")) : 0;
         wl > 0 && g_presents % wl == 0) {
-      if (BYTE* g = *reinterpret_cast<BYTE**>(0x59381c)) {
+      if (BYTE* g = GameObj()) {
         BYTE* c = *reinterpret_cast<BYTE**>(g + 0x680);
         auto F = [](BYTE* b, int o) { return *reinterpret_cast<float*>(b + o); };
         auto D = [](BYTE* b, int o) { return *reinterpret_cast<double*>(b + o); };
@@ -2296,7 +2319,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* sc, UINT sync, UINT flags)
     // TXKPC_BONUSLOG=<n> (research): every n Presents during a bonus round, the bonus object's main fields.
     if (static const int bl = std::getenv("TXKPC_BONUSLOG") ? std::atoi(std::getenv("TXKPC_BONUSLOG")) : 0;
         bl > 0 && g_presents % bl == 0) {
-      BYTE* g = *reinterpret_cast<BYTE**>(0x59381c);
+      BYTE* g = GameObj();
       BYTE* b = g ? *reinterpret_cast<BYTE**>(g + 0x70c8) : nullptr;
       if (b) {
         auto F = [](BYTE* p, int o) { return *reinterpret_cast<float*>(p + o); };
@@ -2408,7 +2431,7 @@ void Start() {
   // (TXKPC_TEST_VR=1, tests: the monitor game takes the VR pad path - VR itself needs a headset)
   g_vr_pads = (_wcsicmp(game.filename().c_str(), L"TxK-Stereo-Capture.exe") == 0 || std::getenv("TXKPC_TEST_VR")) &&
              !std::getenv("TXKPC_OFF");
-  Log("TxK PC beta helper: %ls, %s\n", game.filename().c_str(),
+  Log("TxK PC beta helper: %ls at %p, %s\n", game.filename().c_str(), static_cast<void*>(GameBase()),
       g_active ? "menu on" : g_vr_pads ? "VR: pads only" : "forwarding only");
   if (g_vr_pads) {   // (as in monitor mode: the game's import on our function, out of reach of Steam's overlay)
     void* was = nullptr;
