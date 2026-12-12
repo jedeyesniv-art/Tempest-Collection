@@ -146,5 +146,8 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   catch-up fix (b4479df) was taken out again (owner: a hack - find the cause; they suspect a mass explosion's
   particles). Now the rate-watch line names the worst game step / picture (CPU) and T2KN_GPU_TIMES the slowest picture
   by stage (6a7d9f5). Exe + pdb: logs\deck_spikes; play folder refreshed (.2026-12-12f.bak). Owner to play on the
-  Deck with T2KN_GPU_TIMES=1 and say when a drop happened.
+  Deck with T2KN_GPU_TIMES=1 and say when a drop happened. Their 20:50 bonus-tunnel drop: GPU draw stage 0.9 -> 6-9 ms
+  (logs\owner_deck2050). CAUSE: Remaster particle squares / line strips 4x their lit size -> trimmed to 0.3, same
+  texels (ace2ec0 particles, b9b794a lines; software renderer: tunnel draw 11.5 -> 4.4 ms, play 2.4 -> 1.8). Exe + pdb:
+  logs\deck_trim; play folder refreshed (.2026-12-12g.bak). Owner to check on the Deck.
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".
