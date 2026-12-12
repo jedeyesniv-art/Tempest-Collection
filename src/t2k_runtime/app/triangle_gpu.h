@@ -121,13 +121,17 @@ struct V{float2 p:POSITION;float2 uv:TEXCOORD;float4 colour:COLOR;};
 struct P{float4 p:SV_Position;float2 uv:TEXCOORD;float4 colour:COLOR;nointerpolation uint region:TEXCOORD1;};
 P vertex(V v){P o;o.p=float4(v.p,0,1);o.uv=v.uv;o.colour=v.colour;
     o.region=v.uv.x<256?0:(v.uv.x<768?1:2);return o;}
-cbuffer PhotonTransform:register(b0){float2 extent;float2 origin;float horizontal;};
+cbuffer PhotonTransform:register(b0){float2 extent;float2 origin;float horizontal;float reach;};
 struct Photon{float2 centre:POSITION;float weight:TEXCOORD;uint tint:COLOR;};
+// (collection) reach < 1: a particle's square covers only that fraction of its 256-texel block, with the same texels
+// where it does (the Remaster disc is lit only in the middle quarter: the full square drew 16x the pixels; Deck, the
+// bonus tunnel's dots: the draw stage 0.9 -> 6-9 ms a picture, owner 2026-12-12). Stars (weight < 0) keep it all.
 P photon(Photon instance,uint id:SV_VertexID){
     float2 corner=float2(id&1,id>>1);
-    float2 radius=4*abs(instance.weight)*float2(horizontal,1);
+    float k=instance.weight<0?1:reach;
+    float2 radius=4*abs(instance.weight)*k*float2(horizontal,1);
     P o;o.p=float4((instance.centre+(2*corner-1)*radius)*extent+origin,0,1);
-    o.uv=corner*255.999+float2(0,instance.weight<0?256:0);o.region=instance.weight<0?3:0;
+    o.uv=127.9995+(2*corner-1)*127.9995*k+float2(0,instance.weight<0?256:0);o.region=instance.weight<0?3:0;
     uint c=instance.tint;o.colour=float4(c>>24,(c>>16)&255,(c>>8)&255,c&255);
     return o;
 }
@@ -1349,7 +1353,11 @@ float4 pixel(float4 pos:SV_Position):SV_Target{
             context_->PSSetShader(materials.remaster?solid_ps_.Get():glow_ps_.Get(),nullptr,0);
         };
         if(!photons_.empty()){
-            const float transform[]={2.f/width,-2.f/height,(1.f+2*page.padding)/width-1,1-1.f/height,horizontal,0,0,0};
+            // (collection) the Remaster disc is lit to a quarter of the square (clamp(2-2r), r in 32 texels of 128):
+            // squares of 0.3 of it hold every lit texel. T2KN_FULL_PARTICLES=1 (tests): the full squares.
+            static const bool full=std::getenv("T2KN_FULL_PARTICLES")!=nullptr;
+            const float reach=materials.remaster && !full?.3f:1.f;
+            const float transform[]={2.f/width,-2.f/height,(1.f+2*page.padding)/width-1,1-1.f/height,horizontal,reach,0,0};
             context_->UpdateSubresource(photon_transform_.Get(),0,nullptr,transform,0,0);
             context_->VSSetConstantBuffers(0,1,photon_transform_.GetAddressOf());
             const unsigned instance_stride=sizeof(PhotonInstance);
