@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 #include "volume.h"
 
@@ -12,10 +13,15 @@ namespace audio_pace {
 namespace {
 
 constexpr double kMaxSpeed = 0.005;   // the most the playback speed is nudged (0.5%)
+// The device's own clock can run apart from ours by more than that (CrossOver on a Mac: ~1-2%, every output tried):
+// a slow correction (the drift) learns the difference, and the nudge works around it.
+constexpr double kMaxDrift = 0.03, kDriftStep = 0.00005;   // at most 3%; learnt at up to 0.3% a second
 constexpr double kStepMs = 10, kMaxMs = 120;
 constexpr uint64_t kGapNs = 150000000;   // no sound for this long = it stopped (menu, pause): prime again
 
 SDL_AudioStream* g_s = nullptr;
+SDL_AudioDeviceID g_dev = 0;   // the device, opened in its own format (0: SDL_OpenAudioDeviceStream's)
+double g_drift = 0;            // the learnt clock difference (a speed offset)
 double g_rate = 48000;
 double g_target = 0.030;     // the cushion (s)
 double g_smooth = -1;        // the queue, low-passed (s)
@@ -30,6 +36,9 @@ int g_under_seen = 0;   // g_under at the last Put
 
 double Queued() { return std::max(0, SDL_GetAudioStreamQueued(g_s)) / (g_rate * 4.0); }
 
+void Pause() { g_dev ? SDL_PauseAudioDevice(g_dev) : SDL_PauseAudioStreamDevice(g_s); }
+void Resume() { g_dev ? SDL_ResumeAudioDevice(g_dev) : SDL_ResumeAudioStreamDevice(g_s); }
+
 void SDLCALL OnAsk(void*, SDL_AudioStream*, int additional, int) {
   SDL_AddAtomicInt(&g_asks, 1);
   if (additional > 0) {
@@ -43,8 +52,28 @@ void SDLCALL OnAsk(void*, SDL_AudioStream*, int additional, int) {
 SDL_AudioStream* Open(double rate) {
   g_rate = rate;
   SDL_AudioSpec spec{SDL_AUDIO_S16, 2, int(std::lround(rate))};
-  g_s = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+  // The device is opened in its own format (Windows' mix format: 48000 Hz float, say), so SDL converts our sound
+  // itself. Opened in ours (48044 Hz 16-bit stereo), Windows converts it, and under Wine (CrossOver on a Mac) that
+  // conversion adds a fuzz on the high notes: the same sound played by Wine's winmm was clean (2026-12-12).
+  // SOUND_DEVICE=stream: the old way.
+  const char* how = std::getenv("SOUND_DEVICE");
+  SDL_AudioSpec own{};
+  if (!(how && std::strcmp(how, "stream") == 0) &&
+      SDL_GetAudioDeviceFormat(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &own, nullptr) && own.freq > 0) {
+    g_dev = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &own);
+    if (g_dev) {
+      SDL_PauseAudioDevice(g_dev);   // (primed below, as the stream's device is)
+      g_s = SDL_CreateAudioStream(&spec, &own);
+      if (!g_s || !SDL_BindAudioStream(g_dev, g_s)) {
+        if (g_s) SDL_DestroyAudioStream(g_s);
+        SDL_CloseAudioDevice(g_dev);
+        g_s = nullptr, g_dev = 0;
+      }
+    }
+  }
+  if (!g_s) g_s = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
   if (!g_s) return nullptr;
+  g_drift = 0;
   g_pace = !(std::getenv("SOUND_PACE") && std::atoi(std::getenv("SOUND_PACE")) == 0);
   g_log = std::getenv("SOUND_LOG") != nullptr;
   SDL_AudioSpec dev{};
@@ -54,9 +83,10 @@ SDL_AudioStream* Open(double rate) {
   g_target = std::max(0.030, 1.5 * period_s);
   if (const char* t = std::getenv("SOUND_TARGET_MS")) g_target = std::clamp(std::atof(t), 5.0, kMaxMs) / 1000.0;
   SDL_SetAudioStreamGetCallback(g_s, OnAsk, nullptr);
-  std::fprintf(stderr, "sound: device %d Hz, period %d frames (%.1f ms), cushion %.0f ms%s\n", dev.freq, period,
+  std::fprintf(stderr, "sound: device %d Hz %s, opened in %s, period %d frames (%.1f ms), cushion %.0f ms%s\n",
+               dev.freq, SDL_GetAudioFormatName(dev.format), g_dev ? "its own format" : "ours", period,
                period_s * 1000, g_target * 1000, g_pace ? "" : " (pacing off)");
-  if (!g_pace) SDL_ResumeAudioStreamDevice(g_s);   // (the old way: playing from the start)
+  if (!g_pace) Resume();   // (the old way: playing from the start)
   return g_s;
 }
 
@@ -79,13 +109,13 @@ void Put(const int16_t* d, size_t n) {
   g_last_put = now;
   const int under = SDL_GetAtomicInt(&g_under);
   if (fresh && !g_priming) {   // sound stopped a while (menu, pause, a long stall): let it fill before playing on
-    SDL_PauseAudioStreamDevice(g_s);
+    Pause();
     g_priming = true;
   } else if (!fresh && !g_priming && under != g_under_seen && g_target < kMaxMs / 1000.0) {
     // ran dry during play: a bigger cushion, and fill it before going on
     g_target = std::min(kMaxMs / 1000.0, g_target + kStepMs / 1000.0);
     ++g_raised;
-    SDL_PauseAudioStreamDevice(g_s);
+    Pause();
     g_priming = true;
     if (g_log) std::fprintf(stderr, "sound: ran dry, cushion now %.0f ms\n", g_target * 1000);
   }
@@ -101,7 +131,7 @@ void Put(const int16_t* d, size_t n) {
       g_priming = false;
       g_smooth = q - 0.012;
       g_under_seen = SDL_GetAtomicInt(&g_under);
-      SDL_ResumeAudioStreamDevice(g_s);
+      Resume();
     }
     return;
   }
@@ -109,7 +139,8 @@ void Put(const int16_t* d, size_t n) {
   // period) low-passed, and the speed nudged in proportion to how far it is from the target.
   g_smooth += 0.03 * (q_before - g_smooth);
   const double err = (g_smooth - g_target) / g_target;
-  const double ratio = 1.0 + std::clamp(kMaxSpeed * err, -kMaxSpeed, kMaxSpeed);
+  g_drift = std::clamp(g_drift + kDriftStep * std::clamp(err, -1.0, 1.0), -kMaxDrift, kMaxDrift);
+  const double ratio = 1.0 + g_drift + std::clamp(kMaxSpeed * err, -kMaxSpeed, kMaxSpeed);
   if (std::fabs(ratio - g_ratio) > 0.0001) {
     g_ratio = ratio;
     SDL_SetAudioStreamFrequencyRatio(g_s, float(ratio));
@@ -123,9 +154,9 @@ void Tick() {
   if (g_log_at) {
     const double ms = 1000.0 / (g_rate * 4);
     std::fprintf(stderr,
-                 "sound: under %d (%.1f ms), asks %d, dropped %d, queued %.1f..%.1f ms, cushion %.0f ms, speed %+.2f%%%s\n",
+                 "sound: under %d (%.1f ms), asks %d, dropped %d, queued %.1f..%.1f ms, cushion %.0f ms, speed %+.2f%% (drift %+.2f%%)%s\n",
                  SDL_SetAtomicInt(&g_under, 0), SDL_SetAtomicInt(&g_under_bytes, 0) * ms, SDL_SetAtomicInt(&g_asks, 0),
-                 g_dropped, g_qmin > 1e8 ? 0 : g_qmin * 1000, g_qmax * 1000, g_target * 1000, (g_ratio - 1) * 100,
+                 g_dropped, g_qmin > 1e8 ? 0 : g_qmin * 1000, g_qmax * 1000, g_target * 1000, (g_ratio - 1) * 100, g_drift * 100,
                  g_priming ? " (priming)" : "");
     g_under_seen = 0;
   }
@@ -135,7 +166,8 @@ void Tick() {
 
 void Close() {
   if (g_s) SDL_DestroyAudioStream(g_s);
-  g_s = nullptr;
+  if (g_dev) SDL_CloseAudioDevice(g_dev);
+  g_s = nullptr, g_dev = 0;
 }
 
 }  // namespace audio_pace

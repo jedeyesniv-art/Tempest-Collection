@@ -1769,6 +1769,14 @@ aarch64 + DXVK 2.7.1, v1.6.5)
 - The first launch of a freshly built exe sits ~25 s before its first frame (scanner?) - not a bug of ours.
 - "Effects cut each other off": not settled - the Imagitec synth's voice priorities (sfx_pri, fox / PLAYFX2) are the
   original game's; compare with a BigPEmu recording of the same moment before blaming the emulation.
+- CROSSOVER FUZZ (2026-12-12, a Mac player; DRAFT FIX, not yet built): both T2Ks play with an intermittent fuzz on the
+  high notes under CrossOver (any output: AirPods, wired). Clean when played on the Mac: the headless --wav, the same
+  with our gain + limiter, and with simulated frame drops; and clean through Wine's winmm (Python's winsound in the
+  bottle). So it comes from SDL's device as opened by SDL_OpenAudioDeviceStream in our format (48044 Hz s16): Wine
+  converts it. Fix: audio_pace opens the device in its own format (SDL_GetAudioDeviceFormat, SDL converts);
+  SOUND_DEVICE=stream = the old way. Also seen there: the device's clock ~1-2% off ours (asks 97-101 a second), the
+  0.5% nudge pinned and a frame dropped about every second - now a learnt drift (up to 3%, "drift" in SOUND_LOG).
+  Native T2K now uses audio_pace too (it had no cushion at all). T3K shares audio_pace, so it gets both.
 - Sample table for later native sound: mwenge's book "Tempest vs Tempest" pp. 302-305 (samtab $9AC800: 40-byte
   entries, name / priority / period / start / length / loop).
 

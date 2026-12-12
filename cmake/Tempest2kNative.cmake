@@ -30,7 +30,7 @@ target_compile_definitions(t2kn_vlm PRIVATE _CRT_SECURE_NO_WARNINGS _USE_MATH_DE
 
 add_executable(t2k_native WIN32 src/t2k_runtime/app/collection/main.cpp src/t2k_runtime/app/collection/collection_menu.cpp
   src/t2k_runtime/app/collection/collection_crt.cpp
-  src/settings.cpp src/volume.cpp src/runlog.cpp src/menu.cpp src/pixfont.cpp src/controls.cpp src/pads.cpp
+  src/settings.cpp src/volume.cpp src/audio_pace.cpp src/runlog.cpp src/menu.cpp src/pixfont.cpp src/controls.cpp src/pads.cpp
   src/crt_menu.cpp res/t2k.rc)
 # Debug information in a .pdb beside the exe (no cost when running; the packaging copies the exe only): names for
 # crash reports.

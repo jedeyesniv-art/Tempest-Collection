@@ -188,7 +188,8 @@ struct Collection : Window {
             interleaved.push_back(sample.left);
             interleaved.push_back(sample.right);
         }
-        volume::Put(stream,interleaved.data(),interleaved.size());
+        audio_pace::Put(interleaved.data(),interleaved.size());   // (through volume::Put)
+        audio_pace::Tick();
         t2k_vlm::layer().push(interleaved.data(),samples.size(),mix_rate);   // (collection) T2.5K: the light synth hears T2K
     }
     CollectionCrt crt;

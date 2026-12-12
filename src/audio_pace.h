@@ -19,8 +19,8 @@
 
 namespace audio_pace {
 
-// Opens the default playback device for interleaved 16-bit stereo at rate (the core's, e.g. 48043.6 Hz). nullptr if
-// there is no device.
+// Opens the default playback device (in its own format, SDL converting) for interleaved 16-bit stereo at rate (the
+// core's, e.g. 48043.6 Hz). nullptr if there is no device. Also used by the native T2K (t2k_native).
 SDL_AudioStream* Open(double rate);
 
 // Queues one emulated frame's sound (n interleaved samples) through volume::Put.
