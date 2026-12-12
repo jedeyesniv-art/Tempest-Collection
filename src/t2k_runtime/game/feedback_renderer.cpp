@@ -1,3 +1,5 @@
+#include <cstdio>
+#include <cstdlib>
 #include "feedback_renderer.h"
 #include "native_buffers.h"
 #include "feedback_pass.h"
@@ -143,11 +145,19 @@ void render_scale_rotate(GameMemory&m,GameAddress fb,bool history){
  m.issue_blit(BlitTransfer::CopyPixels,width,height);
 
  const FeedbackWalk walk{x,y,incx,incy,stepx+width*incx,stepy+width*incy};
+ if(static const bool log=std::getenv("T2KN_AFFINE_LOG")!=nullptr;log){   // (research: which scale / rotate calls miss the GPU)
+    static unsigned n=0;
+    if(n++<40)std::fprintf(stderr,"affine: w %u h %u dx %u dy %u src %u/%u dst %u/%u history %d from %06x to %06x delta %06x\n",
+        unsigned(width),unsigned(height),unsigned(dx),unsigned(dy),unsigned(src.width),unsigned(src.bytes),unsigned(dst.width),
+        unsigned(dst.bytes),int(history),unsigned(p[0]),unsigned(fb),unsigned(p[9]&0xffffffu));
+ }
  const auto raw_delta=p[9]&0xffffffu;
  const auto delta=int64_t(raw_delta&0x800000u?int32_t(raw_delta|0xff000000u):int32_t(raw_delta));
  if(history && width==384 && dx==0 && dy==0 && src.bytes==2 && src.width==384 && dst.width==384){
     const FeedbackMap map{int32_t(incx)/65536.,int32_t(incy)/65536.,int32_t(x)/65536.,int32_t(y)/65536.,delta/65536.,int32_t(walk.row_x),int32_t(walk.row_y)};
-    if(m.history_pass(p[0],fb,height,map))return;
+    const bool done=m.history_pass(p[0],fb,height,map);
+    if(static const bool log=std::getenv("T2KN_AFFINE_LOG")!=nullptr;log){static unsigned n=0;if(n++<40)std::fprintf(stderr,"affine: history pass %s\n",done?"on the GPU":"refused");}
+    if(done)return;
  }
  if(m.native_buffers && src.bytes==2 && src.width==384 && dst.width==384 &&
     m.native_buffers->affine(m,p[0],fb,width,height,dx,dy,walk,int(delta)))return;

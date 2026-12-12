@@ -1966,6 +1966,15 @@ classifier (downloaded code) - ask the owner before trying again.
   WRONG FIRST GUESS: an "offset" (CRY add) blend - the stack sampler named composite; a counter per branch showed
   the real branch. Lesson: tag the callers (return address in resolve) before building a fix.
 
+- PLAYER REPORT 2026-12-12 (Deck, 30 fps): "on finishing a warp stage the Excellent! results screen slows to a crawl;
+  not in the emulated Jaguar version". The end-of-bonus spin = owner's state logs\owner_celeb\celeb.state (NOT
+  owner_exc = an in-level powerup Excellent). Its zoom is scale/rotate 384x240, dx dy 0, history 1, pages 100000 <->
+  134800 (T2KN_AFFINE_LOG=1 logs the calls and the path): Enhanced + Remaster = history_pass on the GPU; ORIGINAL
+  (t2k_enhanced=0, no feedback shader) = refused -> CPU walk. On this PC at 1280x800 all three hold the refresh; the
+  game step (session) 0.3 - 0.9 ms in Original, under 1 ms in Remaster. Not reproduced; the owner's own Deck run of
+  12-09 had this screen at ~70. Needs the player's setup (graphics mode, CRT, docked resolution, version, log with
+  T2KN_FRAMETIMES=1). T2KN_SET=0.1:t2k_enhanced=N switches the mode for a test run.
+
 ## Recipes and lessons
 
 ### Porting recipe (learned on Tempest 2000, 2026-11-09; for Defender 2000 and later)
