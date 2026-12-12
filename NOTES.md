@@ -2030,6 +2030,15 @@ classifier (downloaded code) - ask the owner before trying again.
   128 of 512 texels across) trimmed to 0.3 with the same texels. Software renderer, draw stage both trims vs none: play
   (owner_deck70 slot 2) 2.4 -> 1.8 ms, bonus tunnel (owner_deck2050 slot 4) 11.5 -> 4.4 ms. Side-by-side pictures of
   both scenes: no visible change. Enhanced (glow texture, lit to the edge) and stars keep full sizes.
+  OWNER'S LONG DECK RUN on 2.0.2 (logs\owner_deck_long: log + slot 1 = the bonus tunnel, 22:11): (1) stretches at
+  72-77 of 90, 13-17/s dropped, 16-20 ms behind, GPU only ~5-7 ms (draw 0.5-2), game step < 10 ms - PACING, cured by
+  each save (its stall > 100 ms resets the schedule). (2) ~20 s at 45-47/s "plain" pictures with GPU "erase" 10-16 ms
+  (up to 31). From slot 1 (T2KN_ERASE_LOG research, not kept): the tunnel erases 1 small rect a call (~300 calls/s),
+  but after it (Superzapper-recharge / level start) and at a death ~350 erase calls a second clear the WHOLE WIDTH,
+  rows 0-240 (PageRect viewport_width), on the page and its sub-pages (light pages at scale 2 among them) - each a
+  ClearView. Cheap on Windows / WARP (erase 0.09 ms); on the Deck (DXVK: ClearView with rects -> separate clears)
+  apparently 10-16 ms. Page::bottom is not kept for sub-pages (light page drawn in TriangleGpu::draw), so it can't
+  tell an empty page. Not fixed yet.
 - PLAYER REPORT 2026-12-12 (LCD Deck): "after five or six normal stages the game and launcher freeze; force-quit".
   Owner never saw it (PC + Deck, long sessions). CODE CHECK for per-level growth: GPU pools (triangle_gpu.h) - page
   pool capped 64; picture / text / feedback-result pools reuse any free entry (text: same size only, never shrinks).
