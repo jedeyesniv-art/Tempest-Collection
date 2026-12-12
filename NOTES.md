@@ -2026,6 +2026,10 @@ classifier (downloaded code) - ask the owner before trying again.
   the CRT++ light page. FIX (ace2ec0): the photon VS trims the square to `reach` 0.3 with the same texels (stars,
   weight < 0, keep the full square); T2KN_FULL_PARTICLES=1 = old. Software renderer, slot 4: draw 10-13 -> 4.2-4.4 ms.
   Pixels identical by construction (the dropped pixels read 0); WARP screenshots can't show it (runs differ by timing).
+  LINES too (b9b794a): a line's strip and caps (append() in TriangleGpu::draw, disc texture regions 1 / 2: lit within
+  128 of 512 texels across) trimmed to 0.3 with the same texels. Software renderer, draw stage both trims vs none: play
+  (owner_deck70 slot 2) 2.4 -> 1.8 ms, bonus tunnel (owner_deck2050 slot 4) 11.5 -> 4.4 ms. Side-by-side pictures of
+  both scenes: no visible change. Enhanced (glow texture, lit to the edge) and stars keep full sizes.
 - PLAYER REPORT 2026-12-12 (LCD Deck): "after five or six normal stages the game and launcher freeze; force-quit".
   Owner never saw it (PC + Deck, long sessions). CODE CHECK for per-level growth: GPU pools (triangle_gpu.h) - page
   pool capped 64; picture / text / feedback-result pools reuse any free entry (text: same size only, never shrinks).
