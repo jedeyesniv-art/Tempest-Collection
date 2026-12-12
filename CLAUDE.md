@@ -110,4 +110,8 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
 - 2026-12-12 (later): TxK spinner / mouse - PC beta (helper: claw step patched at 0x41a21f) and PS Vita (host writes the
   claw in guest memory each frame); top speed or Unlocked, 5 bindable mouse buttons, with the pad. NOTES.md "TxK
   spinner / mouse". Scripted checks pass; owner to try by hand; play folder refreshed (txk.exe + txkpc helper, .2026-12-12.bak).
+- 2026-12-12 (last): defaults - mouse top speed Unlocked (TxK PC / Vita, T4K), T3K gameplay + level-end travel 20
+  ticks/s (owner's own t3k_settings.txt still has 22: theirs to change); TEMPEST 2500 launcher art (neon cover + logo,
+  tools/t2500_art.py), title "TEMPEST 2500, OR SPACE HORSE". Play folder refreshed with all of it (.2026-12-12b.bak;
+  art\t2500*.png new).
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".
