@@ -77,7 +77,9 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
 ## Where we are (2026-12-11)
-- Released: v1.7.3 (2026-12-07). NEXT: **2.0**. Unreleased since then: native T2K (Frogacuda's port, his v3 + our
+- Released: **v2.0.0 (2026-12-12)** (native T2K default, TEMPEST 2500 "or Space Horse", spinner / mouse everywhere;
+  README "2.0 highlights"; YouTube thumbnail art\youtube\ via tools/youtube_thumbnail.py). Before it v1.7.3 (2026-12-07).
+  Was NEXT then: 2.0. Unreleased since then: native T2K (Frogacuda's port, his v3 + our
   fixes; now the launcher's DEFAULT T2K, Remaster graphics by default - t2k_version / t2k_enhanced defaults, players who
   chose keep theirs), TEMPEST 2500 (native T2K + native VLM-1; needs game\VirtualLightMachine.jag, player-supplied from
   github.com/mwenge/vlm/releases, never shipped - launcher help, README and the release texts say so), T4K spinner /
