@@ -1367,6 +1367,27 @@ emulator) work for T2K? First answer: YES for the 68K game logic - the first por
   Verified: lr ramps 0.073 -> 0.45 over 14 frames, 2-frame ease; aim up -> top lane, left -> left lane.
   Open webs are not verified yet.
 
+### TxK PC beta: level-end shatter / enemy explosions, unlock cheat (2026-12-12, after 2.0)
+- Player report: "the web shatter at level end is bugged, the web fills come back in; some enemies (the Ox heads) don't
+  explode, their heads linger". Frogacuda has handed the PC beta to us (owner): polish what the 2015 build left
+  unfinished if we can, else leave it.
+- Seen (scripted level 1, TXKPC_TEST_DESKTOP=640x360 shots): PS Vita = the web flashes, its fill breaks into orange 3D
+  shards flying out, the web is gone, stars, warp. PC beta = the fill breaks into small dots, then the solid fill is
+  back while the camera flies down the tube. Same with every helper option "as made", save states off, 60 or 75 ticks.
+- Code (sounds are played by their place in Assets\NeonResources.xml: websmash 13, spaceox 45, moowarn 68,
+  shipexplosion 40, kaboom 72; players 0x476da0 / 0x476e70, ecx = sound; wrapper 0x401470): level end = claw routine
+  0x419b40 (state 3, two 0x158 objects vtable 0x50cf98 into G+0x690, the web smash 0x4767c0 on G+0x940, websmash).
+  The PS Vita's is 0x81022368 (same shape; its smash 0x81065514 on G+0x2088). Both smashes loop 11 slices x lanes and
+  spawn shards: PC 0xe8-byte objects (ctor 0x449cc0, vtable +8 init) into the list G+0x6acc (head +4, next +0x10);
+  Vita 0x81050c66 into G+0x7aa4. The smash clears the web's "intact" flag (PC G+0x201d = G+0x940+0x16dd, set again at
+  0x473248 in 0x473010, read by the web drawing 0x4756b0 at 0x475892). The G+0x6acc list is the general shard /
+  particle list (enemy explosions too). TXKPC_SHATTERLOG=n logs flag / claw state / list length.
+- Owner's level-end state: logs\txm\owner\owner_levelend.state (copy of the play folder's txkpc slot 1).
+- CHEAT "Unlock all levels" (menu CHEATS, txkpc_unlock_levels): the limit store at 0x438621 = 99 (levels 1 - 100;
+  level 100 "CAPRICIOUS OX" exists and plays); an unreached level (lives - 1 = -1 at G+0x7530 + 4 * level) begins with
+  level 1's lives, substituted where it is read (0x4314cc start, 0x43678e "BEGIN WITH n LIVES"), never written: the
+  save keeps only what was reached. TXKPC_TEST_POKE=..:789c:N picks level N+1 in the select (tests).
+
 ### TxK spinner / mouse (2026-12-12; owner: "add mouse support to TxK ... PC for sure, vita if we can; the unlocked
 option like 4k; customisable buttons for the mouse; mix mouse and pad")
 - PC BETA (src\txkpc\txkpc_helper.cpp, "spinner / mouse"): the claw update 0x419f12 adds velocity (claw+0x38) to the

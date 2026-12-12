@@ -541,6 +541,9 @@ void InstallMenu() {
   }
   p.Header("CONTROLS");
   p.Binds();
+  p.Header("CHEATS");
+  // (PatchLevelSelect: levels you haven't reached begin with 3 lives; your save keeps only the levels really reached)
+  p.Choice("Unlock all levels (level select)", "txkpc_unlock_levels", {"0", "1"}, {"Off", "On: all 100"});
   p.Header("TEST (DURING PLAY)");
   p.Button("Start a bonus round: rings", kBonusRingsAction);
   p.Button("Start a bonus round: green path", kBonusPathAction);
@@ -1500,15 +1503,75 @@ void ApplyCamera() {
 // lives (no lives shown, 1-ups seemingly lost; a player's report, 2026-12-05). That store becomes "limit - 1": the
 // loop stops ON the first level not reached (measured: a save with levels 1-3 offered level 4, "0 lives"), so the
 // furthest level reached is the last one offered (none reached past level 1: level 1 only).
+// CHEAT "Unlock all levels" (owner, 2026-12-12: to reach the Ox levels): the limit store becomes 99 (selection is
+// 0-based: levels 1 - 100; measured: level 100 "CAPRICIOUS OX" exists and plays), and a level not reached (lives - 1
+// = -1 in the array) begins with level 1's lives - read in place at the game's start (0x4314cc) and in the select's
+// "BEGIN WITH n LIVES" (0x43678e), never written: the save keeps only what was really reached, and the cheat off is
+// the game as before. Its start bonus stays the game's (0 for a level never reached).
+bool g_unlock_all = false;
+__declspec(naked) void UnlockLivesEax() {   // at 0x4314cc: mov eax, [esi+eax*4+0x7530]
+  __asm {
+    mov eax, dword ptr [esi + eax*4 + 0x7530]
+    test eax, eax
+    jns done
+    cmp byte ptr [g_unlock_all], 0
+    je done
+    mov eax, dword ptr [esi + 0x7534]
+  done:
+    ret
+  }
+}
+__declspec(naked) void UnlockLivesEcx() {   // at 0x43678e: mov ecx, [esi+eax*4+0x7530]
+  __asm {
+    mov ecx, dword ptr [esi + eax*4 + 0x7530]
+    test ecx, ecx
+    jns done
+    cmp byte ptr [g_unlock_all], 0
+    je done
+    mov ecx, dword ptr [esi + 0x7534]
+  done:
+    ret
+  }
+}
+// The 7-byte mov at `at` (the demo's bytes `demo`) becomes a call to `stub` + 2 NOPs (flags: the next instructions
+// set their own - a cmp at 0x4314d9, inc at 0x436795).
+bool CallPatch7(uintptr_t demo_at, const BYTE (&demo)[7], void* stub, const char* what) {
+  BYTE* at = reinterpret_cast<BYTE*>(GameAddr(demo_at));
+  BYTE fix[7] = {0xe8, 0, 0, 0, 0, 0x90, 0x90};
+  const int32_t rel = int32_t(reinterpret_cast<BYTE*>(stub) - (at + 5));
+  std::memcpy(fix + 1, &rel, 4);
+  if (std::memcmp(at, fix, 7) == 0) return true;
+  if (std::memcmp(at, demo, 7) != 0) {
+    Log("%s: unexpected bytes at %08x: left alone\n", what, unsigned(demo_at));
+    return false;
+  }
+  DWORD old;
+  if (!VirtualProtect(at, 7, PAGE_EXECUTE_READWRITE, &old)) return false;
+  std::memcpy(at, fix, 7);
+  VirtualProtect(at, 7, old, &old);
+  FlushInstructionCache(GetCurrentProcess(), at, 7);
+  return true;
+}
 void PatchLevelSelect() {
   static const BYTE kDemo[10] = {0xc7, 0x86, 0x8c, 0x73, 0x00, 0x00, 0x11, 0x00, 0x00, 0x00};   // mov [esi+738c], 11h
   static const BYTE kFix[10] = {0xff, 0x8e, 0x8c, 0x73, 0x00, 0x00, 0x90, 0x90, 0x90, 0x90};    // dec [esi+738c]
-  static const bool all = std::getenv("TXKPC_TEST_ALL_LEVELS") != nullptr;   // (tests: the demo's 17 levels)
-  if (all) return;
-  auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
-  BYTE* at = base + (0x438621 - 0x400000);
-  if (std::memcmp(at, kFix, 10) == 0) return;
-  if (std::memcmp(at, kDemo, 10) != 0) {   // not the demo's code: leave it
+  static const BYTE kAll[10] = {0xc7, 0x86, 0x8c, 0x73, 0x00, 0x00, 0x63, 0x00, 0x00, 0x00};    // mov [esi+738c], 63h
+  static const bool test_all = std::getenv("TXKPC_TEST_ALL_LEVELS") != nullptr;   // (tests: the demo's 17 levels)
+  if (test_all) return;
+  g_unlock_all = settings::Num("txkpc_unlock_levels", 0) != 0;
+  static bool hooked = false;
+  if (!hooked) {
+    hooked = true;
+    static const BYTE kStart[7] = {0x8b, 0x84, 0x86, 0x30, 0x75, 0x00, 0x00};
+    static const BYTE kShow[7] = {0x8b, 0x8c, 0x86, 0x30, 0x75, 0x00, 0x00};
+    const bool a = CallPatch7(0x4314cc, kStart, reinterpret_cast<void*>(&UnlockLivesEax), "unlock: start lives");
+    const bool b = CallPatch7(0x43678e, kShow, reinterpret_cast<void*>(&UnlockLivesEcx), "unlock: shown lives");
+    Log("level select: unreached levels' lives hooked (%d / %d)\n", int(a), int(b));
+  }
+  BYTE* at = reinterpret_cast<BYTE*>(GameAddr(0x438621));
+  const BYTE* want = g_unlock_all ? kAll : kFix;
+  if (std::memcmp(at, want, 10) == 0) return;
+  if (std::memcmp(at, kDemo, 10) != 0 && std::memcmp(at, g_unlock_all ? kFix : kAll, 10) != 0) {   // not ours / the demo's
     static bool told = false;
     if (!told) Log("level select: unexpected bytes at 00438621: left alone\n");
     told = true;
@@ -1516,10 +1579,10 @@ void PatchLevelSelect() {
   }
   DWORD old;
   if (!VirtualProtect(at, 10, PAGE_EXECUTE_READWRITE, &old)) return;
-  std::memcpy(at, kFix, 10);
+  std::memcpy(at, want, 10);
   VirtualProtect(at, 10, old, &old);
   FlushInstructionCache(GetCurrentProcess(), at, 10);
-  Log("level select: only levels reached (the demo's 17 taken out, limit - 1)\n");
+  Log("level select: %s\n", g_unlock_all ? "all 100 levels (cheat)" : "only levels reached (the demo's 17 taken out, limit - 1)");
 }
 
 // ---- bonus round failure message (2026-12-07; a player: rings say "YOU STRAYED FROM THE GREEN PATH", the path says
@@ -2231,6 +2294,34 @@ void RunMenu(IDXGISwapChain* sc, UINT sync, ID3D11Texture2D* bb_first) {
   Log("menu closed after %.1f s\n", (SDL_GetTicksNS() - t0) / 1e9);
 }
 
+// TXKPC_SHATTERLOG (research): see the comment inside.
+void ShatterLog() {
+  // TXKPC_SHATTERLOG=<n> (research, 2026-12-12: the level-end web shatter): every n Presents, when they change, the
+  // web's "intact" flag (G+0x201d: cleared by the smash 0x4767c0, its fill drawn only while set), the claw's state
+  // and the length of the shard list the smash fills (head G+0x6ad0, next at +0x10).
+  if (static const int sl = std::getenv("TXKPC_SHATTERLOG") ? std::atoi(std::getenv("TXKPC_SHATTERLOG")) : 0;
+      sl > 0 && g_presents % sl == 0) {
+    __try {
+      if (BYTE* g = GameObj()) {
+        BYTE* c = *reinterpret_cast<BYTE**>(g + 0x680);
+        const int state = c ? *reinterpret_cast<int*>(c + 0xfc) : -1;
+        int shards = 0;
+        for (BYTE* s = *reinterpret_cast<BYTE**>(g + 0x6ad0); s && shards < 100000; s = *reinterpret_cast<BYTE**>(s + 0x10))
+          ++shards;
+        static int last[3] = {-2, -2, -2};
+        const int now[3] = {g[0x201d], state, shards};
+        if (std::memcmp(now, last, sizeof(now)) != 0) {
+          Log("shatter %llu: web intact %d, claw state %d, shards %d\n", (unsigned long long)g_presents, now[0], now[1],
+              now[2]);
+          std::memcpy(last, now, sizeof(now));
+        }
+      }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+  }
+}
+
+
 HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* sc, UINT sync, UINT flags) {
   static bool first = true;
   if (first) {
@@ -2301,6 +2392,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* sc, UINT sync, UINT flags)
         if (s) ++s;
       }
     }
+    ShatterLog();
     // TXKPC_WARPLOG=<n> (research): every n Presents, the game's input fields and the claw's warp state.
     if (static const int wl = std::getenv("TXKPC_WARPLOG") ? std::atoi(std::getenv("TXKPC_WARPLOG")) : 0;
         wl > 0 && g_presents % wl == 0) {
