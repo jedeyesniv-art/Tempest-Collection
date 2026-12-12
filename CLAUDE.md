@@ -106,5 +106,5 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
 - 2026-12-12: owner's Steam Controller under Steam Input: T4K mouse buttons dead (Steam diverts our XInputGetState
   export: the game's import now on an internal function, scripted Steam-like test passes) and the launcher lost the pad
   after T4K (SDL never re-scans Steam's returned virtual XInput pad: now polled). NOTES.md "T4K spinner / mouse". Owner
-  to try both; play folder refreshed with them (launcher + T4K helper DLLs, .2026-12-12.bak).
+  OWNER-VERIFIED both the same day; play folder refreshed with them (launcher + T4K helper DLLs, .2026-12-12.bak).
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".

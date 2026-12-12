@@ -1511,7 +1511,8 @@ aarch64 + DXVK 2.7.1, v1.6.5)
   game runs and handed back with no WM_DEVICECHANGE; SDL 3.4 re-scans only on those (SDL_windowsjoystick.c: its XInput
   slot poll runs only when the notification window fails). FIX: launcher RedetectReturnedPads - XInputGetCapabilities
   on slots 0-3 once a second; a slot that comes back -> SDL gamepad subsystem quit + init, every pad opened again
-  (stderr "launcher: XInput pad back"). Not reproducible here without pressing the controller: owner to try.
+  (stderr "launcher: XInput pad back"). OWNER-VERIFIED 2026-12-12 (Steam Controller): mouse buttons in T4K and the
+  launcher's pad after quitting both work.
   The scripted mdx= steps skip the window path - test real input with SendInput (scratchpad mousemove.ps1; the
   INPUT struct is 40 bytes on x64) or by hand. Owner then swiped during a test run: claw moved (fixed).
 - TOP SPEED SETTING (owner, same evening): launcher "  Top speed" t4k_mouse_speed 15 / 30 / 45 (default) / 60 / 90
