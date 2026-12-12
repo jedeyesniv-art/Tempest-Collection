@@ -2018,6 +2018,14 @@ classifier (downloaded code) - ask the owner before trying again.
   catch up once (at most every 10 s; "pictures: caught up N ms behind schedule"; T2KN_NO_CATCH_UP=1 = without). The
   rate-watch line now ends "N ms behind" (mean lateness). PC: after a state load play sat 11.6 ms behind (122 of 122
   late, none dropped) -> caught up -> 0.0 ms behind. The 14 ms test step stays noisy here (the PC can't keep up then).
+  Owner: the catch-up is a hack, find the cause -> taken out (6a7d9f5); the rate-watch line names the worst game step
+  and picture (CPU) and T2KN_GPU_TIMES the slowest picture by stage. DECK RUN (logs\owner_deck2050: log + slot 4 saved
+  in the drop): in the bonus tunnel the GPU "draw" stage went 0.9 -> 6-9 ms a picture (slowest 12-18; 90 Hz = 11.1),
+  everything else flat (CRT 2.5, scan < 1). CAUSE: a Remaster particle is a disc texture (clamp(2-2r), r in 32 texels)
+  on a square of 256 texels: lit only in the middle quarter each way - 16x the pixels, drawn into the page and again into
+  the CRT++ light page. FIX (ace2ec0): the photon VS trims the square to `reach` 0.3 with the same texels (stars,
+  weight < 0, keep the full square); T2KN_FULL_PARTICLES=1 = old. Software renderer, slot 4: draw 10-13 -> 4.2-4.4 ms.
+  Pixels identical by construction (the dropped pixels read 0); WARP screenshots can't show it (runs differ by timing).
 - PLAYER REPORT 2026-12-12 (LCD Deck): "after five or six normal stages the game and launcher freeze; force-quit".
   Owner never saw it (PC + Deck, long sessions). CODE CHECK for per-level growth: GPU pools (triangle_gpu.h) - page
   pool capped 64; picture / text / feedback-result pools reuse any free entry (text: same size only, never shrinks).
