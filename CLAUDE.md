@@ -157,4 +157,7 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
 - 2026-12-12 (late): native T2K level select (owner): highest levels kept between runs (userdata t2k_native_levels.txt;
   the Jaguar reset them to 15 after every attract demo), 5x scrolling (flash only where the scroll stops), down at
   level 1 -> the top (bd30d55). Exe + pdb: logs\deck_levels; play folder refreshed (.2026-12-12i.bak). Owner to try.
+- 2026-12-12 (late): T3K player report - Infinite lives cheat dead (wrote the Nuance-era lives word) and no score on the
+  game-over screen (digit loop advanced on 60 Hz boundaries only) - both fixed (8bb562d); play folder refreshed
+  (t3k.exe .2026-12-12.bak). Owner to try by hand.
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".
