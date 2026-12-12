@@ -124,4 +124,8 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   Play folder refreshed (txk.exe + txkpc helper, .2026-12-12c/d.bak). Then an Ox-heads patch that turned
   out to remove the Ox's HORNS (flying obstacles, owner) - replaced by "Ox death": the Ox's 500-frame dying state
   (0x467a60) ended at once, as the Vita; owner OK (Ox gone after burst). Level-end web fix corrected (shatter shows, only the pop-back hidden), OWNER-VERIFIED on levels 1 + 34; helper refreshed (.2026-12-12g.bak). Then bugger death fixed the same way (levels 13, 21, 28, 37, 38, 78, 79, 96, 98; owner OK); flower ghost dying state ended too, then beamer + boulder (menu "Enemy deaths"; owner to try); helper refreshed (.2026-12-12j.bak).
+- 2026-12-12 (late): native T2K Deck report (2.0, Remaster: end-of-bonus Excellent at 30 fps; not reproduced here). The
+  in-between zoom pictures (present_history) are now dropped for the rest of a zoom screen when they can't keep up
+  (owner's choice); NOTES.md "PLAYER REPORT 2026-12-12". Play folder refreshed (t2k_native .2026-12-12.bak); owner to
+  try on the Deck.
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".
