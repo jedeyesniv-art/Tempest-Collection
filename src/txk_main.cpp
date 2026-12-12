@@ -538,6 +538,21 @@ void ClosePerf(FILE* out) {
 // claw to the lane's centre itself, as it does after the stick.
 double g_mouse_travel = 0;
 float g_mouse_last_tick = -1;
+
+// CHEAT "Unlock all levels" (owner, 2026-12-12; as the PC beta's): the level select's limit (0-based, int G+0x80ac;
+// set from the reached levels on entering the select, eboot 0x81033d5c) is kept at 99 = level 100. The save keeps
+// only what was really reached (the lives table G+0x8250 is not touched); measured: a level not reached (level 100
+// "CAPRICIOUS OX") starts and plays with spare lives. The selected level is G+0x7c94 (tests: --poke it).
+void UnlockLevels() {
+  static auto rd = reinterpret_cast<ReadFn>(lr::CoreProc("llama_vita_read"));
+  static auto wr = reinterpret_cast<WriteFn>(lr::CoreProc("llama_vita_write"));
+  if (!rd || !wr || settings::Num("txk_unlock_levels", 0) == 0) return;
+  constexpr uint32_t kLimit = 0x810E4890 + 0x80ac;
+  int32_t limit = -1;
+  if (rd(kLimit, &limit, 4) != 4 || limit < 0 || limit >= 99) return;   // (not set up yet / already)
+  const int32_t all = 99;
+  wr(kLimit, &all, 4);
+}
 void MouseClaw(double counts, int frames) {
   static auto rd = reinterpret_cast<ReadFn>(lr::CoreProc("llama_vita_read"));
   static auto wr = reinterpret_cast<WriteFn>(lr::CoreProc("llama_vita_write"));
@@ -867,6 +882,7 @@ int main(int argc, char** argv) {
                          pk.bytes.size());
       lr::RunFrame();
       MouseClaw(scripted_dx(f), 1);
+      UnlockLevels();
       if (perf) LogPerf(perf, f, t0, 0);
       PatchPrompts(f);
       auto& au = lr::Audio();
@@ -1095,6 +1111,7 @@ int main(int argc, char** argv) {
                         SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX), SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY));
       lr::RunFrame();
       MouseClaw(k == 0 ? double(mouse_dx) + scripted_dx(int(frame)) : scripted_dx(int(frame)), 1);
+      UnlockLevels();
       if (k == 0) mouse_dx = 0;
       if (perf) LogPerf(perf, frame, perf_t0, last_present_ns);
       ++frame;

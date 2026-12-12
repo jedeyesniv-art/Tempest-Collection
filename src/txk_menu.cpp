@@ -85,6 +85,9 @@ void Install(bool from_launcher) {
         ->def_value = kMouseDefaults[i];
     p.items.back().when = mouse_on;
   }
+  p.Header("CHEATS");
+  // (txk_main UnlockLevels: the level select offers all 100 levels; the save is untouched)
+  p.Choice("Unlock all levels (level select)", "txk_unlock_levels", {"0", "1"}, {"Off", "On: all 100"});
   p.Header("PICTURE");
   p.Button("Fullscreen", menu::kToggleFullscreen);
   p.Choice("Internal resolution (restart the game to apply)", "vita3k_resolution_multiplier", {"1", "2", "3", "4"},

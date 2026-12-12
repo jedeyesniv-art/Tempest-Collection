@@ -1403,6 +1403,12 @@ emulator) work for T2K? First answer: YES for the 68K game logic - the first por
   level 100 "CAPRICIOUS OX" exists and plays); an unreached level (lives - 1 = -1 at G+0x7530 + 4 * level) begins with
   level 1's lives, substituted where it is read (0x4314cc start, 0x43678e "BEGIN WITH n LIVES"), never written: the
   save keeps only what was reached. TXKPC_TEST_POKE=..:789c:N picks level N+1 in the select (tests).
+- PS Vita "Unlock all levels" (txk.exe menu CHEATS, txk_unlock_levels): G = 0x810E4890; the select's limit int
+  G+0x80ac (set from the reached levels on entering the select, eboot 0x81033d5c; same loop as the PC's) is written 99
+  each frame while it is 0..98 (UnlockLevels). Selected level G+0x7c94 (0-based; --poke=F:810EC524:63000000 = level
+  100), lives table G+0x8250 (lives - 1 per level; not touched: unreached levels show "BEGIN WITH 0 LIVES" - level 100
+  started by poke still showed 2 spare-life icons in play). Measured: limit held at 99, up stepped the selection to
+  level 9 "MODING" with Classic mode in the test userdata.
 
 ### TxK spinner / mouse (2026-12-12; owner: "add mouse support to TxK ... PC for sure, vita if we can; the unlocked
 option like 4k; customisable buttons for the mouse; mix mouse and pad")
