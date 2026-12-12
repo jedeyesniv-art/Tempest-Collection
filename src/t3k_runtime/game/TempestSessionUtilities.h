@@ -2,6 +2,8 @@
 #include "TempestCommands.h"
 #include <charconv>
 namespace tempest_native {
+// (collection) The menu's "Infinite lives" cheat: a lost life is not taken off the count (the host sets this).
+inline bool& session_infinite_lives(){static bool on=false;return on;}
 inline bool write_session_byte(CommandMemory& m,uint32_t address,uint8_t value){uint32_t word;unsigned shift=24-(address&3)*8;return m.read32(address,word)&&m.write32(address,(word&~(255U<<shift))|(uint32_t(value)<<shift));}
 // 8001A39A..8001A42C. Display spare-life markers (maximum eight), then NUL.
 inline bool prepare_session_lives(CommandMemory& m,uint32_t lives){

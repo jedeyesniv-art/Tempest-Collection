@@ -268,7 +268,9 @@ public:
                 if(memory.read32(0x801133A8,flags)&&bool(flags&32)!=want)memory.write32(0x801133A8,want?flags|32:flags&~32U);
                 if(web&&memory.read32(0x800BA358,armed)&&(want?armed==0x121:armed==0))memory.write32(0x800BA358,want?0:0x121);}
             invulnerable_=want;}
-        if(!journal.replaying()&&web&&settings::Num("cheat_inf_lives",0)!=0){uint32_t lives;if(memory.read32(0x800BAC7C,lives)&&(lives==1||lives==2))memory.write32(0x800BAC7C,3);}
+        // Infinite lives: the death phases leave the life count alone (tempest_native::session_infinite_lives). It wrote
+        // 3 into $800BAC7C before - the Nuance-era lives word, not the native game's count (player report, 2026-12-12).
+        if(!journal.replaying())tempest_native::session_infinite_lives()=settings::Num("cheat_inf_lives",0)!=0;
         // Scores are the only inherited helper that writes through a RAM view.
         // Protect both writable regions with the native phase journal first.
         std::vector<uint32_t> scores;std::array<uint32_t,8> event{};memory.read32(0x800BAC7C,event[0]);

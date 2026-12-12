@@ -2060,6 +2060,12 @@ classifier (downloaded code) - ask the owner before trying again.
   (update_web_selection_input: the same down scroll from one step above it). T2KN_PRESS gained up / down (tests).
   CHECKED (logs\t2klv, saved 41): select starts at 41; held down 41 -> 1 -> wraps to 41 -> on, no flash; a tap: one
   flash. NOT tested: a real game over raising the saved level.
+- T3K PLAYER REPORT (2026-12-12): (1) "Infinite lives" did nothing: native_live_host wrote 3 into $800BAC7C (the
+  Nuance-era lives word); the native count is the session context's c[11] (TempestSessionDeath --c[11] x2). Now
+  tempest_native::session_infinite_lives() (TempestSessionUtilities.h, set by the host from cheat_inf_lives when not
+  replaying) skips the decrement. (2) No score on the game-over screen: run_session_game_over's digit loop advanced
+  the text position by cadence.step().legacy_boundary() (0 off a 60 Hz boundary) - every digit in one place, then
+  the end mark over it. Now ++c[16]. Smoke t3k + ctest pass; neither seen in a real game yet (owner to try).
 - PLAYER REPORT 2026-12-12 (LCD Deck): "after five or six normal stages the game and launcher freeze; force-quit".
   Owner never saw it (PC + Deck, long sessions). CODE CHECK for per-level growth: GPU pools (triangle_gpu.h) - page
   pool capped 64; picture / text / feedback-result pools reuse any free entry (text: same size only, never shrinks).

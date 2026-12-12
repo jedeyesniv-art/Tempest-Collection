@@ -33,7 +33,7 @@ inline bool resolve_session_death(CommandMemory& m,GameSessionServices& services
                 if(!frame(0x8001EC68))return false;
             }while(int32_t(c[4])<=0x4FFFFFF);
         }
-        c[15]=0;if(!write(0x800B850C,0))return false;--c[11];uint32_t player;if(!m.read32(base-0x390,player)||!notify_session_life_lost(m,services,c[11],player,c))return false;c[17]=0x8001EC9A;
+        c[15]=0;if(!write(0x800B850C,0))return false;if(!session_infinite_lives())--c[11];uint32_t player;if(!m.read32(base-0x390,player)||!notify_session_life_lost(m,services,c[11],player,c))return false;c[17]=0x8001EC9A;
         if(int32_t(c[11])<=0){state.context=c;state.phase=GameSessionPhase::sessionEnding;return true;}c[15]=0x800DC274;
     }else{
         c[16]=0;if(!m.read32(0x800DC274,flags)||!write(0x800DC274,flags|8)||!write(0x800B850C,0))return false;
@@ -44,7 +44,7 @@ inline bool resolve_session_death(CommandMemory& m,GameSessionServices& services
             if(int32_t(c[4])>40)c[16]+=uint32_t(cadence.delta(0x800,4));
             if(!services.consume_sounds())return false;c[17]=0x8001EDB6;c[4]+=unsigned(cadence.step().legacy_boundary());if(!frame(0x8001EDC0))return false;
         }while(int32_t(c[4])<=69);
-        --c[11];uint32_t player;if(!m.read32(base-0x390,player))return false;c[15]=player;
+        if(!session_infinite_lives())--c[11];uint32_t player;if(!m.read32(base-0x390,player))return false;c[15]=player;
         if(!notify_session_life_lost(m,services,c[11],player,c))return false;c[17]=0x8001EDE8;
         if(int32_t(c[11])<=0){state.context=c;state.phase=GameSessionPhase::sessionEnding;return true;}
     }

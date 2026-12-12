@@ -13,7 +13,9 @@ inline bool run_session_game_over(CommandMemory& m,const GameOverPresentationInp
     const uint8_t format[]{'%', 'u',0};for(unsigned i=0;i<3;++i){uint8_t v;if(!m.read8(0x806A25B4+i,v)||v!=format[i])return false;}
     char number[11];auto converted=std::to_chars(number,number+11,input.score);if(converted.ec!=std::errc())return false;unsigned length=unsigned(converted.ptr-number);
     for(unsigned i=0;i<length;++i)if(!write_session_byte(m,0x8003C788+i,uint8_t(number[length-1-i])))return false;
-    c[16]=29;for(unsigned i=0;i<length;++i){if(!write_session_byte(m,c[0]+c[16],uint8_t(number[i])))return false;c[16]+=unsigned(cadence.step().legacy_boundary());}
+    // (collection) one text position a digit: it advanced only on a 60 Hz boundary step, so at the faster timings every
+    // digit went to the same place and the end mark then blanked the score (player report, 2026-12-12)
+    c[16]=29;for(unsigned i=0;i<length;++i){if(!write_session_byte(m,c[0]+c[16],uint8_t(number[i])))return false;++c[16];}
     c[17]=c[0]+c[16];if(!write_session_byte(m,c[17],0)||!services.initialize_scene({10,c}))return false;c[17]=0x800176FE;
     c[16]=0;c[3]=63;c[2]=0x800B84B0;c[1]=0x806B992C;c[0]=0xFF3F;
     do{uint32_t buttons,fade;
