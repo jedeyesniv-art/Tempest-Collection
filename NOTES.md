@@ -1432,8 +1432,13 @@ emulator) work for T2K? First answer: YES for the 68K game logic - the first por
   Player, more: "an enemy from level 81 that acts like T2K's UFO" = BEAMER ("L", first on level 81; its 0x6f sizes
   come from a leftover fldz = 0: a still body 100 frames) and "from level 73, shoot a big thing and it splits" =
   BOULDER ("C" = case 2, constructor 0x433520, vtable 0x5133a4; first on 49, in 73's script; 0x6f flies on 100 frames
-  fading, sizes 0.007 t / 0.005 t; its smaller pieces are new objects, untouched). Both ended at once too (beamer
+  fading, sizes 0.007 t / 0.005 t). CORRECTION: it does not split into enemies - its death 0x46d050 = burst
+  0x46d4b0, sound 0x37, a scoreAnnunciator (the score the owner sees) and one "shard" object. Both ended at once too (beamer
   0x40a750 + fstp st0 for that fldz; boulder 0x46ce83 -> jmp to its own end 0x46cf07). Option renamed "Enemy deaths".
+  Beamer death checked on the owner's slot 5 (level 81, copy logs\txm\owner\owner_beamer.state): the pair dies at
+  present 336 (both ends state 0x6f; 0x2058 / list G+0x694, next +0x10 - enemies are in G+0x694, NOT G+0x678 which held
+  only an fShot), +289 particles at once, the same with the fix on or off (logs\txm\bd_crop.png): a coloured cloud and
+  rings of dots where the disc was. Fix off: the disc stays drawn frozen over it for 200 frames (336 - 539).
   Unnamed letters: C = boulder, T / p / u = tanker (0x46b820, +0x3180 = 0 / 1 / 2; no dying state).
   First level per letter: A 1, F 5, T B 8, U 9, b 13, P 17, S 25, O 33, M 41, C 49, u 55, p 56, G 57, I 65, L 81, D 89.
   Enemy spawns: level scripts, table 0x572f78 indexed by G+0x6f70 (= level - 1); "l<letter>" spawns via 0x433110,

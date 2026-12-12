@@ -2498,6 +2498,21 @@ void ShatterLog() {
               *reinterpret_cast<int*>(w + 0xc), *reinterpret_cast<int*>(w + 0x1704),
               *reinterpret_cast<int*>(w + 0x1740), l0[0], l0[1], l0[2], a[0], l3[0], l3[1], l3[2], a[3]);
         }
+        {
+          // (research: the enemy list by class and state, logged when it changes - "vtable:state" pairs)
+          char buf[512];
+          int len = 0, k = 0;
+          for (BYTE* e = *reinterpret_cast<BYTE**>(g + 0x694); e && k < 40 && len < 480;
+               e = *reinterpret_cast<BYTE**>(e + 0x10), ++k)
+            len += std::snprintf(buf + len, sizeof(buf) - len, " %x:%d",
+                                 unsigned(*reinterpret_cast<uintptr_t*>(e) - uintptr_t(GameBase()) + 0x400000),
+                                 *reinterpret_cast<int*>(e + 0xfc));
+          static char prev[512];
+          if (std::strcmp(buf, prev) != 0) {
+            Log("enemies %llu:%s\n", (unsigned long long)g_presents, buf);
+            std::strcpy(prev, buf);
+          }
+        }
         static int last[3] = {-2, -2, -2};
         const int now[3] = {g[0x201d], state, shards};
         if (std::memcmp(now, last, sizeof(now)) != 0) {
