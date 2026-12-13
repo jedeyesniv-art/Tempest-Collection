@@ -595,6 +595,91 @@ LONG g_raw_events = 0;
 
 bool g_skip_intro_setting() { return g_skip_intro; }
 
+// (diagnostic, 2026-12-13: owner + a player - a spinner on the Deck feels delayed, a wireless mouse fine)
+// t4k_helper_test.txt beside the exe (the launcher never writes it): mouse_route = window (as before: raw input on the
+// game's window, read when the game handles a window message) / claw (the same, and every claw update also takes all
+// waiting mouse input itself) / thread (TxK PC's way: raw input on a message-only window of a thread of ours);
+// mouse_log = 1: once a second while the mouse moves, how late its input was ("mouse lag:" lines).
+enum MouseRoute { kRouteWindow, kRouteClaw, kRouteThread };
+int g_mouse_route = kRouteWindow;
+bool g_mouse_log = false;
+const char* const kRouteNames[] = {"window", "claw", "thread"};
+void ReadTestSettings() {
+  wchar_t path[MAX_PATH];
+  GetModuleFileNameW(nullptr, path, MAX_PATH);
+  if (wchar_t* slash = wcsrchr(path, L'\\')) wcscpy(slash + 1, L"t4k_helper_test.txt");
+  FILE* f = _wfopen(path, L"r");
+  if (!f) return;
+  char line[256];
+  while (std::fgets(line, sizeof(line), f)) {
+    char key[64] = {}, text[64] = {};
+    if (std::sscanf(line, " %63[a-z0-9_] = %63[a-z0-9.-]", key, text) != 2) continue;
+    if (std::strcmp(key, "mouse_route") == 0)
+      for (int r = 0; r < 3; ++r)
+        if (std::strcmp(text, kRouteNames[r]) == 0) g_mouse_route = r;
+    if (std::strcmp(key, "mouse_log") == 0) g_mouse_log = std::atof(text) != 0;
+  }
+  std::fclose(f);
+  Log("t4k_helper_test.txt: mouse route %s, mouse log %s\n", kRouteNames[g_mouse_route], g_mouse_log ? "on" : "off");
+}
+
+// Mouse lag figures (mouse_log): per second, the events taken, how long each had waited in the queue (now - its
+// message time, ms), how long from taking the first counts to the claw update that used them, and the game window's
+// messages (all / WM_INPUT handed to it by the game / WM_MOUSEMOVE).
+struct LagStats {
+  CRITICAL_SECTION cs;
+  LONG events = 0, queue_sum = 0, queue_max = 0, msgs = 0, game_inputs = 0, moves = 0, claw_drained = 0;
+  double take_sum = 0, take_max = 0;
+  LONG uses = 0, counts = 0;
+  double first_take = -1;   // (ms) the first counts since the last claw update
+};
+LagStats g_lag;
+double NowMs() {
+  static LARGE_INTEGER f{};
+  if (!f.QuadPart) QueryPerformanceFrequency(&f);
+  LARGE_INTEGER t;
+  QueryPerformanceCounter(&t);
+  return double(t.QuadPart) * 1000.0 / double(f.QuadPart);
+}
+void LagTaken(DWORD message_time) {
+  if (!g_mouse_log) return;
+  const LONG age = LONG(GetTickCount() - message_time);
+  EnterCriticalSection(&g_lag.cs);
+  ++g_lag.events;
+  g_lag.queue_sum += age;
+  if (age > g_lag.queue_max) g_lag.queue_max = age;
+  if (g_lag.first_take < 0) g_lag.first_take = NowMs();
+  LeaveCriticalSection(&g_lag.cs);
+}
+void LagUsed(LONG dx) {   // a claw update (game thread)
+  if (!g_mouse_log) return;
+  static double next = 0;
+  const double now = NowMs();
+  EnterCriticalSection(&g_lag.cs);
+  if (dx && g_lag.first_take >= 0) {
+    const double d = now - g_lag.first_take;
+    g_lag.take_sum += d;
+    if (d > g_lag.take_max) g_lag.take_max = d;
+    ++g_lag.uses;
+    g_lag.counts += dx < 0 ? -dx : dx;
+  }
+  g_lag.first_take = -1;
+  if (now >= next) {
+    next = now + 1000;
+    if (g_lag.events)
+      Log("mouse lag %.1f s (%s): %ld events, %ld counts, queued avg %.1f max %ld ms; taken -> claw avg %.1f max %.1f ms "
+          "(%ld updates with counts); window msgs %ld (WM_INPUT by the game %ld, WM_MOUSEMOVE %ld), claw took %ld\n",
+          now / 1000.0, kRouteNames[g_mouse_route], g_lag.events, g_lag.counts, double(g_lag.queue_sum) / g_lag.events,
+          g_lag.queue_max, g_lag.uses ? g_lag.take_sum / g_lag.uses : 0.0, g_lag.take_max, g_lag.uses, g_lag.msgs,
+          g_lag.game_inputs, g_lag.moves, g_lag.claw_drained);
+    g_lag.events = g_lag.queue_sum = g_lag.queue_max = g_lag.msgs = g_lag.game_inputs = g_lag.moves = 0;
+    g_lag.claw_drained = g_lag.uses = g_lag.counts = 0;
+    g_lag.take_sum = g_lag.take_max = 0;
+  }
+  LeaveCriticalSection(&g_lag.cs);
+}
+void DrainWindowInput();   // (route claw)
+
 void ReadHelperSettings() {
   wchar_t path[MAX_PATH];
   GetModuleFileNameW(nullptr, path, MAX_PATH);
@@ -631,7 +716,17 @@ extern "C" double __cdecl ClawMouseC(const BYTE* claw) {
   KeepImport();
   static ULONGLONG last = 0;
   const ULONGLONG now = GetTickCount64();
+  if (g_mouse_route == kRouteClaw) DrainWindowInput();
   LONG dx = InterlockedExchange(&g_mouse_dx, 0);
+  LagUsed(dx);
+  {   // (once: which thread runs the claw update / owns the window - route claw needs them the same)
+    static bool told = false;
+    if (!told && g_game_window) {
+      told = true;
+      Log("spinner / mouse: claw update on thread %lu, game window's thread %lu\n", GetCurrentThreadId(),
+          GetWindowThreadProcessId(g_game_window, nullptr));
+    }
+  }
   if (g_test_pad) dx += TestMouseDx();
   if (now - last > 150) { dx = 0; g_travel = 0; }   // (first update after menus / pause / death)
   last = now;
@@ -791,17 +886,65 @@ void TakeRawMouse(HRAWINPUT handle) {
   if (++g_raw_events == 1) Log("spinner / mouse: first mouse input\n");
 }
 LONG g_proc_msgs = 0;
+// Route claw: every WM_INPUT waiting for the game's window, taken now (the claw update runs on the window's thread).
+void DrainWindowInput() {
+  if (!g_game_window) return;
+  MSG queued;
+  while (PeekMessageW(&queued, g_game_window, WM_INPUT, WM_INPUT, PM_REMOVE)) {
+    TakeRawMouse(reinterpret_cast<HRAWINPUT>(queued.lParam));
+    LagTaken(queued.time);
+    DefWindowProcW(queued.hwnd, WM_INPUT, queued.wParam, queued.lParam);
+    if (g_mouse_log) InterlockedIncrement(&g_lag.claw_drained);
+  }
+}
+// Route thread (TxK PC's way): raw input on a message-only window of our own thread (RIDEV_INPUTSINK), counted only
+// while one of the game's windows is in front.
+LRESULT CALLBACK MouseThreadProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+  if (msg == WM_INPUT) {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    if (pid == GetCurrentProcessId()) {
+      TakeRawMouse(reinterpret_cast<HRAWINPUT>(lp));
+      LagTaken(GetMessageTime());
+    } else {
+      InterlockedExchange(&g_mouse_buttons, 0);
+    }
+  }
+  return DefWindowProcW(w, msg, wp, lp);
+}
+DWORD WINAPI MouseThread(void*) {
+  WNDCLASSW wc{};
+  wc.lpfnWndProc = MouseThreadProc;
+  wc.hInstance = reinterpret_cast<HINSTANCE>(&__ImageBase);
+  wc.lpszClassName = L"t4k_helper_mouse";
+  RegisterClassW(&wc);
+  HWND w = CreateWindowExW(0, wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, wc.hInstance, nullptr);
+  RAWINPUTDEVICE rid{0x01, 0x02, RIDEV_INPUTSINK, w};
+  const BOOL ok = w && RegisterRawInputDevices(&rid, 1, sizeof(rid));
+  Log("spinner / mouse: raw mouse on our own thread %s\n", ok ? "on" : "refused");
+  if (!ok) return 0;
+  MSG m;
+  while (GetMessageW(&m, nullptr, 0, 0) > 0) DispatchMessageW(&m);
+  return 0;
+}
 LRESULT CALLBACK GameWindowProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
   InterlockedIncrement(&g_proc_msgs);
+  if (g_mouse_log) {
+    InterlockedIncrement(&g_lag.msgs);
+    if (msg == WM_INPUT) InterlockedIncrement(&g_lag.game_inputs);
+    if (msg == WM_MOUSEMOVE) InterlockedIncrement(&g_lag.moves);
+  }
   KeepImport();
-  if (msg == WM_INPUT) {
+  if (msg == WM_INPUT && g_mouse_route != kRouteThread) {
     // The game handles one window message a frame: a mouse sending more events than that (a Steam Controller's
     // trackpad, a 1000 Hz mouse) queued them up, so the claw played movements out late, stop-start, and buttons came
     // late (owner + a player, 2026-12-12). Every WM_INPUT already waiting is taken now, with this one.
     TakeRawMouse(reinterpret_cast<HRAWINPUT>(lp));
+    LagTaken(GetMessageTime());
     MSG queued;
     while (PeekMessageW(&queued, w, WM_INPUT, WM_INPUT, PM_REMOVE)) {
       TakeRawMouse(reinterpret_cast<HRAWINPUT>(queued.lParam));
+      LagTaken(queued.time);
       DefWindowProcW(w, WM_INPUT, queued.wParam, queued.lParam);   // (the system's clean-up of that input)
     }
   } else if (msg == WM_ACTIVATE && LOWORD(wp) == WA_INACTIVE) {
@@ -824,9 +967,13 @@ HWND WINAPI HookCreateWindowExA(DWORD ex, LPCSTR cls, LPCSTR name, DWORD style, 
     g_game_window = wnd;
     SetPropW(wnd, L"t4k_helper_proc", reinterpret_cast<HANDLE>(GetWindowLongPtrW(wnd, GWLP_WNDPROC)));
     SetWindowLongPtrW(wnd, GWLP_WNDPROC, LONG_PTR(&GameWindowProc));
-    RAWINPUTDEVICE rid{0x01, 0x02, 0, wnd};   // generic desktop, mouse; only while the window has the focus
-    const BOOL ok = RegisterRawInputDevices(&rid, 1, sizeof(rid));
-    Log("spinner / mouse: game window %p, raw mouse %s\n", static_cast<void*>(wnd), ok ? "on" : "refused");
+    if (g_mouse_route != kRouteThread) {
+      RAWINPUTDEVICE rid{0x01, 0x02, 0, wnd};   // generic desktop, mouse; only while the window has the focus
+      const BOOL ok = RegisterRawInputDevices(&rid, 1, sizeof(rid));
+      Log("spinner / mouse: game window %p, raw mouse %s\n", static_cast<void*>(wnd), ok ? "on" : "refused");
+    } else {
+      Log("spinner / mouse: game window %p (raw mouse on our own thread)\n", static_cast<void*>(wnd));
+    }
   }
   return wnd;
 }
@@ -1003,6 +1150,10 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
     g_start_ms = GetTickCount64();
     ParseTestSwitches();
     ReadHelperSettings();
+    InitializeCriticalSection(&g_lag.cs);
+    ReadTestSettings();
+    if (g_mouse_route == kRouteThread && g_mouse_rate > 0)
+      CloseHandle(CreateThread(nullptr, 0, MouseThread, nullptr, 0, nullptr));
     HookImport();
     if (std::getenv("T4K_TEST_STEAM_DETOUR")) {   // (tests: see SteamLikeGetState)
       if (std::getenv("T4K_TEST_OLD_IMPORT") && g_xi_slot) {
