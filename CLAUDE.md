@@ -180,4 +180,9 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   key auto-repeat starved WM_INPUT in the window route (up to 328 ms) - route "claw" made the default (~4 ms);
   play folder T4K helper refreshed (.2026-12-13b.bak). Play folder refreshed: TxK PC helper + txk.exe
   (.2026-12-13.bak).
+- 2026-12-13 (after 2.0.4): issue #41 - native T2K bonus rounds too twitchy on the stick (M30 d-pad as stick; owner
+  agrees: "a kind of acceleration"). The stick SET the speed at once (50%); now it pushes with the Jaguar's
+  acceleration (42fe5b3; measured equal to the Jaguar, +0x1000 a 60 Hz frame). Setting key t2k_bonus_push (100%).
+  Play folder refreshed (t2k_native .2026-12-13b.bak); owner to try. Smoke t2kn play fails today with or without it
+  (picture on level select at a high level: a connected pad held? unexplained).
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".
