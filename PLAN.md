@@ -1625,6 +1625,20 @@ To try (none started):
 Cost to remember: native T3K lost run-ahead and normal-mode save states - a rewrite gives up the emulator's free
 features unless they are rebuilt.
 
+## Wishlist: player requests parked by the owner
+
+### T2K soundtrack player (issue #25, parked 2026-12-13: "leave it on the wishlist")
+Native T2K / TEMPEST 2500 play the official soundtrack CD's tracks in place of the cartridge's modules.
+- Hook: every tune change goes through play_module(index) (game/frame_interrupt.cpp); fades start_music_fade,
+  stop stop_module_voices, the music volume word. Tunes: 1 = title theme, webtunes 5,2,6,7 by level, 3 / 4 bonus
+  rounds, a few more (log the indices over a session to name them all).
+- Player-supplied files only (never shipped, like VirtualLightMachine.jag): e.g. game\T2K Soundtrack\ (FLAC / OGG /
+  WAV / MP3 via libsndfile), a mapping text file tune -> track with a default; silence only the music voices (effects
+  stay), stream + loop the track (crossfade the loop), follow fades / stop / pause / music volume.
+- Setting "Music: Cartridge / Soundtrack CD" shown when the files are found; launcher help + README say where.
+- Needs: the CD's track list (remixes of the cartridge tunes) for the default mapping - from the owner or requester.
+- Native only at first (the Jaguar core can't easily mute just the music voices). A moderate job.
+
 ## Collection status and open items (refreshed 2026-11-17 with the owner; the 2026-11-15 list is below as history)
 
 ### Verified on the Steam Deck (owner, 2026-11-17)
