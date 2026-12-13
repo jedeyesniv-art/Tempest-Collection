@@ -194,6 +194,8 @@ struct Window : CartridgeOutput {
     void audio(StereoSample sample) override{samples.push_back(sample);}
     virtual void queue_audio(){require(SDL_PutAudioStreamData(stream,samples.data(),int(samples.size()*sizeof(StereoSample))));}
     virtual void overlay(){}
+    // (collection) Original graphics: the picture (0xAARRGGBB, columns x rows) before it goes up (TEMPEST 2500's light synth)
+    virtual void touch_up_picture(uint32_t*,unsigned,unsigned){}
     virtual SDL_Texture* filter_picture(SDL_Texture* picture){return picture;}
     // (collection) The retail pictures start 9 lines below the window's first line (NTSC: half-line 45 of 27..507),
     // so those 9 lines are always empty - a black band a TV's overscan hid. The window shows the 231 lines that
@@ -251,6 +253,7 @@ struct Window : CartridgeOutput {
         }
         pixels.resize(cry.size());
         for(size_t i=0;i<cry.size();++i)pixels[i]=0xff000000|colours[cry[i]];
+        touch_up_picture(pixels.data(),picture_columns,pal?280:240);
         {profile::Timer timer(profile::upload);require(SDL_UpdateTexture(texture,nullptr,pixels.data(),int(picture_columns*4)));}
         present();
     }

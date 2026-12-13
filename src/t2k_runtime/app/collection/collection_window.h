@@ -50,13 +50,53 @@ struct Collection : Window {
     bool repaint_requested=true;
     bool remaster()const{return settings::Num("t2k_enhanced",2)==2;}
     bool wide_title()const override{return remaster();}   // (collection) owner: Remaster's title wide, as ours was
+    // (collection) T2.5K: the light synth shown this refresh - by the Remaster renderer or under Original's picture
+    bool vlm_remaster=false,vlm_original=false;
+    static float vlm_brightness(){return float(std::clamp(settings::Num("t2k_vlm_bright",1.),.05,1.));}
+    t2k_vlm::Motion vlm_motion;
+    std::vector<uint32_t> vlm_picture;uint64_t vlm_version=0;int vlm_width=0;
+    void touch_up_picture(uint32_t* pixels,unsigned columns,unsigned rows) override{
+        vlm_motion.step(vlm_original);
+        if(vlm_motion.fade<=0)return;
+        auto& layer=t2k_vlm::layer();
+        {
+            std::lock_guard lock(layer.picture_mutex);
+            if(layer.version!=vlm_version && layer.width>0 && layer.picture.size()>=size_t(layer.width)*240){
+                vlm_picture.assign(layer.picture.begin(),layer.picture.begin()+ptrdiff_t(layer.width)*240);
+                vlm_width=layer.width;vlm_version=layer.version;
+            }
+        }
+        if(vlm_width>0)t2k_vlm::blend(pixels,columns,rows,vlm_picture.data(),vlm_width,vlm_brightness()*vlm_motion.fade,vlm_motion.bend);
+    }
     void update_materials(){
-        // (collection) TEMPEST 2500: Remaster + the light synth, held in memory only (the settings file keeps the
-        // player's native T2K choices); plain native: never the light synth. Again every refresh: Reset all saves.
+        // (collection) TEMPEST 2500: the light synth with its own Graphics choice (t2k_vlm_graphics: Remaster, or
+        // Original for a player who asked, 2026-12-13), held in memory only (the settings file keeps the player's native
+        // T2K choices); plain native: never the light synth. Again every refresh: Reset all saves.
         if(t2k_vlm::tempest2500){
-            if(settings::Str("t2k_enhanced","")!="2")settings::Set("t2k_enhanced","2");
+            const char* graphics=settings::Num("t2k_vlm_graphics",2)==0?"0":"2";
+            if(settings::Str("t2k_enhanced","")!=graphics)settings::Set("t2k_enhanced",graphics);
             if(settings::Str("t2k_vlm","")!="1")settings::Set("t2k_vlm","1");
         }else if(settings::Str("t2k_vlm","")!="0")settings::Set("t2k_vlm","0");
+        // (collection) T2.5K: the light synth (vlm_layer.h), started on first use - in place of the Remaster stars, or
+        // under Original's own picture (touch_up_picture; also where there is no GPU renderer)
+        vlm_remaster=vlm_original=false;
+        if(settings::Num("t2k_vlm",0)!=0 && (!enhanced_graphics() || remaster())){
+            auto& vlm=t2k_vlm::layer();
+            if(!vlm.tried){   // (the smoke test reads these lines)
+                if(vlm.start())std::fprintf(stderr,"light synth: started (%s)\n",t2k_vlm::effect_name(t2k_vlm::effects()[size_t(vlm.chosen.load())]).c_str());
+                else{
+                    std::fprintf(stderr,"light synth: not started: %s\n",vlm.error.c_str());
+                    menu::Toast(vlm.error.empty()?"Light synth failed to start":vlm.error.c_str(),SDL_GetTicksNS());
+                }
+            }
+            if(vlm.running){
+                (enhanced_graphics()?vlm_remaster:vlm_original)=true;
+                int ww=0,wh=0;
+                // Original's picture is 4:3 (bars at the sides of a wider window): the light synth's own 4:3
+                if(vlm_original)vlm.side=0;
+                else if(SDL_GetWindowSizeInPixels(window,&ww,&wh) && wh>0)vlm.side=t2k_vlm::side_for(float(ww)/float(wh));
+            }
+        }
 #ifdef _WIN32
         auto& m=(private_renderer?*private_renderer:triangles).materials;
         m.remaster=remaster();
@@ -76,23 +116,11 @@ struct Collection : Window {
                 m.polygon_height=std::max(1,int(std::lround(280.*view.h/shown_rows())));   // (collection) the rows shown
             }
         }
-        // (collection) T2.5K: the light synth in place of the Remaster stars (vlm_layer.h), started on first use
+        // (collection) T2.5K: the light synth in place of the Remaster stars
         m.vlm=0;
-        if(m.remaster && settings::Num("t2k_vlm",0)!=0){
-            auto& vlm=t2k_vlm::layer();
-            if(!vlm.tried){   // (the smoke test reads these lines)
-                if(vlm.start())std::fprintf(stderr,"light synth: started (%s)\n",t2k_vlm::effect_name(t2k_vlm::effects()[size_t(vlm.chosen.load())]).c_str());
-                else{
-                    std::fprintf(stderr,"light synth: not started: %s\n",vlm.error.c_str());
-                    menu::Toast(vlm.error.empty()?"Light synth failed to start":vlm.error.c_str(),SDL_GetTicksNS());
-                }
-            }
-            if(vlm.running){
-                m.vlm=float(std::clamp(settings::Num("t2k_vlm_bright",1.),.05,1.));
-                m.web_clear=float(std::clamp(settings::Num("t2k_web_clear",30.),0.,90.)/100);
-                int ww=0,wh=0;
-                if(SDL_GetWindowSizeInPixels(window,&ww,&wh) && wh>0)vlm.side=t2k_vlm::side_for(float(ww)/float(wh));
-            }
+        if(vlm_remaster){
+            m.vlm=vlm_brightness();
+            m.web_clear=float(std::clamp(settings::Num("t2k_web_clear",30.),0.,90.)/100);
         }
         if(!m.remaster)return;
         auto read=[](const char* key,double value,double lo,double hi){return float(std::clamp(settings::Num(key,value),lo,hi));};
@@ -354,6 +382,7 @@ struct Collection : Window {
     // (collection) T2.5K: the claw's movement steers the light synth (vlm_layer.h steers_vertically). The claw's
     // lane position (16.16) is read each refresh; it moves at the game's rate, so a direction is held 100 ms after
     // the last step. Wraps on closed webs.
+    uint32_t stars_seen=0;
     int32_t last_claw_pos=0;GameAddress last_claw=0;int steer_dir=0;long long steer_ns=0;
     void steer_light_synth(GameMemory& memory){
         auto& layer=t2k_vlm::layer();
@@ -410,7 +439,7 @@ struct Collection : Window {
         if(in_menu && ((pressed&2) || (bksp && !last_bksp)))input.MenuBack(memory);
         last_bksp=bksp;
         // (collection) T2.5K: Option (Y) in play = another light synth effect, at random
-        if(t2k_vlm::layer().running && remaster() && settings::Num("t2k_vlm",0)!=0 && !memory.read_word(0xe854) &&
+        if(t2k_vlm::layer().running && (vlm_remaster || vlm_original) && !memory.read_word(0xe854) &&
            memory.read_long(0xe374)==0x80f05e && !memory.read_word(0xe9b6) &&
            (controls::FnHeld(pressed,t2k_menu::kOption) || reroll_test()))
         {const auto name=t2k_vlm::layer().reroll();std::fprintf(stderr,"light synth: %s\n",name.c_str());
@@ -427,6 +456,10 @@ struct Collection : Window {
         }
         const bool bonus=bonus_motion_picture(memory) && !memory.read_word(0xe9b6);
         t2k_vlm::layer().bonus=bonus_motion_picture(memory);   // (collection) T2.5K: no light synth in bonus rounds
+        // (collection) T2.5K, Original graphics: the game's stars left out while the light synth plays (game_memory.h);
+        // a star draw left out counts as stars hidden, as the Remaster renderer's (the light synth fades in on it)
+        tempest2000::skip_stars=vlm_original && !t2k_vlm::layer().bonus;
+        if(const auto n=tempest2000::stars_skipped.load();n!=stars_seen){stars_seen=n;t2k_vlm::layer().last_stars_ns=t2k_vlm::now_ns();}
         input.stick=read_pad(ports.pads[0],pad,in_menu?held&~2u:held,true,!bonus);
         if(test>>30&1)input.stick.lx=-1;
         if(test>>31&1)input.stick.lx=1;

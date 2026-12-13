@@ -41,6 +41,14 @@ void submit_gpu_draw(GameMemory& m,GameAddress program,bool particle_pixels,bool
 }
 
 void execute_gpu_storage(GameMemory& memory,const GpuStorageRequest& request) {
+    // (collection) TEMPEST 2500, Original graphics: the stars left out (game_memory.h skip_stars). Only the pixel path
+    // (photons = the Enhanced / Remaster renderers, which hide them by their draw role).
+    if(!memory.photons && skip_stars.load(std::memory_order_relaxed) &&
+       (((request.program==0x81a526 || request.program==0x81afae) && request.selector==3) ||
+        (request.program==0x81f6a2 && request.selector==1))){
+        stars_skipped.fetch_add(1,std::memory_order_relaxed);
+        return;
+    }
     switch(request.program) {
     case 0x81a526: // llama
         if(request.selector==0)clear_vector_framebuffer(memory,request.framebuffer,memory.read_long(0xf03fd0));

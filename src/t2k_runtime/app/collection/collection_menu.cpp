@@ -61,8 +61,10 @@ void Install(bool from_launcher,bool enhanced_available,bool tempest2500) {
   p.Choice("3D sound", "t2k_spatial_audio", {"1","0"}, {"On","Off"});
   p.Choice("Two-effect limit", "t2k_two_effects", {"0","1"}, {"Off","On"});
   p.Header(enhanced_available?"PICTURE":"PICTURE - ORIGINAL GRAPHICS");
-  // (collection) TEMPEST 2500 is always Remaster (the light synth is drawn there): no Graphics choice
+  // (collection) TEMPEST 2500: Remaster or Original (its own key: collection_window.h update_materials puts it in
+  // t2k_enhanced for this run only); no Enhanced (the light synth isn't drawn there)
   if(enhanced_available && !tempest2500)p.Choice("Graphics", "t2k_enhanced", {"1","0","2"}, {"Enhanced","Original","Remaster"});
+  if(enhanced_available && tempest2500)p.Choice("Graphics", "t2k_vlm_graphics", {"2","0"}, {"Remaster","Original"});
   p.Choice("Frame cap", "t2k_frame_cap", {"0","30","60","120"}, {"Native refresh","30","60","120"});
   // (collection) lower = less work for the graphics card (the picture and the CRT made smaller, then scaled up)
   p.Choice("Render resolution", "t2k_render_res", {"0","1440","1080","720"}, {"Screen's own","1440p","1080p","720p"});
@@ -79,7 +81,7 @@ void Install(bool from_launcher,bool enhanced_available,bool tempest2500) {
   // own launcher choice, so only its brightness here
   if (tempest2500) p.Number("Light synth brightness", "t2k_vlm_bright", 0.05, 1.0, 0.05, "%.2f", 1.0);
   // (owner) the web's fill made more see-through, on top of how it is already (the fill's colour this much darker)
-  if (tempest2500) p.Number("Web translucency", "t2k_web_clear", 0, 90, 5, "%.0f%%", 30);
+  if (tempest2500) p.Number("Web translucency", "t2k_web_clear", 0, 90, 5, "%.0f%%", 30)->when = rem;   // (Remaster's web layer)
   p.Sub("Fine-tune remaster");
   p.Number("Beam width", "remaster_line_width", .5, 5, .1, "%.1f", 1.5)->when = rem;
   p.Number("Particle size (x original)", "remaster_particle_size", 0.5, 3.0, 0.1, "%.1f", 1.4)->when = rem;

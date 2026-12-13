@@ -1114,27 +1114,12 @@ private:
     Ptr<ID3D11Texture2D> vlm_texture_,vlm_under_;Ptr<ID3D11ShaderResourceView> vlm_srv_,vlm_under_srv_;
     Ptr<ID3D11PixelShader> vlm_ps_;Ptr<ID3D11SamplerState> vlm_sampler_;
     Ptr<ID3D11Buffer> vlm_params_;
-    uint64_t vlm_version_=0;int vlm_width_=0;float vlm_fade_=0,vlm_pull_=0,vlm_bend_=0,vlm_slam_=-1,vlm_slam_from_=0;long long vlm_last_ns_=0;
+    uint64_t vlm_version_=0;int vlm_width_=0;t2k_vlm::Motion vlm_motion_;
     bool draw_vlm(Picture& picture,const D3D11_TEXTURE2D_DESC& desc){
         const unsigned width=desc.Width,height=desc.Height;
         auto& layer=t2k_vlm::layer();
-        const long long now=t2k_vlm::now_ns();
-        const float dt=vlm_last_ns_?float(std::min(now-vlm_last_ns_,100000000ll))/1e9f:0;vlm_last_ns_=now;
-        const bool want=materials.vlm>0 && layer.running && !layer.bonus && (now-layer.last_stars_ns<250000000ll || layer.arriving);
-        vlm_fade_=std::clamp(vlm_fade_+(want?dt:-dt)/.4f,0.f,1.f);
-        if(materials.vlm<=0 || !layer.running)vlm_fade_=0;
-        // (owner) leaving a web: the light synth falls into a black hole (k.w below) - in over 2.5 s (owner: "see it
-        // transform"); when the next web comes it slams back in 0.3 s from wherever it got to, a little past (the
-        // picture bulges out for a moment, k.w < 0) and settling ("slamming back into this reality")
-        if(layer.warping){vlm_pull_=std::min(1.f,vlm_pull_+dt/2.5f);vlm_slam_=-1;
-            vlm_bend_=vlm_pull_*vlm_pull_*(3-2*vlm_pull_);}
-        else if(vlm_pull_>0){vlm_slam_=0;vlm_slam_from_=vlm_bend_;vlm_pull_=0;}
-        if(vlm_slam_>=0){
-            vlm_slam_+=dt/.3f;
-            const float t=std::min(vlm_slam_,1.f);
-            vlm_bend_=vlm_slam_from_*std::cos(1.5f*3.14159265f*t)*(1-t)*(1-t);
-            if(vlm_slam_>=1){vlm_slam_=-1;vlm_bend_=0;}
-        }
+        vlm_motion_.step(materials.vlm>0);
+        const float vlm_fade_=vlm_motion_.fade,vlm_bend_=vlm_motion_.bend;
         if(vlm_fade_<=0)return true;
         if(!vlm_ps_){
             // under = the game's light: max channel; the synth fades out over the first quarter of brightness

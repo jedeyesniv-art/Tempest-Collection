@@ -3,6 +3,7 @@
 #include "blitter_timing.h"
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <span>
 #include <optional>
@@ -14,6 +15,12 @@ namespace tempest2000 {
 
 using GameAddress = uint32_t;
 inline constexpr GameAddress no_object = 0xffffffffu;
+
+// (collection) TEMPEST 2500 in Original graphics: the front end asks for the stars (starfield, star plane) to be left
+// out of the framebuffer so the light synth shows in their place (collection_window.h); each left-out draw is counted.
+// Drawing only: the stars' motion is the game's own and is not touched.
+inline std::atomic<bool> skip_stars{false};
+inline std::atomic<uint32_t> stars_skipped{0};
 
 // Native effect voices share the cartridge's sample units (8 fractional bits).
 struct EffectVoice {

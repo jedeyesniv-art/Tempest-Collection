@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -23,7 +24,8 @@
 
 namespace t2k_vlm {
 
-// TEMPEST 2500 (t2k_native.exe --t2500, the launcher's third T2K choice): Remaster with the light synth, always.
+// TEMPEST 2500 (t2k_native.exe --t2500, the launcher's third T2K choice): the light synth always, in Remaster or (its
+// menu's Graphics, t2k_vlm_graphics) Original graphics.
 // Plain native T2K (no flag) never shows it.
 inline bool tempest2500=false;
 
@@ -214,5 +216,76 @@ private:
     }
 };
 inline Layer& layer(){static Layer l;return l;}
+
+// How strongly the light synth shows (fade) and the black-hole bend when leaving a web (bend), stepped once a picture.
+// Shared by the Remaster renderer (triangle_gpu.h draw_vlm) and Original graphics (blend below).
+struct Motion{
+    float fade=0,pull=0,bend=0,slam=-1,slam_from=0;long long last_ns=0;
+    // on = the light synth is wanted at all (brightness > 0, Remaster / Original with it)
+    void step(bool on){
+        auto& l=layer();
+        const long long now=now_ns();
+        const float dt=last_ns?float(std::min(now-last_ns,100000000ll))/1e9f:0;last_ns=now;
+        const bool want=on && l.running && !l.bonus && (now-l.last_stars_ns<250000000ll || l.arriving);
+        fade=std::clamp(fade+(want?dt:-dt)/.4f,0.f,1.f);
+        if(!on || !l.running)fade=0;
+        // (owner) leaving a web: the light synth falls into a black hole - in over 2.5 s (owner: "see it transform");
+        // when the next web comes it slams back in 0.3 s from wherever it got to, a little past (the picture bulges
+        // out for a moment, bend < 0) and settling ("slamming back into this reality")
+        if(l.warping){pull=std::min(1.f,pull+dt/2.5f);slam=-1;bend=pull*pull*(3-2*pull);}
+        else if(pull>0){slam=0;slam_from=bend;pull=0;}
+        if(slam>=0){
+            slam+=dt/.3f;
+            const float t=std::min(slam,1.f);
+            bend=slam_from*std::cos(1.5f*3.14159265f*t)*(1-t)*(1-t);
+            if(slam>=1){slam=-1;bend=0;}
+        }
+    }
+};
+
+// Original graphics (TEMPEST 2500): the light synth laid under the game's own picture on the CPU, at the Jaguar's
+// resolution (its picture is 240 lines too), by the Remaster shader's rule (triangle_gpu.h draw_vlm): it shows only where
+// the game's picture is dark, fading out over the first quarter of brightness; the same black-hole bend. game =
+// 0xAARRGGBB, columns x rows, the whole 4:3 picture; vlm = 0x00RRGGBB, vlm_width x 240.
+inline void blend(uint32_t* game,unsigned columns,unsigned rows,const uint32_t* vlm,int vlm_width,float strength,float bend){
+    if(!columns || !rows || vlm_width<=0 || strength<=0)return;
+    const float vw=float(vlm_width),vh=240.f;
+    const float grain_mix=std::clamp(std::abs(bend)*2,0.f,1.f);
+    auto texel=[&](int x,int y){return vlm[size_t(std::clamp(y,0,239))*size_t(vlm_width)+size_t(std::clamp(x,0,vlm_width-1))];};
+    for(unsigned y=0;y<rows;++y){
+        uint32_t* row=game+size_t(y)*columns;
+        const float v0=(float(y)+.5f)/float(rows);
+        for(unsigned x=0;x<columns;++x){
+            const uint32_t g=row[x];
+            const unsigned gr=g>>16&255,gg=g>>8&255,gb=g&255;
+            float under=1-float(std::max(gr,std::max(gg,gb)))/255.f*4;
+            if(under<=0)continue;
+            under*=under;
+            float u=(float(x)+.5f)/float(columns),v=v0;
+            float r=0,gn=0,b=0;
+            const float dx=u-.5f,dy=v-.5f,rad=2*std::max(std::abs(dx),std::abs(dy));
+            const bool bent=bend!=0 && rad>0;
+            if(bent){const float s=std::pow(rad,-.5f*bend);u=.5f+dx*s;v=.5f+dy*s;}
+            // linear (the shader's sampler, clamped at the edges)
+            const float fx=u*vw-.5f,fy=v*vh-.5f;
+            const int x0=int(std::floor(fx)),y0=int(std::floor(fy));
+            const float ax=fx-float(x0),ay=fy-float(y0);
+            const uint32_t t00=texel(x0,y0),t10=texel(x0+1,y0),t01=texel(x0,y0+1),t11=texel(x0+1,y0+1);
+            auto mix=[&](int shift){
+                const float a=float(t00>>shift&255)*(1-ax)+float(t10>>shift&255)*ax;
+                const float c=float(t01>>shift&255)*(1-ax)+float(t11>>shift&255)*ax;
+                return a*(1-ay)+c*ay;
+            };
+            r=mix(16);gn=mix(8);b=mix(0);
+            if(bent && grain_mix>0){   // the light synth's own pixels shown unsmoothed as it goes in
+                const uint32_t t=texel(int(u*vw),int(v*vh));
+                r+=(float(t>>16&255)-r)*grain_mix;gn+=(float(t>>8&255)-gn)*grain_mix;b+=(float(t&255)-b)*grain_mix;
+            }
+            const float k=strength*under;
+            const auto add=[k](unsigned base,float c){return unsigned(std::min(255.f,float(base)+c*k+.5f));};
+            row[x]=(g&0xff000000u)|add(gr,r)<<16|add(gg,gn)<<8|add(gb,b);
+        }
+    }
+}
 
 }  // namespace t2k_vlm

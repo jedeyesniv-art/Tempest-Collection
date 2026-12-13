@@ -166,4 +166,7 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   CAUSE FOUND: the game handles one window message a frame, so raw mouse input from fast devices queued (claw
   stop-start, late) - helper now takes every queued WM_INPUT at once (874c176); OWNER-VERIFIED "much better";
   diagnostics stripped. Play folder helper = the diagnostic build until the next refresh.
+- 2026-12-13: TEMPEST 2500 Graphics choice (player request): Remaster / Original (t2k_vlm_graphics). Original = the
+  light synth blended under the Jaguar picture on the CPU (vlm_layer.h blend, the Remaster shader's rule + bend), the
+  game's star draws skipped (game_memory.h skip_stars); no Web translucency there. Not in the play folder yet.
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".
