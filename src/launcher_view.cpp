@@ -244,6 +244,92 @@ void Text(const std::string& str, float x, float y, float unit, Col c, float a, 
   pixfont::Text(g_ren, str, x, y, unit, {c.r, c.g, c.b}, a, align, glow);
 }
 
+// ---- the controls row (issue #14) ----
+// Small line icons, s = one icon unit, (x, y) = the top left of an 8-unit-tall box; IconWidth in units.
+enum IconKind { kPerson, kPad, kKeyboard, kMouse, kOnline };
+float IconWidth(IconKind k) { return k == kPerson ? 6.f : k == kPad ? 12.f : k == kKeyboard ? 13.f : k == kMouse ? 6.f : 8.f; }
+void Icon(IconKind k, float x, float y, float s, Col c, float a) {
+  const float lw = std::max(1.f, s * 0.28f);
+  auto line = [&](float x0, float y0, float x1, float y1) { Glow(x + x0 * s, y + y0 * s, x + x1 * s, y + y1 * s, lw, c, a, 3); };
+  auto loop = [&](std::initializer_list<SDL_FPoint> pts) {
+    const SDL_FPoint* p = pts.begin();
+    for (size_t i = 0; i < pts.size(); ++i) {
+      const SDL_FPoint& q = p[(i + 1) % pts.size()];
+      line(p[i].x, p[i].y, q.x, q.y);
+    }
+  };
+  auto dot = [&](float x0, float y0, float w0, float h0) { Fill(x + x0 * s, y + y0 * s, w0 * s, h0 * s, c, a); };
+  switch (k) {
+    case kPerson:
+      dot(2, 0, 2, 2);
+      line(0.8f, 8, 1.4f, 3.4f);
+      line(1.4f, 3.4f, 4.6f, 3.4f);
+      line(4.6f, 3.4f, 5.2f, 8);
+      break;
+    case kPad:
+      loop({{1, 2}, {11, 2}, {12, 6.5f}, {10.5f, 8}, {8.2f, 6.4f}, {3.8f, 6.4f}, {1.5f, 8}, {0, 6.5f}});
+      dot(2.9f, 3.2f, 0.9f, 2.7f);
+      dot(2.0f, 4.1f, 2.7f, 0.9f);
+      dot(8.3f, 3.3f, 1.0f, 1.0f);
+      dot(9.6f, 4.5f, 1.0f, 1.0f);
+      break;
+    case kKeyboard:
+      loop({{0, 1.5f}, {13, 1.5f}, {13, 8}, {0, 8}});
+      for (int r = 0; r < 2; ++r)
+        for (int i = 0; i < 6; ++i) dot(1.2f + i * 1.85f + r * 0.6f, 2.7f + r * 1.6f, 1.1f, 0.9f);
+      dot(3.5f, 6.0f, 6.0f, 0.9f);
+      break;
+    case kMouse:
+      loop({{1, 1}, {5, 1}, {5.6f, 3}, {5.6f, 6.6f}, {4.4f, 8}, {1.6f, 8}, {0.4f, 6.6f}, {0.4f, 3}});
+      line(0.4f, 3.6f, 5.6f, 3.6f);
+      line(3, 1, 3, 3.6f);
+      break;
+    case kOnline: {
+      const float cx = 4, cy = 4.5f, r = 3.5f;
+      for (int i = 0; i < 16; ++i) {
+        const float q0 = i / 16.f * 2 * kPi, q1 = (i + 1) / 16.f * 2 * kPi;
+        line(cx + std::cos(q0) * r, cy + std::sin(q0) * r, cx + std::cos(q1) * r, cy + std::sin(q1) * r);
+        line(cx + std::cos(q0) * r * 0.4f, cy + std::sin(q0) * r, cx + std::cos(q1) * r * 0.4f, cy + std::sin(q1) * r);
+      }
+      line(cx - r, cy, cx + r, cy);
+      break;
+    }
+  }
+}
+// The row: icons with their labels, centred on (x, y), scaled to fit the width.
+void ControlsRow(const Entry& e, float x, float y, float u, float max_w, Col icon_c, float a) {
+  struct Item { std::vector<IconKind> icons; std::string label; };
+  std::vector<Item> items;
+  items.push_back({std::vector<IconKind>(size_t(std::max(1, e.players)), kPerson),
+                   e.players < 2 ? "1 PLAYER" : e.together ? "2 PLAYERS AT ONCE" : "2 PLAYERS, TAKING TURNS"});
+  items.push_back({{kPad}, "PAD"});
+  items.push_back({{kKeyboard}, "KEYBOARD"});
+  if (e.mouse) items.push_back({{kMouse}, "SPINNER / MOUSE"});
+  if (e.online) items.push_back({{kOnline}, "ONLINE SCORES"});
+  float s = u * 0.8f, lu = u * 0.62f;
+  auto width = [&] {
+    float t = 0;
+    for (const Item& it : items) {
+      for (IconKind k : it.icons) t += IconWidth(k) * s + s;
+      t += s * 0.6f + TextWidth(it.label, lu) + s * 5;
+    }
+    return t - s * 5;
+  };
+  if (const float tw = width(); tw > max_w) s *= max_w / tw, lu *= max_w / tw;
+  float cx = x - width() / 2;
+  y -= 4 * s;
+  const float ty = y + (8 * s - 7 * lu) / 2;
+  for (const Item& it : items) {
+    for (IconKind k : it.icons) {
+      Icon(k, cx, y, s, icon_c, a);
+      cx += IconWidth(k) * s + s;
+    }
+    cx += s * 0.6f;
+    Text(it.label, cx, ty, lu, {200 / 255.f, 200 / 255.f, 215 / 255.f}, a * 0.9f, -1, 0.6f);
+    cx += TextWidth(it.label, lu) + s * 5;
+  }
+}
+
 // ---- backgrounds ----
 float W() { return float(g_w); }
 float H() { return float(g_h); }
@@ -676,6 +762,8 @@ void Draw(SDL_Renderer* ren, int sel, double dt_in, const std::string& message) 
     Fill(w / 2 + (i - (n - 1) / 2.f) * u * 7 - s / 2, h * 0.085f - s / 2, s, s,
          i == sel ? StyleOf(g_entries[i].id).accent : Col{1, 1, 1}, i == sel ? 1.f : 0.25f);
   }
+  // players and controls (issue #14): between the position dots and the cover in focus
+  if (e.players > 0) ControlsRow(e, w / 2, h * 0.109f, u, w * 0.9f, ac, show * 0.9f);
   std::string hints = e.variant.empty() ? "< >  CHOOSE     A  " + e.action
                                          : "< >  CHOOSE     ^ v  " + std::string(e.id == "sg" ? "FLAVOUR" : "VERSION") +
                                                "     A  " + e.action;

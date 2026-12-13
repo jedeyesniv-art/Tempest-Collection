@@ -968,6 +968,15 @@ std::vector<lview::Entry> ViewEntries(const std::vector<Game>& games) {
     // TEMPEST 2500: the T2K cover in lurid neon with its own logo (tools/t2500_art.py; owner 2026-12-12)
     if (std::strcmp(g.id, "t2k") == 0 && g.variant == "TEMPEST 2500") e.art = "t2500";
     if (!g.page.empty()) e.link_hint = g.page_hint;
+    // Players and controls, shown as icons (issue #14). Two at once = native T2K's Duel and two-player games (a
+    // pad each); the Jaguar host reads one pad. Turns = one pad passed between players. Spinner / mouse: every Tempest.
+    if (g.kind != Kind::Promo) {
+      const std::string id = g.id;
+      e.players = id == "t81" || id == "t3k" || (id == "t2k" && g.variant != "JAGUAR") ? 2 : 1;
+      e.together = id == "t2k";
+      e.mouse = id != "sg";
+      e.online = id == "t4k";
+    }
     out.push_back(e);
   }
   return out;

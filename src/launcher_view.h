@@ -24,6 +24,11 @@ struct Entry {
   std::vector<std::string> help;   // what to do, shown under the info while selected
   bool ready = true;
   std::string action = "START";    // the hint row's "A  <action>"
+  // What the game takes, a row of icons under the info (issue #14): 0 players = no row (MORE LLAMASOFT)
+  int players = 0;
+  bool together = false;           // two players at once, a pad each (else taking turns on one)
+  bool mouse = false;              // a spinner / mouse turns the claw
+  bool online = false;             // online scores
 };
 
 // A row of the MORE LLAMASOFT list: its wide picture is <art dir>\more_<key>.png (tools/more_art.py).
