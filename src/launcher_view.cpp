@@ -244,6 +244,32 @@ void Text(const std::string& str, float x, float y, float unit, Col c, float a, 
   pixfont::Text(g_ren, str, x, y, unit, {c.r, c.g, c.b}, a, align, glow);
 }
 
+// A unit that fits s into width (at most `size`).
+float Fit(const std::string& s, float size, float width) {
+  return std::min(size, width / std::max(1.f, float(s.size()) * 6.f));
+}
+// Words into lines of at most `cols` characters (from the Lightsynth launcher).
+std::vector<std::string> Wrap(const std::string& s, size_t cols) {
+  std::vector<std::string> out;
+  std::string line, word;
+  auto flush_word = [&] {
+    if (word.empty()) return;
+    if (!line.empty() && line.size() + 1 + word.size() > cols) {
+      out.push_back(line);
+      line.clear();
+    }
+    line += (line.empty() ? "" : " ") + word;
+    word.clear();
+  };
+  for (char c : s) {
+    if (c == ' ') flush_word();
+    else word += c;
+  }
+  flush_word();
+  if (!line.empty()) out.push_back(line);
+  return out;
+}
+
 // ---- the controls row (issue #14) ----
 // Small line icons, s = one icon unit, (x, y) = the top left of an 8-unit-tall box; IconWidth in units.
 enum IconKind { kPerson, kPad, kKeyboard, kMouse, kOnline };
@@ -767,7 +793,7 @@ void Draw(SDL_Renderer* ren, int sel, double dt_in, const std::string& message) 
   std::string hints = e.variant.empty() ? "< >  CHOOSE     A  " + e.action
                                          : "< >  CHOOSE     ^ v  " + std::string(e.id == "sg" ? "FLAVOUR" : "VERSION") +
                                                "     A  " + e.action;
-  if (!e.link_hint.empty()) hints += "     " + e.link_hint;
+  if (!e.card.empty()) hints += "     X  INFO";
   if (!g_extra_hint.empty()) hints += "     " + g_extra_hint;
   hints += "     BACK  SETTINGS     B  QUIT";
   float hu = u * 0.8f;   // (smaller when the row is wider than the screen: the Deck's 16:10 with the PC beta's X hint)
@@ -911,6 +937,74 @@ void DrawStarting(SDL_Renderer* ren, int i, const std::string& text) {
   } else {
     Text(text, w / 2, h / 2, u, {1, 1, 0.3f}, 1);
   }
+}
+
+// The INFO card (issue #30; the Lightsynth launcher's history card, ported): a panel in the game's colour over the
+// dimmed picker, its cover beside the text when there is room.
+int DrawCard(SDL_Renderer* ren, int i, int scroll) {
+  SDL_GetRenderOutputSize(ren, &g_w, &g_h);
+  if (i < 0 || i >= int(g_entries.size())) return 0;
+  const Entry& e = g_entries[i];
+  const float w = W(), h = H(), u = std::max(1.5f, h / 330.f);
+  const Col ac = StyleOf(e.id).accent;
+  Fill(0, 0, w, h, {0, 0, 0}, 0.75f);
+  const float pw = std::min(w * 0.92f, std::max(w * 0.6f, u * 6 * 80)), ph = h * 0.86f;
+  const float x = (w - pw) / 2, y = (h - ph) / 2;
+  Fill(x, y, pw, ph, {0.02f, 0.02f, 0.05f}, 0.95f);
+  const float lw = std::max(1.f, h / 600) * 1.5f;
+  Glow(x, y, x + pw, y, lw, ac, 0.9f, 6);
+  Glow(x + pw, y, x + pw, y + ph, lw, ac, 0.9f, 6);
+  Glow(x + pw, y + ph, x, y + ph, lw, ac, 0.9f, 6);
+  Glow(x, y + ph, x, y, lw, ac, 0.9f, 6);
+  const Art& art = g_art[i];
+  float tx = x + u * 10, tw = pw - u * 20;
+  if (art.cover && pw > h * 0.9f) {
+    const float ch = ph * 0.5f, cw = ch * 0.75f;
+    Sprite(art.cover, x + u * 10, y + ph * 0.18f, cw, ch, {1, 1, 1}, 1);
+    tx += cw + u * 10;
+    tw -= cw + u * 10;
+  }
+  float ty = y + u * 9;
+  const std::string title = e.variant.empty() ? e.title : e.title + " - " + e.variant;
+  const float tu = Fit(title, u * 1.6f, pw - u * 20);
+  Text(title, w / 2, ty, tu, ac, 1, 0, 1.2f);
+  ty += tu * 7 + u * 5;
+  const std::string sub = e.line1 + "  -  " + e.line2;
+  Text(sub, w / 2, ty, Fit(sub, u * 0.9f, pw - u * 20), {0.75f, 0.75f, 0.85f}, 1, 0, 0.4f);
+  ty += u * 15;
+  // the text: wrapped to the width, a blank line between paragraphs, headings in the game's colour, scrolled
+  const float bu = std::max(1.2f, std::min(u * 0.8f, tw / (6.f * 48)));   // at least ~48 characters a line
+  const size_t cols = size_t(std::max(20.f, tw / (bu * 6)));
+  struct Line { std::string text; bool head; };
+  std::vector<Line> lines;
+  for (const std::string& p : e.card) {
+    if (!p.empty() && p[0] == '#') {
+      if (!lines.empty()) lines.push_back({"", false});
+      lines.push_back({p.substr(p.find_first_not_of("# ")), true});
+      continue;
+    }
+    const bool tight = !p.empty() && p[0] == '|';
+    if (!lines.empty() && !tight && !lines.back().head) lines.push_back({"", false});
+    bool first = true;
+    for (std::string& l : Wrap(tight ? p.substr(1) : p, tight ? cols - 2 : cols)) {
+      lines.push_back({(tight && !first ? "  " : "") + l, false});
+      first = false;
+    }
+  }
+  const float lh = bu * 11, bottom = y + ph - u * 20;
+  const int fit = std::max(1, int((bottom - ty) / lh));
+  scroll = std::clamp(scroll, 0, std::max(0, int(lines.size()) - fit));
+  for (int k = scroll; k < int(lines.size()) && k < scroll + fit; ++k) {
+    const Line& l = lines[size_t(k)];
+    if (l.head) Text(l.text, tx, ty + (k - scroll) * lh, bu, ac, 1, -1, 0.8f);
+    else Text(l.text, tx, ty + (k - scroll) * lh, bu, {0.9f, 0.92f, 1.f}, 1, -1, 0.3f);
+  }
+  const bool more = int(lines.size()) > fit;
+  std::string hint = more ? "^ v  SCROLL     A  " + e.action : "A  " + e.action;
+  if (!e.link_hint.empty()) hint += "     " + e.link_hint;
+  hint += "     X / B  CLOSE";
+  Text(hint, w / 2, y + ph - u * 12, Fit(hint, u * 0.9f, pw - u * 20), {120 / 255.f, 200 / 255.f, 1}, 1);
+  return scroll;
 }
 
 }  // namespace lview

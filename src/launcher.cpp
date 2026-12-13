@@ -819,7 +819,7 @@ std::vector<Game> MakeGames(const fs::path& base) {
         x.detail = v == "vr" ? "2015 - PC BETA - VR" : "2015 - PC BETA";
         x.by = "LLAMASOFT - 2D / VR MOD BY FROGACUDA";
         x.page = kFrogacudaTxkRepo;
-        x.page_hint = "X  FROGACUDA'S PAGE";
+        x.page_hint = "Y  FROGACUDA'S PAGE";   // (on the INFO card, X)
         x.target = "TxKLauncher.exe";
         const fs::path dir = FindTxkPc(base);
         if (dir.empty()) {
@@ -948,6 +948,136 @@ HANDLE StartProgram(const fs::path& exe, const std::wstring& args = L"") {
   return pi.hProcess;
 }
 
+// The INFO card's text (X; issue #30): the release's history, then what this collection adds, then its controls.
+// "# HEADING" and "|line" (a tight line) as lview::Entry::card. The pixel font is ASCII only.
+std::vector<std::string> CardFor(const std::string& id, const std::string& variant) {
+  const std::string mouse_tempest =
+      "|SPINNER / MOUSE: turns the claw; left click fires, right click jumps, middle click is the Superzapper.";
+  const std::string settings_line = "|BACK (or ESC): the settings menu, where every button and key can be changed.";
+  if (id == "t81") {
+    std::vector<std::string> c;
+    if (variant == "TEMPEST TUBES")
+      c = {"Tempest Tubes is a hack of Atari's Tempest: the same game on a new set of tube shapes, for players who knew "
+           "every web of the original by heart. It runs on the original Tempest hardware, so it plays exactly like "
+           "the 1981 game.",
+           "Here it is the MAME emulation of the arcade board, next to Tempest itself (UP / DOWN on its panel)."};
+    else
+      c = {"Atari's Tempest (1981), designed by Dave Theurer, was one of the first colour vector arcade games. "
+           "You ride the rim of a 3D tube or web, spinning a knob to move your claw from lane to lane and shooting "
+           "down the creatures that climb up out of the depths: flippers, tankers, spikers, fuseballs and pulsars. "
+           "The Superzapper clears the web, once fully each level.",
+           "Its spinner, sixteen web shapes in ever-changing colours, and the plunge down the tube between levels made "
+           "it a classic, and Jeff Minter's love of it led to Tempest 2000, Tempest 3000, Space Giraffe, TxK and "
+           "Tempest 4000.",
+           "Here: the arcade board (revision 3) emulated by MAME, with spinner and mouse controls, and Tempest Tubes "
+           "one press of UP / DOWN away."};
+    c.insert(c.end(), {"# CONTROLS",
+                       "|PAD: left stick or d-pad spins; A or RT fires; B, RB or X is the Superzapper; Y adds a coin; "
+                       "START starts (two players take turns).",
+                       "|KEYBOARD: arrows spin; Z fires; X is the Superzapper; 5 adds a coin; 1 starts.",
+                       "|SPINNER / MOUSE: turns the claw; left click fires, right click is the Superzapper.",
+                       settings_line});
+    return c;
+  }
+  if (id == "t2k") {
+    std::vector<std::string> c = {
+        "Jeff Minter's Tempest 2000 (Llamasoft, Atari Jaguar, 1994) took the arcade game and turned it up to eleven: "
+        "jumping, power-ups, an AI droid, particle explosions, warp bonus rounds between the webs, and a pounding "
+        "techno soundtrack by Imagitec Design. It is still the game the Jaguar is best remembered for.",
+        "It has four games: Tempest 2000 itself, Tempest Plus (with a droid on your side), Tempest Classic (the "
+        "arcade rules) and Tempest Duel, two players fighting on one web."};
+    if (variant == "TEMPEST 2500")
+      c.push_back("TEMPEST 2500, OR SPACE HORSE is this collection's own mod: native Tempest 2000 with Jeff's VLM-1 "
+                  "light synth (the Virtual Light Machine of the Jaguar CD, 1995) running behind the web in place of "
+                  "the starfield, played by the game's own music. Each level has its own light synth effect; Y "
+                  "swaps it. It needs VirtualLightMachine.jag in the game folder (free from mwenge's vlm releases).");
+    else if (variant == "JAGUAR")
+      c.push_back("JAGUAR: the cartridge itself, emulated (Virtual Jaguar), with our Remaster renderer drawing the "
+                  "web, the shapes and the effects natively in high resolution at your screen's refresh rate.");
+    else
+      c.push_back("NATIVE: the cartridge's own code rebuilt as a PC program by Frogacuda and jedeyesniv - no "
+                  "emulator - with the Remaster graphics, smooth motion at any refresh rate and the full set of "
+                  "settings. The Jaguar version is one press of UP / DOWN away.");
+    c.insert(c.end(), {"# CONTROLS",
+                       "|PAD: left stick or d-pad moves the claw; A fires; X or RT jumps; B or RB is the Superzapper; "
+                       "Y is the Option button; START pauses; LB changes the camera view.",
+                       "|KEYBOARD: arrows move; Z fires; X jumps; C is the Superzapper; O Option; P or ENTER pauses; V "
+                       "the camera view."});
+    if (variant != "JAGUAR")
+      c.push_back("|TWO PLAYERS (Tempest Duel and the two-player games): plug in a second pad.");
+    c.push_back(mouse_tempest);
+    c.push_back(settings_line);
+    return c;
+  }
+  if (id == "t3k") {
+    return {"Tempest 3000 (Llamasoft, 2000) was made for VM Labs' Nuon, a games chip built into a handful of DVD "
+            "players. Few people ever played it on the hardware: the Nuon never caught on, and the game became a "
+            "cult rarity with its own light-synth-driven look and a long, fast campaign.",
+            "Here: Frogacuda's native reconstruction of the game's code (see his OpenMinotaur project), drawn by our "
+            "GPU renderer in high resolution - no Nuon emulator needed, only the game's disc as a file.",
+            "# CONTROLS",
+            "|PAD: left stick moves the claw; A fires; B is the Superzapper; RB jumps; X / Y / LT / RT are the Nuon's "
+            "C buttons; LB is the Nuon button; START starts and pauses.",
+            "|KEYBOARD: arrows move; Z fires; X is the Superzapper; E jumps; J / I / K / L the C buttons; Q the L "
+            "button; TAB the Nuon button; ENTER start; V the camera view.",
+            "|TWO PLAYERS take turns on one pad.",
+            mouse_tempest, settings_line};
+  }
+  if (id == "sg") {
+    return {"Space Giraffe (Llamasoft, Xbox 360 Live Arcade 2007, PC 2008) is not Tempest - says Jeff - though it "
+            "looks like it: a web, a claw-like Giraffe and things climbing up the lanes. But the Giraffe can bull "
+            "enemies off the rim, a power zone rewards risk, and the screen is a wall of light synth effects you "
+            "learn to read.",
+            "Here: your own copy (Steam, or another store's), started with a small helper that gives it borderless "
+            "full screen at your desktop's resolution and refresh rate, picks English and your flavour (ACID or "
+            "NUXX, UP / DOWN on its panel), and adds a stick deadzone for its menus.",
+            "# CONTROLS",
+            "|The game's own pad and keyboard controls, as its menus show them."};
+  }
+  if (id == "txk") {
+    if (variant.rfind("PC BETA", 0) == 0)
+      return {"TxK was due on PC and consoles after the PS Vita; those versions were never released. In January "
+              "2015 Llamasoft put out a free VR demo for the Oculus Rift DK2, the last PC TxK there was.",
+              "Frogacuda found it and opened it up: his TxKLauncher runs it on a normal monitor in 2D or in today's "
+              "VR headsets (OpenXR), and he gave it to this collection. Our helper adds a settings menu (BACK), "
+              "remapping, save states, the PS Vita's camera, warps and bonus rounds, and spinner / mouse controls.",
+              "# CONTROLS",
+              "|PAD: left stick or d-pad moves the claw; A fires; B is the Superzapper; RT jumps; LT holds the "
+              "claw; START pauses.",
+              "|KEYBOARD: arrows move; Z fires; X is the Superzapper; W jumps; Q holds; ENTER pauses.",
+              "|SPINNER / MOUSE: turns the claw; left click fires, right click jumps, middle click is the "
+              "Superzapper (all five buttons can be changed).",
+              "|BACK: the settings menu, where every button and key can be changed."};
+    return {"TxK (Llamasoft, PS Vita, 2014) was Jeff Minter's next tube shooter after Space Giraffe, made for the "
+            "Vita's bright OLED screen: smooth, fast and colourful, with a 100-level campaign, a pure score mode and "
+            "a soundtrack of rave anthems. A dispute with Atari over its likeness to Tempest stopped the PC and "
+            "console versions; Llamasoft went on to make Tempest 4000 for Atari instead.",
+            "Here: the PS Vita game, emulated (Vita3K), with the on-screen prompts showing your pad's buttons, "
+            "spinner / mouse controls, your own player name on the score boards, and the 2015 PC beta one press of "
+            "UP / DOWN away.",
+            "# CONTROLS",
+            "|PAD: left stick or d-pad moves the claw; A fires; B is the Supertapper (the smart bomb); RT jumps; LT "
+            "holds the claw; START pauses; LB is the Vita's SELECT.",
+            "|KEYBOARD: arrows move; Z fires; X is the Supertapper; W jumps; Q holds; ENTER start; TAB select.",
+            "|TOUCH: a tap on the screen (or a left click, with the mouse controls off) is the Supertapper too.",
+            "|SPINNER / MOUSE: turns the claw; left click fires, right click jumps, middle click is the "
+            "Supertapper (each button can be changed).",
+            settings_line};
+  }
+  if (id == "t4k") {
+    return {"Tempest 4000 (2018) is Llamasoft's tube shooter made for Atari, the owner of Tempest, after TxK: the "
+            "TxK style of play in Tempest's name, with 100 webs, classic Tempest enemies and online score boards.",
+            "Here: your own copy (Steam, or another store's), started with a small helper that adds spinner / mouse "
+            "controls (set up in this launcher's settings, BACK) and keeps the launcher's pad when you come back.",
+            "# CONTROLS",
+            "|PAD: the game's own: left stick moves the claw; A fires; B is the Superzapper; RT jumps.",
+            "|KEYBOARD: the game's own keys (its Options show them).",
+            "|SPINNER / MOUSE: turns the claw; left click fires, right click jumps, middle click is the "
+            "Superzapper (set in the launcher's settings)."};
+  }
+  return {};
+}
+
 // The view's entries for the games (their status and setup help with them).
 std::vector<lview::Entry> ViewEntries(const std::vector<Game>& games) {
   std::vector<lview::Entry> out;
@@ -976,6 +1106,7 @@ std::vector<lview::Entry> ViewEntries(const std::vector<Game>& games) {
       e.together = id == "t2k";
       e.mouse = id != "sg";
       e.online = id == "t4k";
+      e.card = CardFor(id, g.variant);
     }
     out.push_back(e);
   }
@@ -1066,6 +1197,7 @@ int main(int argc, char** argv) {
   std::string answers_arg, prompt_shots;
   int menu_test = 0;
   int more_test = -1;
+  int card_test = -1, card_test_scroll = 0;   // --card=N [--scroll=K]: entry N's INFO card open (tests: --shot)
   std::string menu_action;
   int autostart = -1;   // --autostart=N: start game N (list order) at once (tests; logs the focus hand-over)
   for (int i = 1; i < argc; ++i) {
@@ -1081,6 +1213,8 @@ int main(int argc, char** argv) {
     if (std::string(argv[i]) == "--menu") menu_test = 1;       // the settings menu open at start (tests)
     if (std::string(argv[i]) == "--menu=all") menu_test = 2;   // ... with every section open
     if (std::string(argv[i]).rfind("--more=", 0) == 0) more_test = std::atoi(argv[i] + 7);   // the list open, row N
+    if (std::string(argv[i]).rfind("--card=", 0) == 0) card_test = std::atoi(argv[i] + 7);   // entry N's INFO card
+    if (std::string(argv[i]).rfind("--scroll=", 0) == 0) card_test_scroll = std::atoi(argv[i] + 9);   // ... scrolled
     // --menu-action=compress|delete: the settings menu's T3K disc item chosen at start (tests, with --answers /
     // --prompt-shots as --press-start)
     if (std::string(argv[i]).rfind("--menu-action=", 0) == 0) menu_action = argv[i] + 14;
@@ -1424,6 +1558,15 @@ int main(int argc, char** argv) {
     if (sel < 0 || sel >= int(games.size()) || games[sel].page.empty()) return;
     message = SDL_OpenURL(games[sel].page.c_str()) ? "opening " + games[sel].page : "could not open " + games[sel].page;
   };
+  // X / H: the selected game's INFO card (issue #30): its history and controls; up / down scroll, A starts, Y / F
+  // its web page, X / B / Back / Esc close
+  int card = -1, card_scroll = 0;
+  auto toggle_card = [&] {
+    if (card >= 0) { card = -1; return; }
+    if (sel < 0 || sel >= int(games.size()) || games[sel].kind == Kind::Promo) return;
+    card = sel;
+    card_scroll = 0;
+  };
   auto steam_button = [&] {
     message.clear();
     if (shortcut.config.empty()) { message = "Steam not found"; return; }
@@ -1692,6 +1835,11 @@ int main(int argc, char** argv) {
     more_open = true;
     more_sel = std::min(more_test, int(std::size(kMore)) - 1);
   }
+  if (card_test >= 0 && card_test < int(games.size())) {   // (tests: --select=N --card=N --shot)
+    sel = card_test;
+    card = card_test;
+    card_scroll = card_test_scroll;
+  }
 
   if (autostart >= 0 && autostart < int(games.size())) start(autostart);
   if (steam_button_arg) {
@@ -1872,6 +2020,35 @@ int main(int argc, char** argv) {
           if ((v > 0.5f && stick_y <= 0.5f) || (v < -0.5f && stick_y >= -0.5f)) more_move(v > 0 ? 1 : -1);
           stick_y = v;
         }
+      } else if (card >= 0 && ask == Ask::None) {   // the INFO card
+        if (e.type == SDL_EVENT_KEY_DOWN && live) {
+          switch (e.key.scancode) {
+            case SDL_SCANCODE_UP: --card_scroll; break;
+            case SDL_SCANCODE_DOWN: ++card_scroll; break;
+            case SDL_SCANCODE_PAGEUP: card_scroll -= 10; break;
+            case SDL_SCANCODE_PAGEDOWN: card_scroll += 10; break;
+            case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: case SDL_SCANCODE_SPACE: card = -1; request_start(sel); break;
+            case SDL_SCANCODE_F: open_page(); break;
+            case SDL_SCANCODE_H: case SDL_SCANCODE_X: case SDL_SCANCODE_ESCAPE: case SDL_SCANCODE_BACKSPACE: card = -1; break;
+            default: break;
+          }
+        } else if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && live) {
+          switch (e.gbutton.button) {
+            case SDL_GAMEPAD_BUTTON_DPAD_UP: --card_scroll; break;
+            case SDL_GAMEPAD_BUTTON_DPAD_DOWN: ++card_scroll; break;
+            case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: card_scroll -= 10; break;
+            case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: card_scroll += 10; break;
+            case SDL_GAMEPAD_BUTTON_SOUTH: case SDL_GAMEPAD_BUTTON_START: card = -1; request_start(sel); break;
+            case SDL_GAMEPAD_BUTTON_NORTH: open_page(); break;
+            case SDL_GAMEPAD_BUTTON_WEST: case SDL_GAMEPAD_BUTTON_EAST: case SDL_GAMEPAD_BUTTON_BACK: card = -1; break;
+            default: break;
+          }
+        } else if (e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY && live) {
+          const float v = e.gaxis.value / 32767.f;   // a line per push past half way
+          if (v > 0.5f && stick_y <= 0.5f) ++card_scroll;
+          if (v < -0.5f && stick_y >= -0.5f) --card_scroll;
+          stick_y = v;
+        }
       } else if (ask != Ask::None) {   // a question: A / Enter yes, B / Esc no
         const bool key = e.type == SDL_EVENT_KEY_DOWN && live, btn = e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && live;
         if ((key && (e.key.scancode == SDL_SCANCODE_RETURN || e.key.scancode == SDL_SCANCODE_KP_ENTER)) ||
@@ -1889,6 +2066,7 @@ int main(int argc, char** argv) {
           case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: case SDL_SCANCODE_SPACE: request_start(sel); break;
           case SDL_SCANCODE_S: steam_button(); break;
           case SDL_SCANCODE_F: open_page(); break;
+          case SDL_SCANCODE_H: case SDL_SCANCODE_X: toggle_card(); break;
           case SDL_SCANCODE_ESCAPE: if (!e.key.repeat && pending < 0) open_menu(); break;
           case SDL_SCANCODE_F11: {
             const bool on = !(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN);
@@ -1906,7 +2084,7 @@ int main(int argc, char** argv) {
           case SDL_GAMEPAD_BUTTON_DPAD_DOWN: variant(1); break;
           case SDL_GAMEPAD_BUTTON_SOUTH: case SDL_GAMEPAD_BUTTON_START: request_start(sel); break;
           case SDL_GAMEPAD_BUTTON_NORTH: steam_button(); break;
-          case SDL_GAMEPAD_BUTTON_WEST: open_page(); break;
+          case SDL_GAMEPAD_BUTTON_WEST: toggle_card(); break;
           case SDL_GAMEPAD_BUTTON_EAST: running = false; break;
           case SDL_GAMEPAD_BUTTON_BACK: if (pending < 0) open_menu(); break;
           default: break;
@@ -2020,6 +2198,7 @@ int main(int argc, char** argv) {
     last_frame = now_ns;
     lview::Draw(ren, sel, shot.empty() ? dt : 1.0 / 60, message);
     if (more_open) lview::DrawMore(ren, more_sel, shot.empty() ? dt : 1.0 / 60, more_msg);
+    if (card >= 0 && card < int(games.size())) card_scroll = lview::DrawCard(ren, card, card_scroll);
     if (ask != Ask::None) {
       char mb[96];
       if (ask == Ask::Compress) {

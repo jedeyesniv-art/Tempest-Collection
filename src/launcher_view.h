@@ -29,6 +29,9 @@ struct Entry {
   bool together = false;           // two players at once, a pad each (else taking turns on one)
   bool mouse = false;              // a spinner / mouse turns the claw
   bool online = false;             // online scores
+  // The INFO card (X, issue #30): paragraphs; "# TITLE" = a heading, "|text" = a line kept tight to the one above
+  // (the controls lists). Empty = no card (MORE LLAMASOFT).
+  std::vector<std::string> card;
 };
 
 // A row of the MORE LLAMASOFT list: its wide picture is <art dir>\more_<key>.png (tools/more_art.py).
@@ -66,6 +69,10 @@ void DrawPrompt(SDL_Renderer* ren, int i, const std::string& title, const std::v
 void SetMore(const std::vector<MoreItem>& items, int first_ours);
 // The list over the picker (after Draw): sel = the selected row (scrolled into view), message = a one-line note.
 void DrawMore(SDL_Renderer* ren, int sel, double dt, const std::string& message);
+
+// Entry i's INFO card over the picker (after Draw): its title, year line and card text (wrapped to fit), scrolled
+// by `scroll` lines (clamped and returned).
+int DrawCard(SDL_Renderer* ren, int i, int scroll);
 
 // The screen under a starting game: its logo and "STARTING ..." on black.
 void DrawStarting(SDL_Renderer* ren, int i, const std::string& text);

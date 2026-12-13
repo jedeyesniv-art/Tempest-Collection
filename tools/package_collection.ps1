@@ -411,7 +411,8 @@ MAC (CrossOver 24 or later):
 
 PAD (each game's menu can remap its buttons)
  Launcher: left / right choose, up / down the version (Tempest 2000: native / Jaguar / TEMPEST 2500; Tempest Tubes;
-           TxK PS Vita / PC beta; Space Giraffe's Acid / Nuxx), A start, Y Steam, B quit.
+           TxK PS Vita / PC beta; Space Giraffe's Acid / Nuxx), A start, X info (history + controls),
+           Y Steam, B quit.
  Tempest (1981): left stick / d-pad spin, A / RT fire, B / RB / X Superzapper, Y coin, Start start.
  Tempest 2000: A fire, X / RT jump, B / RB Superzapper, Y Option, Start pause, LB camera view.
  Tempest 3000: left stick claw, A fire, B Superzapper, RB jump (Nuon R), X / Y as the Nuon C-left / C-up,

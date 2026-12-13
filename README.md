@@ -104,7 +104,8 @@ notes follow, with more detail.
 
 One launcher, `TempestCollection.exe`, with the six games in release order. Pick a game with left / right and press A;
 each game opens full screen and comes back to the launcher when you quit. Back (View) on the pad opens each game's
-settings menu, which pauses the game.
+settings menu, which pauses the game. X on a game opens its INFO card: its history, what this
+collection adds, and its controls. Above each cover, icons show its players and the controls it takes.
 
 | Game | System | How it runs |
 |---|---|---|
