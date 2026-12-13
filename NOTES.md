@@ -672,6 +672,28 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   states in VR), pad 1 always connected, the game's import on our function (Steam's overlay). No menu / bindings /
   states / hooks. Test: TXKPC_TEST_VR=1 makes the monitor game take that path: log "VR: pads only", "import -> ours",
   ~4000 calls in 25 s (the game polls). Presses with a DualSense: owner's hands / the player.
+- VR WITH THE HELPER'S WORK (2026-12-13; a VR player: bonus-round bugs "still there - only fixed in the flatscreen
+  version?", 3rd bonus round (rings, flat octagons) juddery / stepping back a frame, and pressing for our menu quit to
+  the title). CAUSE: every fix ran in monitor mode only; in VR the pad's Back reached the game (= its Select / quit).
+  TxK-Stereo-Capture.exe vs TxK-Desktop.exe: same code at every patch address (differences only in his bridge calls
+  and the main camera 0x4339e4), loaded rebased (0x00B40000 here) - the patches already use GameAddr. Now (g_vr; the
+  real VR exe only, TXKPC_VR_PADS_ONLY=1 = the old pads-only path): settings / volume / bindings / mouse / prompts as
+  monitor mode, and the exe's import TxkSubmit (txk_game_capture.dll; the frame handed to the bridge: both eyes side by
+  side, R8G8B8A8, EyeTexture as Oculus 0.4.4) hooked: each frame the bonus message / rings / level select / web fill /
+  enemy deaths / player name / bonus request patches, Back -> our menu drawn into each eye (canvas 834x900 = exactly
+  the panel, half height 0.55 tangent, centred on each eye's axis from TxkConfigure's eye descriptions - the bridge
+  writes the headset's FOV there each frame - and shifted for 1.5 m). The game keeps rendering (head tracking) and is
+  paused by its own Start (injected 4 frames when in play / a bonus round: G+0x64 & 0xff == 0; checked 12 frames later
+  by bit 0) and resumed by Start on close. LB passes raw (the bridge's recentre takes it) and the function bound to LB
+  moves to RB (if RB is unbound); prompts say RB. Not in VR: save states, camera / FOV / HUD / claw margin / green path
+  camera. Rings steering has its own key vr_warp_steer, default 0 = the demo's slower round (comfort; monitor's
+  warp_steer default stays PS Vita). "Return to launcher" = WM_CLOSE to the thread's visible windows (else
+  PostQuitMessage). TESTED WITHOUT A HEADSET: the VR exe runs alone (no host: the bridge's fake HMD, FOV tangents 0.9,
+  Submit sleeps 11 ms; it writes txk-eyes.dds at frame 90) - copy userdata\txk_pc to logs\txkvr\ and run
+  Game\TxK-Stereo-Capture.exe there with TXKPC_TEST / TXKPC_SHOT (shots = the eye texture, 2048x1024) / TXKPC_TEST_POKE
+  (now also in VR). Checked: menu in both eyes on the title, pause in play + in a rings round, resume, round ends into
+  the next level; monitor mode unchanged (menu shot). NOT checked: a headset (menu size / depth comfort, the bridge's
+  pacing with the menu up), the judder in that rings round (the bridge's capture / pacing? not reproducible here).
 - OUR MENU IN THE BETA (2026-12-04): src\txkpc\txkpc_helper.cpp, 32-bit xinput1_3.dll (tools\build_txkpc_helper.bat:
   CMake + Ninja + cl in the vcvars32 env, SDL3 static 32-bit, fxc shaders -> build_txkpc\, copied to build\txkpc\;
   packaging -> <play folder>\txkpc\). The launcher copies it into userdata\txk_pc\Game before each start (his

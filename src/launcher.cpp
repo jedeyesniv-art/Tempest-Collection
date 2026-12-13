@@ -1047,7 +1047,8 @@ std::vector<std::string> CardFor(const std::string& id, const std::string& varia
               "|KEYBOARD: arrows move; Z fires; X is the Superzapper; W jumps; Q holds; ENTER pauses.",
               "|SPINNER / MOUSE: turns the claw; left click fires, right click jumps, middle click is the "
               "Superzapper (all five buttons can be changed).",
-              "|BACK: the settings menu, where every button and key can be changed."};
+              "|BACK: the settings menu, where every button and key can be changed.",
+              "|IN VR: BACK opens the menu in the headset; LB recentres the view; RB is the game's own BACK."};
     return {"TxK (Llamasoft, PS Vita, 2014) was Jeff Minter's next tube shooter after Space Giraffe, made for the "
             "Vita's bright OLED screen: smooth, fast and colourful, with a 100-level campaign, a pure score mode and "
             "a soundtrack of rave anthems. A dispute with Atari over its likeness to Tempest stopped the PC and "

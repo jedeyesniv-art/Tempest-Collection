@@ -188,4 +188,8 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
 - 2026-12-13 (after v2.0.5): play folder = the v2.0.5 release build (all exes, helpers, README.txt, CrossOver files;
   the release README, generic disc name) and ALL its .bak files deleted (owner). Launcher + T2K / native T2K ran
   from it with logs userdata.
+- 2026-12-13: TxK PC beta VR gets the helper's work (VR player: bonus fixes were monitor-only, Back quit to the
+  title): gameplay fixes each frame from the bridge's TxkSubmit, our menu on Back drawn into both eyes (game paused by
+  its Start), LB = recentre / RB = the game's Back, rings pace = the demo's by default (vr_warp_steer). Tested with the
+  VR exe run alone (no headset); NOTES.md "VR WITH THE HELPER'S WORK". Not in the play folder yet; a VR player to try.
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".

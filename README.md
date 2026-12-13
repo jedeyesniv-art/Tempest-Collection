@@ -274,6 +274,9 @@ CrossOver's Quit All Applications) and it has crashed between levels.
 - Frogacuda's TxKLauncher runs it on the monitor (2D) or in VR (OpenXR: SteamVR, Quest Link, WMR ...); the first start
   makes a copy of the game in `userdata\txk_pc` (about 150 MB). VR works with PlayStation VR2 through SteamVR (its
   sRGB-only picture formats are picked up automatically), and pads - PlayStation ones too - work in VR.
+  In VR the settings menu opens on Back too (in front of you, the game paused), with the gameplay fixes below;
+  LB recentres the view, so the game's own Back is on RB there. No save states or camera settings in VR, and the
+  rings bonus round keeps the demo's slower pace unless you choose the PS Vita's in that menu.
 - Our helper (`txkpc\xinput1_3.dll`, copied into that copy) adds the settings menu on Back (the game's own Back moves
   to LB, and its prompts say so), button remapping, even loudness, and PlayStation pads (DualSense, DualShock 4) with
   Steam Input on or off. The claw's hold (the PS Vita's L) is on LT, jump on RT.

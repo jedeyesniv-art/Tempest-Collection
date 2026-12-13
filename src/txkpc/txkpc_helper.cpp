@@ -4,7 +4,7 @@
 // Built 32-bit as xinput1_3.dll; the collection's launcher copies it into the patched game copy (userdata\txk_pc\Game)
 // before it starts TxKLauncher, which leaves files of its own there alone. The game imports only XInputGetState from
 // XInput; this DLL forwards XInput to the system DLL and adds, in monitor mode (TxK-Desktop.exe; in VR -
-// TxK-Stereo-Capture.exe - it only forwards):
+// TxK-Stereo-Capture.exe - the menu, pads, bindings and gameplay fixes without save states or camera changes: g_vr):
 //  - the collection's settings menu (menu.cpp) on Back: drawn over the game's last picture from a hook on the swap
 //    chain's Present (its vtable, found through a throwaway swap chain), with SDL's software renderer into a texture.
 //    While it is open the game waits inside Present: it is paused whatever it was doing.
@@ -109,6 +109,10 @@ const char kDefaults[] =
     "# The score / lives / level texts this far (% of the screen) from the edges, at any field of view; 0 = as made.\n"
     "hud_edge = 10\n"
     "\n"
+    "# In VR (PC BETA VR): steering in warps and rings - 0 = the demo's own (its slower, comfortable rings), 2 = the\n"
+    "# PS Vita's, 1 = the PS Vita's with the warp's drift (warp_steer is the monitor game's).\n"
+    "vr_warp_steer = 0\n"
+    "\n"
     "# Your name on the high-score boards (at most 16 letters / digits / space - . ! & _); empty = the game's\n"
     "# \"last-logged\". Its rows named \"last-logged\" or the previous name (high_score_name, kept by the helper) take it.\n"
     "player_name =\n"
@@ -169,8 +173,15 @@ GetStateFn RealGetState() {
 bool g_active = false;   // monitor mode (TxK-Desktop.exe): the menu etc.; else only forwarding
 // VR (TxK-Stereo-Capture.exe; a player, 2026-12-06: no DualSense / DS4 in VR): only the pad - XInput pads as they
 // are, else PlayStation / other pads through SDL (ReadSdlPad), pad 1 always reported connected (the game asks once).
-// No menu, bindings, save states or hooks (his bridge recentres on LB; the menu could not be seen in the headset).
+// With g_vr (below, the default since 2026-12-13) the helper does more there; TXKPC_VR_PADS_ONLY=1: this alone.
 bool g_vr_pads = false;
+// VR with the helper's own work (2026-12-13; a VR player: the bonus-round fixes were "only in the flatscreen
+// version", and Back - looking for our menu - quit to the title): the gameplay patches each frame from the bridge's
+// TxkSubmit (VrFrame), the menu on Back drawn into both eyes, the game paused under it by its own Start. No save
+// states, no camera / field-of-view changes (the headset is the camera). LB stays the bridge's recentre; the
+// function bound to LB (the game's Back) moves to RB. TXKPC_VR_PADS_ONLY=1: the pads alone, as before.
+bool g_vr = false;
+bool g_vr_menu_open = false;   // our menu is up in the headset (the game gets an idle pad)
 fs::path g_udir;
 uint64_t g_presents = 0;   // Present calls (the game's and the menu's)
 
@@ -501,18 +512,23 @@ void InstallMenu() {
   p.Header("GAME");
   p.Choice("Volume", "volume", {"0", "0.25", "0.5", "0.75", "1", "1.25", "1.5"},
            {"Off", "25%", "50%", "75%", "100%", "125%", "150%"})->def_value = "1";
-  p.Choice("Camera", "camera_follow", {"1", "0"}, {"PS Vita", "Original (VR demo)"});
-  p.Choice("Field of view (d-pad up / down in play)", "fov", {"35", "40", "45", "50", "55", "60", "65", "70", "75", "80"},
-           {"35", "40", "45 (as made)", "50", "55", "60", "65", "70", "75", "80"})->def_value = "40";
-  p.Choice("Keep the claw in view", "claw_margin", {"5", "10", "0"}, {"5% from the edge", "10% from the edge", "Off"})
-      ->def_value = "5";
-  p.Choice("Steering in warps and rings", "warp_steer", {"1", "2", "0"},
-           {"PS Vita (inverted, warp with inertia + drift)", "PS Vita without the drift", "Original (VR demo)"});
-  p.Choice("Green path camera", "tube_camera", {"1", "2", "0"},
-           {"Near the centre (ship in view)", "On the tube's axis", "Original (on the wall)"});
-  p.Choice("Score and lives", "hud_edge", {"15", "10", "5", "0"},
-           {"15% from the edge", "10% from the edge", "5% from the edge", "As made"})
-      ->def_value = "10";
+  if (g_vr) {   // (in VR the headset is the camera; the rings keep the demo's comfortable pace unless chosen)
+    p.Choice("Steering in warps and rings (VR)", "vr_warp_steer", {"0", "2", "1"},
+             {"Original (VR demo)", "PS Vita without the drift", "PS Vita (inverted, warp with inertia + drift)"});
+  } else {
+    p.Choice("Camera", "camera_follow", {"1", "0"}, {"PS Vita", "Original (VR demo)"});
+    p.Choice("Field of view (d-pad up / down in play)", "fov", {"35", "40", "45", "50", "55", "60", "65", "70", "75", "80"},
+             {"35", "40", "45 (as made)", "50", "55", "60", "65", "70", "75", "80"})->def_value = "40";
+    p.Choice("Keep the claw in view", "claw_margin", {"5", "10", "0"}, {"5% from the edge", "10% from the edge", "Off"})
+        ->def_value = "5";
+    p.Choice("Steering in warps and rings", "warp_steer", {"1", "2", "0"},
+             {"PS Vita (inverted, warp with inertia + drift)", "PS Vita without the drift", "Original (VR demo)"});
+    p.Choice("Green path camera", "tube_camera", {"1", "2", "0"},
+             {"Near the centre (ship in view)", "On the tube's axis", "Original (on the wall)"});
+    p.Choice("Score and lives", "hud_edge", {"15", "10", "5", "0"},
+             {"15% from the edge", "10% from the edge", "5% from the edge", "As made"})
+        ->def_value = "10";
+  }
   p.Choice("Level-end web", "web_fill_gate", {"1", "0"},
            {"Shatters away (PS Vita)", "Fill comes back (2015 beta)"});
   p.Choice("Enemy deaths", "ox_death_pop", {"1", "0"},
@@ -520,13 +536,15 @@ void InstallMenu() {
   p.Text("Player name (high scores)", "player_name", "", 16, kPlayerNameAction);
   p.Choice("Halo (next start)", "halo", {"t4k", "original"}, {"Tempest 4000 (Frogacuda's)", "Original 2015 dot"});
   p.Choice("Game speed (next start)", "gameplay_hz", {"60", "75"}, {"Normal (60 ticks)", "Faster (75 ticks, VR)"});
-  p.Header("SAVE STATES");
-  if (arena::g_on) {
-    p.Choice("Save slot", "state_slot", {"1", "2", "3", "4", "5"}, {"1", "2", "3", "4", "5"});
-    p.Button("  Save state", menu::kSaveState)->slot_info = true;
-    p.Button("  Load state", menu::kLoadState)->slot_info = true;
+  if (!g_vr) {   // (VR: none - its bridge keeps state of its own outside the game's memory)
+    p.Header("SAVE STATES");
+    if (arena::g_on) {
+      p.Choice("Save slot", "state_slot", {"1", "2", "3", "4", "5"}, {"1", "2", "3", "4", "5"});
+      p.Button("  Save state", menu::kSaveState)->slot_info = true;
+      p.Button("  Load state", menu::kLoadState)->slot_info = true;
+    }
+    p.Choice("Save states (next start)", "txkpc_states", {"1", "0"}, {"On", "Off"});
   }
-  p.Choice("Save states (next start)", "txkpc_states", {"1", "0"}, {"On", "Off"});
   p.Header("SPINNER / MOUSE");   // (a USB spinner / trackball / mouse turns the claw, with the pad)
   p.Number("Spinner / mouse (0 = off)", "mouse", 0, 5, 0.05, "%.2fx", 1);
   auto mouse_on = [] { return settings::Num("mouse", 1) > 0; };
@@ -554,7 +572,7 @@ void InstallMenu() {
   p.Header("");
   p.ResetAll();
   p.Button("Return to launcher", menu::kQuit, true);
-  menu::SetPage("TxK 2015 PC BETA - SETTINGS", std::move(p));
+  menu::SetPage(g_vr ? "TxK 2015 PC BETA VR - SETTINGS" : "TxK 2015 PC BETA - SETTINGS", std::move(p));
   menu::SetSlotInfo(SlotInfo);
 }
 
@@ -565,6 +583,8 @@ WORD g_prev_buttons = 0;       // the pad's buttons at the last Present (Back is
 uint32_t g_latch = 0;          // buttons held when the menu closed: kept from the game until released
 DWORD g_packet = 0;
 XINPUT_GAMEPAD g_last_out{};
+WORD g_inject = 0;              // (VR) buttons handed to the game until frame g_inject_until: its Start to pause / resume
+uint64_t g_inject_until = 0;
 
 // The field of view on the d-pad (owner, 2026-12-04): in play, up widens it and down narrows it, 5 degrees a press,
 // 35 .. 80 (the menu's choices); up / down are kept from the game then (it doesn't use them in play). Elsewhere -
@@ -891,8 +911,23 @@ DWORD GameState(XINPUT_STATE* out) {
   XINPUT_GAMEPAD g = st.Gamepad;
   g.wButtons = w & (XINPUT_GAMEPAD_DPAD_UP | XINPUT_GAMEPAD_DPAD_DOWN | XINPUT_GAMEPAD_DPAD_LEFT | XINPUT_GAMEPAD_DPAD_RIGHT);
   g.bLeftTrigger = g.bRightTrigger = 0;
-  if (g_menu_request) held = 0;
-  const uint32_t mouse = g_menu_request ? 0 : MouseFns();   // (the mouse's buttons, with the pad's)
+  const bool blank = g_menu_request || g_vr_menu_open;
+  if (blank) {
+    held = 0;
+    g.wButtons = 0;
+    g.sThumbLX = g.sThumbLY = g.sThumbRX = g.sThumbRY = 0;
+  }
+  bool vr_lb = false;
+  if (g_vr) {   // LB: the bridge's recentre (it takes LB away from the game); what LB is bound to moves to RB
+    constexpr uint32_t kLB = 1u << 4, kRB = 1u << 5;   // (HeldBits order: a b x y lb rb ...)
+    vr_lb = (held & kLB) != 0;
+    bool rb_free = true;
+    for (int f = 1; f < kFnCount; ++f) rb_free = rb_free && !controls::FnHeld(kRB, f);
+    const bool rb = (held & kRB) != 0;
+    held &= ~kLB;
+    if (rb_free) held = (held & ~kRB) | (rb ? kLB : 0);
+  }
+  const uint32_t mouse = blank ? 0 : MouseFns();   // (the mouse's buttons, with the pad's)
   auto fn_held = [&](int f) { return controls::FnHeld(held, f) || (mouse & (1u << f)) != 0; };
   if (fn_held(kFire)) g.wButtons |= XINPUT_GAMEPAD_A;
   if (fn_held(kZap)) g.wButtons |= XINPUT_GAMEPAD_B;
@@ -902,14 +937,16 @@ DWORD GameState(XINPUT_STATE* out) {
   if (fn_held(kOptions)) g.wButtons |= XINPUT_GAMEPAD_BACK;
   if (fn_held(kJump)) g.bRightTrigger = 255;
   if (fn_held(kHold)) g.bLeftTrigger = 255;
-  if (!g_menu_request) {   // the movement keys as the d-pad
+  if (!blank) {   // the movement keys as the d-pad
     if (controls::DirHeld(controls::kUp)) g.wButtons |= XINPUT_GAMEPAD_DPAD_UP;
     if (controls::DirHeld(controls::kDown)) g.wButtons |= XINPUT_GAMEPAD_DPAD_DOWN;
     if (controls::DirHeld(controls::kLeft)) g.wButtons |= XINPUT_GAMEPAD_DPAD_LEFT;
     if (controls::DirHeld(controls::kRight)) g.wButtons |= XINPUT_GAMEPAD_DPAD_RIGHT;
   }
-  if (!g_menu_request) FovOnDpad(g);
-  if (!g_menu_request) WarpSteer(g);
+  if (!blank && !g_vr) FovOnDpad(g);   // (VR: the headset's own field of view)
+  if (!blank) WarpSteer(g);
+  if (vr_lb && !blank) g.wButtons |= XINPUT_GAMEPAD_LEFT_SHOULDER;
+  if (g_presents < g_inject_until) g.wButtons |= g_inject;   // (VR: the helper's own Start / Back for the game)
   if (std::memcmp(&g, &g_last_out, sizeof(g)) != 0) ++g_packet;
   g_last_out = g;
   out->dwPacketNumber = g_packet;
@@ -922,10 +959,11 @@ void PatchPrompts() {
   auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
   auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
   const size_t size = nt->OptionalHeader.SizeOfImage;
-  static const struct { const char* from; const char* to; } kText[] = {
-      {"~9909PRESS _1START ~9909TO RESUME OR _3SELECT ~9909TO QUIT", "~9909PRESS _1START ~9909TO RESUME OR _3LB ~9909TO QUIT"},
-      {"~9999PRESS SELECT TO CHANGE MODE", "~9999PRESS LB TO CHANGE MODE"},
-      {"BACK: OPTIONS  Y: QUIT", "LB: OPTIONS  Y: QUIT"},
+  const std::string key = g_vr ? "RB" : "LB";   // (VR: LB recentres the view)
+  const struct { const char* from; std::string to; } kText[] = {
+      {"~9909PRESS _1START ~9909TO RESUME OR _3SELECT ~9909TO QUIT", "~9909PRESS _1START ~9909TO RESUME OR _3" + key + " ~9909TO QUIT"},
+      {"~9999PRESS SELECT TO CHANGE MODE", "~9999PRESS " + key + " TO CHANGE MODE"},
+      {"BACK: OPTIONS  Y: QUIT", key + ": OPTIONS  Y: QUIT"},
       // (not the "<Circle> button Back" help lines: there Back means going back, with Circle = B)
   };
   for (const auto& t : kText) {
@@ -939,7 +977,7 @@ void PatchPrompts() {
       DWORD old;
       if (!VirtualProtect(base + i, n, PAGE_READWRITE, &old)) continue;
       std::memset(base + i, 0, n);
-      std::memcpy(base + i, t.to, std::strlen(t.to));
+      std::memcpy(base + i, t.to.data(), t.to.size());
       VirtualProtect(base + i, n, old, &old);
       ++done;
       i += n - 1;
@@ -2111,16 +2149,10 @@ void FreeSized() {
   g_ov.bw = g_ov.bh = 0;
 }
 
-// Ready for this swap chain's back buffer; false: can't draw (logged).
-bool PrepareOverlay(IDXGISwapChain* sc, ID3D11Texture2D* bb) {
-  D3D11_TEXTURE2D_DESC bd;
-  bb->GetDesc(&bd);
-  if (!g_ov.ctx) {   // (not g_ov.dev: a test screenshot before the first menu sets that one alone)
-    if (const HRESULT hr = g_ov.dev ? S_OK : sc->GetDevice(__uuidof(ID3D11Device), reinterpret_cast<void**>(&g_ov.dev));
-        FAILED(hr)) {
-      Log("overlay: GetDevice %08lx\n", hr);
-      return false;
-    }
+// The overlay's context state, shaders, sampler and blend on g_ov.dev (once); false: can't draw (logged).
+bool InitOverlayDevice() {
+  if (g_ov.ctx) return g_ov.ok;
+  {
     ID3D11DeviceContext* c = nullptr;
     g_ov.dev->GetImmediateContext(&c);
     c->QueryInterface(__uuidof(ID3D11DeviceContext1), reinterpret_cast<void**>(&g_ov.ctx));
@@ -2153,6 +2185,21 @@ bool PrepareOverlay(IDXGISwapChain* sc, ID3D11Texture2D* bb) {
     bl.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
     g_ov.dev->CreateBlendState(&bl, &g_ov.blend);
     g_ov.ok = g_ov.vs && g_ov.ps && g_ov.sampler && g_ov.blend;
+  }
+  return g_ov.ok;
+}
+
+// Ready for this swap chain's back buffer; false: can't draw (logged).
+bool PrepareOverlay(IDXGISwapChain* sc, ID3D11Texture2D* bb) {
+  D3D11_TEXTURE2D_DESC bd;
+  bb->GetDesc(&bd);
+  if (!g_ov.ctx) {   // (not g_ov.dev: a test screenshot before the first menu sets that one alone)
+    if (const HRESULT hr = g_ov.dev ? S_OK : sc->GetDevice(__uuidof(ID3D11Device), reinterpret_cast<void**>(&g_ov.dev));
+        FAILED(hr)) {
+      Log("overlay: GetDevice %08lx\n", hr);
+      return false;
+    }
+    InitOverlayDevice();
     Log("overlay: device ready (%s), back buffer %ux%u format %d samples %u\n", g_ov.ok ? "ok" : "FAILED", bd.Width,
         bd.Height, int(bd.Format), bd.SampleDesc.Count);
   }
@@ -2209,11 +2256,10 @@ void Freeze(ID3D11Texture2D* bb) {
   else g_ov.ctx->CopyResource(g_ov.frozen, bb);
 }
 
-// The frozen picture and the menu over it, into the back buffer.
-void DrawOverlay(ID3D11Texture2D* bb) {
-  // The menu, by SDL's software renderer into a clear surface. Its blending (rgb = src * a + dst * (1 - a),
-  // a = a + dst_a * (1 - a)) leaves premultiplied colour, and ADD blending adds colour without coverage: drawn over the
-  // game with ONE, INV_SRC_ALPHA both come out as they would on the screen.
+// The menu, by SDL's software renderer into a clear surface. Its blending (rgb = src * a + dst * (1 - a),
+// a = a + dst_a * (1 - a)) leaves premultiplied colour, and ADD blending adds colour without coverage: drawn over the
+// game with ONE, INV_SRC_ALPHA both come out as they would on the screen.
+void UploadMenu() {
   SDL_SetRenderDrawBlendMode(g_ov.ren, SDL_BLENDMODE_NONE);
   SDL_SetRenderDrawColor(g_ov.ren, 0, 0, 0, 0);
   SDL_RenderClear(g_ov.ren);
@@ -2227,6 +2273,11 @@ void DrawOverlay(ID3D11Texture2D* bb) {
                   static_cast<BYTE*>(g_ov.surface->pixels) + size_t(y) * g_ov.surface->pitch, size_t(g_ov.mw) * 4);
     g_ov.ctx->Unmap(g_ov.menu_tex, 0);
   }
+}
+
+// The frozen picture and the menu over it, into the back buffer.
+void DrawOverlay(ID3D11Texture2D* bb) {
+  UploadMenu();
   ID3D11RenderTargetView* rtv = nullptr;
   D3D11_TEXTURE2D_DESC bd;
   bb->GetDesc(&bd);
@@ -2534,6 +2585,299 @@ void ShatterLog() {
 }
 
 
+// TXKPC_TEST_POKE=<present>:<offset hex>:<value>[:1],... (tests): write a 32-bit (or with :1 a byte) value into the
+// game object ([0x59381c]) at that present. E.g. +6f84 = 1 starts a bonus round; +6f50's lowest bit picks its kind.
+void TestPokes() {
+  if (static const char* pk = std::getenv("TXKPC_TEST_POKE"); pk) {
+    for (const char* s = pk; s && *s;) {
+      char* e = nullptr;
+      const uint64_t at = std::strtoull(s, &e, 10);
+      const uint32_t off = (e && *e == ':') ? std::strtoul(e + 1, &e, 16) : 0;
+      const long val = (e && *e == ':') ? std::strtol(e + 1, &e, 0) : 0;
+      const bool byte = e && e[0] == ':' && e[1] == '1';
+      if (at == g_presents) {
+        if (BYTE* g = GameObj()) {
+          if (byte) g[off] = BYTE(val); else std::memcpy(g + off, &val, 4);
+          Log("test poke: game+%x = %ld\n", off, val);
+        }
+      }
+      s = std::strchr(s, ',');
+      if (s) ++s;
+    }
+  }
+}
+
+// ---- VR (TxK-Stereo-Capture.exe; see g_vr): each frame the game hands its eye picture (both eyes side by side in
+// one texture, R8G8B8A8) to Frogacuda's bridge through TxkSubmit (txk_game_capture.dll, the exe's import): the hook
+// runs the per-frame patches, the menu, and draws the menu into each eye before the bridge takes the picture.
+// Eye fields of view from TxkConfigure's output (the game's own eye descriptions, which the bridge updates every frame
+// from the headset): the menu is centred on each eye's axis, ~1.5 m away (a small shift towards the nose).
+struct VrEyeTexture {   // (the Oculus 0.4.4 layout the bridge uses: game_capture.cpp EyeTexture)
+  int api;
+  int size_w, size_h;
+  int vx, vy, vw, vh;
+  int padding;
+  ID3D11Texture2D* texture;
+  ID3D11ShaderResourceView* view;
+  BYTE reserved[24];
+};
+static_assert(sizeof(VrEyeTexture) == 64 && offsetof(VrEyeTexture, texture) == 32, "EyeTexture layout");
+using VrSubmitFn = void(__cdecl*)(const void*, const void*, const VrEyeTexture*);
+using VrConfigureFn = int(__cdecl*)(const void*, const void*, unsigned, const float*, BYTE*);
+VrSubmitFn g_real_submit = nullptr;
+VrConfigureFn g_real_configure = nullptr;
+const BYTE* g_vr_eye_desc = nullptr;   // the game's 2 EyeDescriptions (56 bytes: int eye, fov up / down / left / right)
+bool g_vr_we_paused = false;           // the menu paused the game (its Start): resume it on close
+constexpr int kVrMenuW = 834, kVrMenuH = 900;   // the menu's canvas: exactly its panel (menu.cpp: 278 units of h / 300)
+
+int __cdecl HookConfigure(const void* hmd, const void* rt, unsigned caps, const float* fovs, BYTE* out) {
+  const int r = g_real_configure(hmd, rt, caps, fovs, out);
+  g_vr_eye_desc = out;
+  Log("VR: eye descriptions at %p\n", static_cast<void*>(out));
+  return r;
+}
+
+void ReadVrSettings() {
+  g_warp_vita = settings::Num("vr_warp_steer", 0) != 0;
+  g_warp_drift = settings::Num("vr_warp_steer", 0) == 1;
+}
+
+// The game can be paused by its Start now: in play or a bonus round (screen mode 0), not paused, a claw.
+bool VrPausable() {
+  BYTE* g = GameObj();
+  if (!g) return false;
+  __try {
+    return (*reinterpret_cast<uint32_t*>(g + 0x64) & 0xff) == 0 && *reinterpret_cast<void**>(g + 0x680) &&
+           *reinterpret_cast<void**>(g + 0x944);
+  } __except (EXCEPTION_EXECUTE_HANDLER) {
+    return false;
+  }
+}
+bool VrPaused() {
+  BYTE* g = GameObj();
+  if (!g) return false;
+  __try {
+    return (*reinterpret_cast<uint32_t*>(g + 0x64) & 1) != 0;   // (bit 0: pause, 1: transition; the bridge's note)
+  } __except (EXCEPTION_EXECUTE_HANDLER) {
+    return false;
+  }
+}
+
+void VrInject(WORD buttons, int frames) {
+  g_inject = buttons;
+  g_inject_until = g_presents + uint64_t(frames);
+}
+
+BOOL CALLBACK CloseThreadWindow(HWND w, LPARAM found) {
+  if (IsWindowVisible(w)) {
+    PostMessageW(w, WM_CLOSE, 0, 0);
+    *reinterpret_cast<bool*>(found) = true;
+  }
+  return TRUE;
+}
+
+// The menu's frame: Back opens it; the pad drives it; its actions.
+void VrMenuStep() {
+  XINPUT_STATE st;
+  ReadPad(&st);
+  const XINPUT_GAMEPAD& g = st.Gamepad;
+  const WORD w = g.wButtons;
+  const bool back_edge = (w & XINPUT_GAMEPAD_BACK) && !(g_prev_buttons & XINPUT_GAMEPAD_BACK);
+  g_prev_buttons = w;
+  static uint32_t prev_held = 0;
+  static uint64_t opened_at = 0;
+  if (!g_vr_menu_open) {
+    if (!back_edge || menu::Shown()) return;
+    const bool pausable = VrPausable();
+    menu::SetPausedNote(pausable || VrPaused());
+    menu::Open();
+    g_vr_menu_open = true;
+    g_vr_we_paused = false;
+    opened_at = g_presents;
+    prev_held = HeldBits(g);   // (held at the start: not new presses)
+    if (pausable) VrInject(XINPUT_GAMEPAD_START, 4);
+    Log("VR menu open (frame %llu)%s\n", (unsigned long long)g_presents, pausable ? ", pausing the game" : "");
+    return;
+  }
+  if (g_presents == opened_at + 12 && g_inject == XINPUT_GAMEPAD_START) {   // (did the game take its pause?)
+    g_vr_we_paused = VrPaused();
+    Log("VR menu: game %s\n", g_vr_we_paused ? "paused" : "NOT paused by its Start");
+  }
+  const auto key = [](int vk) { return GameHasFocus() && (GetAsyncKeyState(vk) & 0x8000); };
+  menu::Nav nav;
+  nav.up = (w & XINPUT_GAMEPAD_DPAD_UP) || g.sThumbLY > 20000 || key(VK_UP);
+  nav.down = (w & XINPUT_GAMEPAD_DPAD_DOWN) || g.sThumbLY < -20000 || key(VK_DOWN);
+  nav.left = (w & XINPUT_GAMEPAD_DPAD_LEFT) || g.sThumbLX < -20000 || key(VK_LEFT);
+  nav.right = (w & XINPUT_GAMEPAD_DPAD_RIGHT) || g.sThumbLX > 20000 || key(VK_RIGHT);
+  nav.ok = (w & XINPUT_GAMEPAD_A) || key(VK_RETURN);
+  nav.back = (w & (XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_BACK)) || key(VK_ESCAPE);
+  nav.cancel = (w & XINPUT_GAMEPAD_BACK) || key(VK_ESCAPE);
+  nav.reset = (w & XINPUT_GAMEPAD_Y) || key(VK_DELETE);
+  const uint32_t held = HeldBits(g);
+  const uint32_t pressed = held & ~prev_held;
+  prev_held = held;
+  for (int b = 0; b < controls::kButtonCount; ++b)
+    if (pressed >> b & 1) { nav.new_button = b; break; }
+  const int action = menu::Update(nav, SDL_GetTicksNS());
+  if (action == menu::kQuit) {
+    Log("VR menu: return to launcher\n");
+    bool found = false;
+    EnumThreadWindows(GetCurrentThreadId(), CloseThreadWindow, reinterpret_cast<LPARAM>(&found));
+    if (!found) PostQuitMessage(0);
+  }
+  if (action == kBonusRingsAction || action == kBonusPathAction) {
+    if (InPlayNow() || (VrPaused() && g_vr_we_paused)) {
+      g_bonus_request = action == kBonusPathAction ? 1 : 0;
+      menu::Close();
+    } else {
+      menu::Toast("Start a game first: this works during play", SDL_GetTicksNS());
+    }
+  }
+  if (action == kPlayerNameAction) menu::Toast("Name saved: your scores use it now", SDL_GetTicksNS());
+  if (action != menu::kNone) Log("VR menu action %d\n", action);
+  settings::Reload();
+  ReadVrSettings();
+  if (!menu::IsOpen()) {
+    g_vr_menu_open = false;
+    g_latch = held;   // (B / A that closed it stay away from the game until let go)
+    if (g_vr_we_paused && VrPaused()) VrInject(XINPUT_GAMEPAD_START, 4);
+    Log("VR menu closed after %llu frames%s\n", (unsigned long long)(g_presents - opened_at),
+        g_vr_we_paused ? ", resuming the game" : "");
+    g_vr_we_paused = false;
+  }
+}
+
+// The menu into each eye of the game's picture.
+void VrDrawMenu(const VrEyeTexture* eyes) {
+  ID3D11Texture2D* tex = eyes[0].texture;
+  if (!tex) return;
+  if (!g_ov.dev) tex->GetDevice(&g_ov.dev);
+  if (!g_ov.dev || !InitOverlayDevice()) return;
+  if (!g_ov.menu_tex) {
+    g_ov.mw = kVrMenuW;
+    g_ov.mh = kVrMenuH;
+    D3D11_TEXTURE2D_DESC md{};
+    md.Width = UINT(g_ov.mw);
+    md.Height = UINT(g_ov.mh);
+    md.MipLevels = md.ArraySize = 1;
+    md.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    md.SampleDesc = {1, 0};
+    md.Usage = D3D11_USAGE_DYNAMIC;
+    md.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    md.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    if (FAILED(g_ov.dev->CreateTexture2D(&md, nullptr, &g_ov.menu_tex)) ||
+        FAILED(g_ov.dev->CreateShaderResourceView(g_ov.menu_tex, nullptr, &g_ov.menu_srv))) {
+      Log("VR menu: texture failed\n");
+      g_ov.ok = false;
+      return;
+    }
+    g_ov.surface = SDL_CreateSurface(g_ov.mw, g_ov.mh, SDL_PIXELFORMAT_RGBA32);
+    g_ov.ren = g_ov.surface ? SDL_CreateSoftwareRenderer(g_ov.surface) : nullptr;
+    if (!g_ov.ren) {
+      Log("VR menu: software renderer: %s\n", SDL_GetError());
+      g_ov.ok = false;
+      return;
+    }
+    D3D11_TEXTURE2D_DESC d;
+    tex->GetDesc(&d);
+    Log("VR menu: eye picture %ux%u format %d; eye 0 viewport %d,%d %dx%d; fields of view %s\n", d.Width, d.Height,
+        int(d.Format), eyes[0].vx, eyes[0].vy, eyes[0].vw, eyes[0].vh, g_vr_eye_desc ? "known" : "NOT known");
+  }
+  UploadMenu();
+  ID3DDeviceContextState* prev = nullptr;
+  g_ov.ctx->SwapDeviceContextState(g_ov.state, &prev);
+  g_ov.ctx->IASetInputLayout(nullptr);
+  g_ov.ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+  g_ov.ctx->VSSetShader(g_ov.vs, nullptr, 0);
+  g_ov.ctx->PSSetShader(g_ov.ps, nullptr, 0);
+  g_ov.ctx->PSSetSamplers(0, 1, &g_ov.sampler);
+  g_ov.ctx->OMSetBlendState(g_ov.blend, nullptr, 0xffffffff);
+  g_ov.ctx->PSSetShaderResources(0, 1, &g_ov.menu_srv);
+  ID3D11Texture2D* rtv_tex = nullptr;
+  ID3D11RenderTargetView* rtv = nullptr;
+  for (int i = 0; i < 2; ++i) {
+    const VrEyeTexture& e = eyes[i];
+    if (!e.texture || e.vw <= 0 || e.vh <= 0) continue;
+    if (e.texture != rtv_tex) {
+      Release(rtv);
+      rtv_tex = e.texture;
+      D3D11_TEXTURE2D_DESC d;
+      e.texture->GetDesc(&d);
+      D3D11_RENDER_TARGET_VIEW_DESC rd{};
+      rd.Format = d.Format;
+      rd.ViewDimension = d.SampleDesc.Count > 1 ? D3D11_RTV_DIMENSION_TEXTURE2DMS : D3D11_RTV_DIMENSION_TEXTURE2D;
+      if (FAILED(g_ov.dev->CreateRenderTargetView(e.texture, &rd, &rtv))) rtv = nullptr;
+    }
+    if (!rtv) continue;
+    float up = 1, down = 1, left = 1, right = 1;   // (tangents; the bridge writes the headset's)
+    if (g_vr_eye_desc) {
+      const float* f = reinterpret_cast<const float*>(g_vr_eye_desc + 56 * i + 4);
+      if (f[0] > 0.1f && f[1] > 0.1f && f[2] > 0.1f && f[3] > 0.1f && f[0] < 8 && f[1] < 8 && f[2] < 8 && f[3] < 8)
+        up = f[0], down = f[1], left = f[2], right = f[3];
+    }
+    const float ppx = e.vw / (left + right), ppy = e.vh / (up + down);   // pixels per tangent unit
+    const float aspect = float(g_ov.mw) / float(g_ov.mh);
+    // Half its height 0.55 (~29 degrees up and down), less if the eye sees less; 1.5 m away: each eye's picture of it
+    // moved towards the nose by half the eyes' 64 mm over 1.5 m.
+    const float half = std::min(0.55f, 0.92f * std::min({up, down, left / aspect, right / aspect}));
+    const float shift = 0.032f / 1.5f * (i == 0 ? 1.f : -1.f);
+    const float cx = e.vx + (left + shift) * ppx, cy = e.vy + up * ppy;
+    const D3D11_VIEWPORT vp{cx - half * aspect * ppx, cy - half * ppy, 2 * half * aspect * ppx, 2 * half * ppy, 0, 1};
+    g_ov.ctx->RSSetViewports(1, &vp);
+    g_ov.ctx->OMSetRenderTargets(1, &rtv, nullptr);
+    g_ov.ctx->Draw(3, 0);
+  }
+  Release(rtv);
+  ID3D11ShaderResourceView* none = nullptr;
+  g_ov.ctx->PSSetShaderResources(0, 1, &none);
+  g_ov.ctx->SwapDeviceContextState(prev, nullptr);
+  Release(prev);
+}
+
+void __cdecl HookSubmit(const void* hmd, const void* poses, const VrEyeTexture* eyes) {
+  ++g_presents;
+  static bool first = true;
+  if (first) {
+    first = false;
+    Log("VR: first frame through TxkSubmit\n");
+    g_sdl_start = true;
+  }
+  ApplyGain();
+  ReadVrSettings();
+  TestPokes();
+  StartBonusRequest();
+  PatchRingsStickY();
+  RingsVita();
+  PatchLevelSelect();
+  PatchWebFill();
+  PatchOxDeath();
+  PatchBonusMessage();
+  ApplyPlayerName();
+  if (eyes) {
+    VrMenuStep();
+    if (g_ov.ok || !g_ov.ctx) {
+      if (menu::Shown()) VrDrawMenu(eyes);
+      for (const TestShot& s : g_shots)
+        if (s.at == g_presents && eyes[0].texture) {
+          if (!g_ov.dev) eyes[0].texture->GetDevice(&g_ov.dev);
+          SaveShot(eyes[0].texture, s.file);
+        }
+    }
+  }
+  g_real_submit(hmd, poses, eyes);
+}
+
+void InstallVr() {
+  if (HookImport("txk_game_capture.dll", "TxkSubmit", reinterpret_cast<void*>(&HookSubmit),
+                 reinterpret_cast<void**>(&g_real_submit)))
+    Log("VR: TxkSubmit hooked\n");
+  else
+    Log("VR: TxkSubmit import NOT found: no menu / patches\n");
+  if (HookImport("txk_game_capture.dll", "TxkConfigure", reinterpret_cast<void*>(&HookConfigure),
+                 reinterpret_cast<void**>(&g_real_configure)))
+    Log("VR: TxkConfigure hooked\n");
+}
+
 HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* sc, UINT sync, UINT flags) {
   probe_topo::OnPresent(sc, g_presents);
   static bool first = true;
@@ -2586,25 +2930,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* sc, UINT sync, UINT flags)
     static const uint64_t test_load = std::getenv("TXKPC_TEST_LOAD") ? std::strtoull(std::getenv("TXKPC_TEST_LOAD"), nullptr, 10) : 0;
     if (test_load && g_presents == test_load)
       Log("test load state: %s\n", arena::LoadFile(SlotPath().string().c_str()) ? "ok" : arena::g_why.c_str());
-    // TXKPC_TEST_POKE=<present>:<offset hex>:<value>[:1],... (tests): write a 32-bit (or with :1 a byte) value into the
-    // game object ([0x59381c]) at that present. E.g. +6f84 = 1 starts a bonus round; +6f50's lowest bit picks its kind.
-    if (static const char* pk = std::getenv("TXKPC_TEST_POKE"); pk) {
-      for (const char* s = pk; s && *s;) {
-        char* e = nullptr;
-        const uint64_t at = std::strtoull(s, &e, 10);
-        const uint32_t off = (e && *e == ':') ? std::strtoul(e + 1, &e, 16) : 0;
-        const long val = (e && *e == ':') ? std::strtol(e + 1, &e, 0) : 0;
-        const bool byte = e && e[0] == ':' && e[1] == '1';
-        if (at == g_presents) {
-          if (BYTE* g = GameObj()) {
-            if (byte) g[off] = BYTE(val); else std::memcpy(g + off, &val, 4);
-            Log("test poke: game+%x = %ld\n", off, val);
-          }
-        }
-        s = std::strchr(s, ',');
-        if (s) ++s;
-      }
-    }
+    TestPokes();
     // TXKPC_TEST_NOP=<present>:<demo address hex>:<length>,... (research): NOP that many code bytes at that present.
     if (static const char* np = std::getenv("TXKPC_TEST_NOP"); np) {
       for (const char* s = np; s && *s;) {
@@ -2759,8 +3085,10 @@ void Start() {
   // (TXKPC_TEST_VR=1, tests: the monitor game takes the VR pad path - VR itself needs a headset)
   g_vr_pads = (_wcsicmp(game.filename().c_str(), L"TxK-Stereo-Capture.exe") == 0 || std::getenv("TXKPC_TEST_VR")) &&
              !std::getenv("TXKPC_OFF");
+  // (the helper's own work in VR needs the bridge's TxkSubmit: the real VR exe only, not TXKPC_TEST_VR)
+  g_vr = g_vr_pads && !g_active && !std::getenv("TXKPC_VR_PADS_ONLY") && FindImport("txk_game_capture.dll", "TxkSubmit");
   Log("TxK PC beta helper: %ls at %p, %s\n", game.filename().c_str(), static_cast<void*>(GameBase()),
-      g_active ? "menu on" : g_vr_pads ? "VR: pads only" : "forwarding only");
+      g_active ? "menu on" : g_vr ? "VR: menu + fixes" : g_vr_pads ? "VR: pads only" : "forwarding only");
   if (g_vr_pads) {   // (as in monitor mode: the game's import on our function, out of reach of Steam's overlay)
     void* was = nullptr;
     if (HookImport("xinput1_3.dll", "#2", reinterpret_cast<void*>(&GameGetState), &was) ||
@@ -2768,11 +3096,12 @@ void Start() {
       Log("VR: XInputGetState import -> ours\n");
   }
   if (g_active || g_vr_pads) PatchSfxVolume();
-  if (!g_active) return;
+  if (!g_active && !g_vr) return;
   g_udir = game.parent_path().parent_path().parent_path();
   settings::SetDefaultText(kDefaults);
   settings::Load((g_udir / "txkpc_settings.txt").string());
-  if (settings::Num("txkpc_states", 1) != 0) arena::Install();   // (before the game's runtime starts: it takes its heap)
+  if (g_vr) Log("save states: none in VR\n");
+  else if (settings::Num("txkpc_states", 1) != 0) arena::Install();   // (before the game's runtime starts: it takes its heap)
   else Log("save states off (setting)\n");
   volume::Init(g_udir, "txkpc");
   Log("settings: %ls\n", (g_udir / "txkpc_settings.txt").c_str());
@@ -2781,6 +3110,13 @@ void Start() {
   PatchPrompts();
   PatchClawStep();
   StartMouse();
+  if (g_vr) {
+    InstallVr();
+    if (HookImport("fmod.dll", "FMOD_System_Create", reinterpret_cast<void*>(&HookSysCreate),
+                   reinterpret_cast<void**>(&g_real_sys_create)))
+      Log("FMOD_System_Create hooked\n");
+    return;
+  }
   InstallCamera();
   probe::Install();
   probe_d3d::Install();
@@ -2815,6 +3151,13 @@ void Start() {
 }
 
 DWORD WINAPI GameGetState(DWORD user, XINPUT_STATE* state) {
+  if (g_vr) {   // (VR with the helper's work: the bindings, LB / RB, the menu's idle pad and its Start)
+    if (user != 0) return ERROR_DEVICE_NOT_CONNECTED;
+    static unsigned calls = 0;
+    if (++calls == 1 || calls % 2000 == 0) Log("VR XInputGetState: %u calls, frame %llu\n", calls,
+                                               (unsigned long long)g_presents);
+    return GameState(state);
+  }
   if (!g_active && g_vr_pads) {
     if (user != 0) return ERROR_DEVICE_NOT_CONNECTED;
     g_sdl_start = true;   // (no save states in VR: SDL may start at the first call)
