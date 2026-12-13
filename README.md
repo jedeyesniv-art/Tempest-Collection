@@ -206,6 +206,8 @@ CrossOver's Quit All Applications) and it has crashed between levels.
 - A different light synth effect each level, Y swaps it for another in play; the claw's left / right movement
   steers it. Leaving a web pulls the light synth into a black hole, and it slams back out after the warp.
 - Light synth brightness and web translucency settings; bonus rounds keep their stars.
+- Graphics: Remaster (the default) or Original - the Jaguar's own pictures with the light synth in their dark parts
+  (no web translucency there).
 
 *Jaguar* (the cartridge emulated)
 - The Remaster renderer: the web, the vectors, the claw, enemies, particles, the starfields and warps are drawn
