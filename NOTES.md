@@ -1508,7 +1508,10 @@ option like 4k; customisable buttons for the mouse; mix mouse and pad")
 - SHOTS FROM ONE SIDE (2026-12-13, as T4K's "SHOTS FROM ONE SIDE"): facing = float claw+0x49c (set from the stick's
   sign), blend claw+0x498. ClawMove sets the facing from the mouse's movement; the claw log shows "facing / lean".
   Checked (logs\txm, TXKPC_TEST): stick right (factor -1) -> position down, facing -1; mouse +64 -> down 1 lane, facing
-  -1; the lean eases 0.05 a frame both ways. The PS Vita host (MouseClaw) probably needs the same - not looked at.
+  -1; the lean eases 0.05 a frame both ways.
+  PS VITA the same (found by --peek of the whole claw, stick right then left): facing float claw+0x418, blend
+  claw+0x414. MouseClaw writes the facing after each move. Checked: old build mouse-only = facing 0, blend stuck at 1;
+  new = mouse right -> -1, blend to 0 in 20 frames; left -> +1, back to 1 (logs\txv\face).
 - DEFAULT TOP SPEED = UNLOCKED (owner, 2026-12-12: "default setting should be unlocked speed for the mouse
   control"): mouse_speed 0 in both TxKs, t4k_mouse_speed 0 in the launcher (label "Unlocked" there too) and the T4K
   helper's own default (no t4k_helper.txt). A choice already saved is kept. Checked: fresh Vita userdata, 640 counts

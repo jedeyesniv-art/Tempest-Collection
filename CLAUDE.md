@@ -174,5 +174,8 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   (t4k_helper_test.txt beside the T4K exe: mouse_route = window / claw / thread, mouse_log = 1 -> "mouse lag:" lines
   in t4k_autostart.log). PC (SendInput 500 Hz): queued ~10 ms window, ~4 claw, ~0 thread (+7 ms to the claw update).
   Play folder T4K helper refreshed (.2026-12-13.bak); owner to try the routes on the Deck. Test copy logs\t4k_lag,
-  saves backup logs\t4k_savebackup4 (restored).
+  saves backup logs\t4k_savebackup4 (restored). OWNER'S DECK LOG (window route, trackpads): queued ~6 ms, claw
+  ~1 ms - input not late; the felt delay = the stuck facing (claw drawn from its trailing end). Felt right with the
+  new build. Same facing fix for PS Vita TxK (claw+0x418). Play folder refreshed: TxK PC helper + txk.exe
+  (.2026-12-13.bak).
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".

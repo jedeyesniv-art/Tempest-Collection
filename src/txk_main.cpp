@@ -611,6 +611,12 @@ void MouseClaw(double counts, int frames) {
     wr(claw + 0x24, &w[1], 4);   // high word first
     wr(claw + 0x20, &w[0], 4);
     pos = p;
+    // The claw's facing (float claw+0x418, -1 / 1): the game sets it from the stick only (the way the position moves)
+    // and eases claw+0x414 (0 .. 1) towards it, which picks the claw's end the shots leave from - with the mouse alone
+    // every shot left from one end (a Deck spinner player, 2026-12-13; T4K / TxK PC the same). Measured (--peek of the
+    // claw, stick right then left): +0x418 -1 / +1, +0x414 0 / 1. Set from the mouse's own movement.
+    const float facing = add > 0 ? 1.f : -1.f;
+    wr(claw + 0x418, &facing, 4);
   }
   if (log && (counts != 0 || add != 0))
     std::fprintf(stderr, "mouse: claw %.4f -> %.4f, counts %.0f, add %.4f, travel %.4f, %s web of %d\n", was, pos, counts,
