@@ -168,7 +168,7 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   diagnostics stripped. Play folder helper = the diagnostic build until the next refresh.
 - 2026-12-13: TEMPEST 2500 Graphics choice (player request): Remaster / Original (t2k_vlm_graphics). Original = the
   light synth blended under the Jaguar picture on the CPU (vlm_layer.h blend, the Remaster shader's rule + bend), the
-  game's star draws skipped (game_memory.h skip_stars); no Web translucency there. Not in the play folder yet.
+  game's star draws skipped (game_memory.h skip_stars); no Web translucency there. Play folder refreshed (t2k_native .2026-12-13.bak).
 - 2026-12-13: Deck spinner player: T4K + TxK PC shots from one claw end (facing never set by the mouse) - fixed (402a631).
   T4K spinner on the Deck "a delay on the output" (owner confirms; not queuing): diagnostic helper with input routes
   (t4k_helper_test.txt beside the T4K exe: mouse_route = window / claw / thread, mouse_log = 1 -> "mouse lag:" lines
