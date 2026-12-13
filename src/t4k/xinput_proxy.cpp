@@ -567,6 +567,12 @@ int TestMouseButtons() {
 // Mouse input: raw input on the game's window (CreateWindowExA hooked, the window subclassed for WM_INPUT).
 constexpr int kGameStep = 0x24, kGameWeb = 0x6474, kGameWebEnds = 0x7384, kGameClosed = 0x735b;
 constexpr int kWebClosedMask = 0xc0, kClawGame = 0x20, kClawPos = 0x28;
+// The claw's facing (float, -1 / 1): the claw update sets it to the sign of stick x factor (= the way the position
+// moves) whenever the stick is pushed (0x41db45), and eases [claw + 0x4cc] (0 .. 1, starts at 1) towards that side 0.05
+// a frame; 0x4cc picks between the claw's two ends (0x4184ff ..: its points, where shots leave). The mouse never
+// touched the stick, so the claw kept facing one way and every shot left from one side (a Deck spinner player,
+// 2026-12-13; TxK PC beta the same). Set from the mouse's own movement now.
+constexpr int kClawFacing = 0x4d0;
 int g_stick_factor_off = 0x7388;   // (read from the code)
 double g_mouse_rate = 1.0;         // lanes per 64 counts; 0 = off
 bool g_mouse_reverse = false;
@@ -644,6 +650,8 @@ extern "C" double __cdecl ClawMouseC(const BYTE* claw) {
     } else {
       add = g_travel;   // (uncapped)
     }
+    if (add != 0)   // (before any wrap below: the way the claw goes)
+      *reinterpret_cast<float*>(const_cast<BYTE*>(claw) + kClawFacing) = add > 0 ? 1.f : -1.f;
     const BYTE* web = *reinterpret_cast<const BYTE* const*>(game + kGameWeb);
     const bool closed = (game[kGameClosed] & web[kWebClosedMask]) != 0;
     if (closed) {   // a closed web: wrap round ourselves (the game wraps only while its own velocity points that way,

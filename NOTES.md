@@ -1505,6 +1505,10 @@ option like 4k; customisable buttons for the mouse; mix mouse and pad")
   list in Python). Checked: 192 counts = 3 lanes (8 -> 5, 0.75 a frame), -640 = capped 3 lanes (8 -> 11), during
   pause "ticking 0" dropped, after a death state 6 dropped, window run the same, menu shot, smoke "txk title" pass.
   Not tried: open webs on the Vita, Unlocked on the Vita, a real mouse / spinner by hand, the Deck.
+- SHOTS FROM ONE SIDE (2026-12-13, as T4K's "SHOTS FROM ONE SIDE"): facing = float claw+0x49c (set from the stick's
+  sign), blend claw+0x498. ClawMove sets the facing from the mouse's movement; the claw log shows "facing / lean".
+  Checked (logs\txm, TXKPC_TEST): stick right (factor -1) -> position down, facing -1; mouse +64 -> down 1 lane, facing
+  -1; the lean eases 0.05 a frame both ways. The PS Vita host (MouseClaw) probably needs the same - not looked at.
 - DEFAULT TOP SPEED = UNLOCKED (owner, 2026-12-12: "default setting should be unlocked speed for the mouse
   control"): mouse_speed 0 in both TxKs, t4k_mouse_speed 0 in the launcher (label "Unlocked" there too) and the T4K
   helper's own default (no t4k_helper.txt). A choice already saved is kept. Checked: fresh Vita userdata, 640 counts
@@ -1683,6 +1687,13 @@ aarch64 + DXVK 2.7.1, v1.6.5)
   2 / 4 s without the setting), left = zap / right = fire in play (logs\t4k_shots\rm_sheet.png).
 - NOT TESTED: a real mouse / spinner by hand, a real pad + mouse buttons together, jump (needs the power-up), the
   Win7-8 build and Proton / the Deck (raw input there), bonus rounds / warp (the claw update's other states skip us).
+- SHOTS FROM ONE SIDE (Deck spinner player, 2026-12-13, after 2.0.3; TxK PC beta too): the claw has a facing, float
+  [claw + 0x4d0] = sign of stick x factor (= the way the position moves), set only while the stick is pushed (0x41db45);
+  [claw + 0x4cc] (0 .. 1, starts 1) eases 0.05 a frame towards it and picks between the claw's two ends (0x4184ff ..:
+  its points / [game + 0x10948..]) - where shots leave. The mouse never touched the stick: facing stuck, every shot
+  from one end. FIX: ClawMouseC sets the facing from its own movement (kClawFacing). Same player: the spinner "still
+  acts weird" in T4K on the Deck (a wireless mouse fine) - no details yet (TxK's own-thread raw input is the candidate
+  if it is the window-message path).
 
 ### T81 spinner / mouse (2026-12-07; owner: "mouse / spinner controls for Tempest and Tubes")
 - Tubes is a version of t81.exe, so one change covers both. As T2K's: relative mouse X (USB spinners are mice), SDL

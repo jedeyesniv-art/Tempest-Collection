@@ -783,6 +783,11 @@ void ClawMove(BYTE* claw, LONG dx, double dt, double now, double rate, double to
       add = g_travel;
     }
     const double was = pos;
+    // The claw's facing (float -1 / 1, claw+0x49c): the update sets it to the sign of the stick's input (the way the
+    // position moves) while the stick is pushed and eases claw+0x498 (0 .. 1) towards that side, which picks the claw's
+    // end the shots leave from. The mouse never touched the stick, so every shot left from one side (a Deck spinner
+    // player, 2026-12-13; T4K the same, xinput_proxy.cpp kClawFacing). Set from the mouse's own movement.
+    if (add != 0 && lanes > 1) *reinterpret_cast<float*>(claw + 0x49c) = add > 0 ? 1.f : -1.f;
     if (add != 0 && lanes > 1) {
       if (closed) {   // round the web: 0 .. lanes
         g_travel -= add;
@@ -802,9 +807,10 @@ void ClawMove(BYTE* claw, LONG dx, double dt, double now, double rate, double to
       if (dx || add != 0 || now >= next) {
         next = now + 0.5;
         Log("%.2f s: claw %.4f -> %.4f, vel %.4f, mouse %ld, add %.4f, travel %.4f, %s web of %d, factor %.2f, "
-            "stick %.3f, [G+1854] %.2f, dt %.4f\n", now, was, pos, *reinterpret_cast<double*>(claw + 0x38), dx, add,
-            g_travel, closed ? "closed" : "open", lanes, double(factor), double(*reinterpret_cast<float*>(g + 0x108)),
-            double(*reinterpret_cast<float*>(g + 0x1854)), dt);
+            "stick %.3f, [G+1854] %.2f, dt %.4f, facing %.0f lean %.2f\n", now, was, pos,
+            *reinterpret_cast<double*>(claw + 0x38), dx, add, g_travel, closed ? "closed" : "open", lanes, double(factor),
+            double(*reinterpret_cast<float*>(g + 0x108)), double(*reinterpret_cast<float*>(g + 0x1854)), dt,
+            double(*reinterpret_cast<float*>(claw + 0x49c)), double(*reinterpret_cast<float*>(claw + 0x498)));
       }
     }
   } __except (EXCEPTION_EXECUTE_HANDLER) {
