@@ -185,4 +185,7 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   acceleration (42fe5b3; measured equal to the Jaguar, +0x1000 a 60 Hz frame). Setting key t2k_bonus_push (100%).
   Play folder refreshed (t2k_native .2026-12-13b.bak); owner to try. Smoke t2kn play fails today with or without it
   (picture on level select at a high level: a connected pad held? unexplained).
+- 2026-12-13 (after v2.0.5): play folder = the v2.0.5 release build (all exes, helpers, README.txt, CrossOver files;
+  the release README, generic disc name) and ALL its .bak files deleted (owner). Launcher + T2K / native T2K ran
+  from it with logs userdata.
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".
