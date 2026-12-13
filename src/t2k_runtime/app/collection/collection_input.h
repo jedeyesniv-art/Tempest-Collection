@@ -137,10 +137,13 @@ public:
         const double steps=pending_mouse/.375;
         pending_mouse=0;
         if(settings::Str("stick_mode","lr")=="direct")return {axis(stick.lx),axis(stick.ly),steps,true};
-        // (collection) left / right scaled by "Bonus round steering" (owner, 2026-12-08: full speed was much too
-        // twitchy; 50% by default)
-        const double steer=std::clamp(settings::Num("t2k_bonus_steer",50),10.,100.)/100;
-        return {axis(stick.lx)*steer,axis(stick.ly),steps};
+        // (collection) The stick steers as the Jaguar's pad does: it pushes (thrust, scaled by how far it is pushed),
+        // and the course's own acceleration and friction build and lose the speed. It used to SET the speed at once
+        // (half the top speed by default, "t2k_bonus_steer"): a light touch jumped the claw, and on pads whose d-pad
+        // reports as the stick (8BitDo M30) a tap went far (issue #41, owner 2026-12-13: "too sensitive, a kind of
+        // acceleration"). "Bonus round steering" now scales the push: 100% = the Jaguar's.
+        const double push=std::clamp(settings::Num("t2k_bonus_push",100),10.,100.)/100;
+        return {axis(stick.lx)*push,axis(stick.ly)*push,steps,true};
     }
     std::optional<int32_t> velocity(const GameMemory& memory,GameAddress claw) override{
         return velocity_over(memory,claw,1.0);
