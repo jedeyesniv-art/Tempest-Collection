@@ -398,6 +398,16 @@ MAC (CrossOver 24 or later):
     and click Install. When CrossOver asks for the installer, choose this folder.
  3. Start Tempest Collection from its bottle in CrossOver. (Running TempestCollection.exe directly works too,
     but CrossOver will not keep a launcher for it.)
+ To update: unzip the new release and do step 2 with its file. CrossOver picks the existing bottle and copies the
+ new version over the old one; settings, saves and game files stay.
+ TxK PC beta: start it from its own launcher in the bottle, "TxK PC beta", not from the collection. CrossOver
+ doesn't show that launcher by itself: once per bottle, run this in Terminal (with your bottle's name), then quit
+ and reopen CrossOver:
+   "/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/cxmenu" --bottle "Tempest Collection" --install --filter "StartMenu/TxK PC beta"
+ The beta's launcher is separate because it needs CrossOver's DXMT graphics, which that launcher picks for it alone.
+ Keep the bottle's Graphics setting on Auto (the collection doesn't start on DXMT). Under CrossOver the beta is a
+ work in progress: enemies and level ends run slow, Esc does nothing (quit from the pad's Back menu, or CrossOver's
+ Quit All Applications) and it has crashed between levels.
 
 PAD (each game's menu can remap its buttons)
  Launcher: left / right choose, up / down the version (Tempest 2000: native / Jaguar / TEMPEST 2500; Tempest Tubes;
@@ -415,8 +425,12 @@ PAD (each game's menu can remap its buttons)
  remappable mouse buttons (Tempest 4000's in the launcher's settings).
  Back (View) = the game's settings in every game (the game pauses).
 "@ | Set-Content -Encoding ascii (Join-Path $dist "README.txt")
-# CrossOver (Mac): a CrossTie profile that copies this folder into a bottle and adds a launcher (README.txt "MAC").
+# CrossOver (Mac): a CrossTie profile whose installer (crossover\install.cmd) copies this folder into a bottle and adds
+# a TxK PC beta launcher (crossover\txk_pc_beta.cmd); the profile adds the collection's launcher (README.txt "MAC").
 Copy-Item (Join-Path $repo "res\crossover\TempestCollection.tie") (Join-Path $dist "Install in CrossOver.tie")
+New-Item -ItemType Directory -Force (Join-Path $dist "crossover") | Out-Null
+Copy-Item (Join-Path $repo "res\crossover\install.cmd") (Join-Path $dist "crossover\install.cmd")
+Copy-Item (Join-Path $repo "res\crossover\txk_pc_beta.cmd") (Join-Path $dist "crossover\txk_pc_beta.cmd")
 
 $files = Get-ChildItem $dist -Recurse -File
 $top = [double](($files | Where-Object { $_.DirectoryName -eq $dist } | Measure-Object Length -Sum).Sum)

@@ -1,3 +1,5 @@
 # compiled shaders: bytes, never line-ending converted
 *.dxil binary
 *.spv binary
+# CrossOver runs this through Wine cmd: keep Windows line endings
+res/crossover/*.cmd text eol=crlf
