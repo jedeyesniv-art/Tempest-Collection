@@ -1695,8 +1695,15 @@ aarch64 + DXVK 2.7.1, v1.6.5)
   [claw + 0x4cc] (0 .. 1, starts 1) eases 0.05 a frame towards it and picks between the claw's two ends (0x4184ff ..:
   its points / [game + 0x10948..]) - where shots leave. The mouse never touched the stick: facing stuck, every shot
   from one end. FIX: ClawMouseC sets the facing from its own movement (kClawFacing). Same player: the spinner "still
-  acts weird" in T4K on the Deck (a wireless mouse fine) - no details yet (TxK's own-thread raw input is the candidate
-  if it is the window-message path).
+  acts weird" in T4K on the Deck (a wireless mouse fine). Owner's Deck log (trackpads, route window): input ~6 ms +
+  ~1 ms - not late; the felt delay was the stuck facing.
+- SPINNER LAG WHILE FIRE HELD (same player: her spinner's fire = the keyboard's X; a pad's fire fine): the game
+  handles one window message a frame, and a held key's auto-repeat (~30/s) + WM_MOUSEMOVE kept WM_INPUT waiting -
+  the claw fell further behind the longer fire was held. Measured (logs\t4k_lag copy, SendInput 500 Hz + X repeating
+  every 33 ms; saves backed up / restored): route window queued 15 -> 47 -> 131 -> 198 ms (max 328), claw updates with
+  counts 120 -> 1 a second; route claw ~4 ms (max 16), every update; thread ~0 + ~7 ms to the claw update. DEFAULT
+  NOW "claw" (the claw update PeekMessages every waiting WM_INPUT; same registration). t4k_helper_test.txt
+  (mouse_route / mouse_log) kept for diagnosis. Not tried on the Deck with a held key yet.
 
 ### T81 spinner / mouse (2026-12-07; owner: "mouse / spinner controls for Tempest and Tubes")
 - Tubes is a version of t81.exe, so one change covers both. As T2K's: relative mouse X (USB spinners are mice), SDL

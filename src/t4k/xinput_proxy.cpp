@@ -595,13 +595,17 @@ LONG g_raw_events = 0;
 
 bool g_skip_intro_setting() { return g_skip_intro; }
 
-// (diagnostic, 2026-12-13: owner + a player - a spinner on the Deck feels delayed, a wireless mouse fine)
-// t4k_helper_test.txt beside the exe (the launcher never writes it): mouse_route = window (as before: raw input on the
-// game's window, read when the game handles a window message) / claw (the same, and every claw update also takes all
-// waiting mouse input itself) / thread (TxK PC's way: raw input on a message-only window of a thread of ours);
-// mouse_log = 1: once a second while the mouse moves, how late its input was ("mouse lag:" lines).
+// Mouse input routes (2026-12-13: a player's spinner lagged while its fire button - the keyboard's X - was held).
+// The game handles one window message a frame; a held key's auto-repeat (~30 a second) and WM_MOUSEMOVE kept the raw
+// input waiting behind them, so with only "window" the claw fell further behind the longer fire was held (measured,
+// SendInput 500 Hz + X repeating: queued 15 -> 47 -> 131 -> 198 ms, max 328; claw updates with counts 120 -> 1 a
+// second). DEFAULT "claw": the same registration, and every claw update takes all waiting WM_INPUT itself (X held:
+// ~4 ms, max 16, every update). t4k_helper_test.txt beside the exe (the launcher never writes it) can choose:
+// mouse_route = window (the game's dispatch only, as up to 2.0.3) / claw / thread (TxK PC's way: raw input on a
+// message-only window of a thread of ours; ~0 ms queued + ~7 to the next claw update); mouse_log = 1: once a second
+// while the mouse moves, how late its input was ("mouse lag:" lines in t4k_autostart.log).
 enum MouseRoute { kRouteWindow, kRouteClaw, kRouteThread };
-int g_mouse_route = kRouteWindow;
+int g_mouse_route = kRouteClaw;
 bool g_mouse_log = false;
 const char* const kRouteNames[] = {"window", "claw", "thread"};
 void ReadTestSettings() {
@@ -609,7 +613,7 @@ void ReadTestSettings() {
   GetModuleFileNameW(nullptr, path, MAX_PATH);
   if (wchar_t* slash = wcsrchr(path, L'\\')) wcscpy(slash + 1, L"t4k_helper_test.txt");
   FILE* f = _wfopen(path, L"r");
-  if (!f) return;
+  if (!f) { Log("spinner / mouse: route %s\n", kRouteNames[g_mouse_route]); return; }
   char line[256];
   while (std::fgets(line, sizeof(line), f)) {
     char key[64] = {}, text[64] = {};

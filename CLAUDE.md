@@ -176,6 +176,8 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   Play folder T4K helper refreshed (.2026-12-13.bak); owner to try the routes on the Deck. Test copy logs\t4k_lag,
   saves backup logs\t4k_savebackup4 (restored). OWNER'S DECK LOG (window route, trackpads): queued ~6 ms, claw
   ~1 ms - input not late; the felt delay = the stuck facing (claw drawn from its trailing end). Felt right with the
-  new build. Same facing fix for PS Vita TxK (claw+0x418). Play folder refreshed: TxK PC helper + txk.exe
+  new build. Same facing fix for PS Vita TxK (claw+0x418). Then: her lag only while holding fire (= keyboard X):
+  key auto-repeat starved WM_INPUT in the window route (up to 328 ms) - route "claw" made the default (~4 ms);
+  play folder T4K helper refreshed (.2026-12-13b.bak). Play folder refreshed: TxK PC helper + txk.exe
   (.2026-12-13.bak).
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".
