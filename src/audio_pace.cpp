@@ -13,21 +13,19 @@ namespace audio_pace {
 namespace {
 
 constexpr double kMaxSpeed = 0.005;   // the most the playback speed is nudged (0.5%)
-// The device's own clock can run apart from ours by more than that (CrossOver on a Mac: ~1-2%, every output tried):
-// a slow correction (the drift) learns the difference, and the nudge works around it.
-constexpr double kMaxDrift = 0.03, kDriftStep = 0.00005;   // at most 3%; learnt at up to 0.3% a second
+constexpr double kTrim = 0.060;       // a backlog this far over the cushion (after a stall): frames dropped
+constexpr uint64_t kGraceNs = 2000000000;   // start-up stalls (shader set-up): no cushion raise for this long
 constexpr double kStepMs = 10, kMaxMs = 120;
 constexpr uint64_t kGapNs = 150000000;   // no sound for this long = it stopped (menu, pause): prime again
 
 SDL_AudioStream* g_s = nullptr;
 SDL_AudioDeviceID g_dev = 0;   // the device, opened in its own format (0: SDL_OpenAudioDeviceStream's)
-double g_drift = 0;            // the learnt clock difference (a speed offset)
 double g_rate = 48000;
 double g_target = 0.030;     // the cushion (s)
 double g_smooth = -1;        // the queue, low-passed (s)
 double g_ratio = 1;
 bool g_pace = true, g_log = false, g_priming = true;
-uint64_t g_last_put = 0;
+uint64_t g_last_put = 0, g_open_at = 0;
 SDL_AtomicInt g_under, g_under_bytes, g_asks;
 int g_dropped = 0, g_raised = 0;
 double g_qmin = 1e9, g_qmax = 0;
@@ -73,7 +71,7 @@ SDL_AudioStream* Open(double rate) {
   }
   if (!g_s) g_s = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
   if (!g_s) return nullptr;
-  g_drift = 0;
+  g_open_at = SDL_GetTicksNS();
   g_pace = !(std::getenv("SOUND_PACE") && std::atoi(std::getenv("SOUND_PACE")) == 0);
   g_log = std::getenv("SOUND_LOG") != nullptr;
   SDL_AudioSpec dev{};
@@ -111,7 +109,8 @@ void Put(const int16_t* d, size_t n) {
   if (fresh && !g_priming) {   // sound stopped a while (menu, pause, a long stall): let it fill before playing on
     Pause();
     g_priming = true;
-  } else if (!fresh && !g_priming && under != g_under_seen && g_target < kMaxMs / 1000.0) {
+  } else if (!fresh && !g_priming && under != g_under_seen && g_target < kMaxMs / 1000.0 &&
+             now - g_open_at > kGraceNs) {
     // ran dry during play: a bigger cushion, and fill it before going on
     g_target = std::min(kMaxMs / 1000.0, g_target + kStepMs / 1000.0);
     ++g_raised;
@@ -120,7 +119,7 @@ void Put(const int16_t* d, size_t n) {
     if (g_log) std::fprintf(stderr, "sound: ran dry, cushion now %.0f ms\n", g_target * 1000);
   }
   g_under_seen = under;
-  if (q > g_target + 0.2) {   // far too much (should not happen: a long catch-up): drop this frame
+  if (q > g_target + kTrim) {   // a backlog (a catch-up after a stall): a short skip beats a long delay
     ++g_dropped;
     return;
   }
@@ -139,8 +138,7 @@ void Put(const int16_t* d, size_t n) {
   // period) low-passed, and the speed nudged in proportion to how far it is from the target.
   g_smooth += 0.03 * (q_before - g_smooth);
   const double err = (g_smooth - g_target) / g_target;
-  g_drift = std::clamp(g_drift + kDriftStep * std::clamp(err, -1.0, 1.0), -kMaxDrift, kMaxDrift);
-  const double ratio = 1.0 + g_drift + std::clamp(kMaxSpeed * err, -kMaxSpeed, kMaxSpeed);
+  const double ratio = 1.0 + std::clamp(kMaxSpeed * err, -kMaxSpeed, kMaxSpeed);
   if (std::fabs(ratio - g_ratio) > 0.0001) {
     g_ratio = ratio;
     SDL_SetAudioStreamFrequencyRatio(g_s, float(ratio));
@@ -154,9 +152,9 @@ void Tick() {
   if (g_log_at) {
     const double ms = 1000.0 / (g_rate * 4);
     std::fprintf(stderr,
-                 "sound: under %d (%.1f ms), asks %d, dropped %d, queued %.1f..%.1f ms, cushion %.0f ms, speed %+.2f%% (drift %+.2f%%)%s\n",
+                 "sound: under %d (%.1f ms), asks %d, dropped %d, queued %.1f..%.1f ms, cushion %.0f ms, speed %+.2f%%%s\n",
                  SDL_SetAtomicInt(&g_under, 0), SDL_SetAtomicInt(&g_under_bytes, 0) * ms, SDL_SetAtomicInt(&g_asks, 0),
-                 g_dropped, g_qmin > 1e8 ? 0 : g_qmin * 1000, g_qmax * 1000, g_target * 1000, (g_ratio - 1) * 100, g_drift * 100,
+                 g_dropped, g_qmin > 1e8 ? 0 : g_qmin * 1000, g_qmax * 1000, g_target * 1000, (g_ratio - 1) * 100,
                  g_priming ? " (priming)" : "");
     g_under_seen = 0;
   }
