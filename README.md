@@ -225,7 +225,8 @@ CrossOver's Quit All Applications) and it has crashed between levels.
 - Clean, steady sound: a small cushion of sound is kept ready for your sound card, so it no longer runs dry every
   few seconds (heard as faint crackle or clicks, worse on slower machines and Macs with CrossOver).
 - High scores and options saved (the cartridge's EEPROM), five save-state slots, button remapping.
-- Cheats menu, including Beastly mode.
+- Cheats menu (both versions), including Beastly mode, every start level, and a warp to a bonus round of your
+  choice: rings, tunnel or psychedelic (normally the level picks: 1-16 rings, 17-32 tunnel, 33-48 psychedelic).
 
 **Tempest 3000**
 - Frogacuda's native reconstruction of the game's code, drawn by our GPU renderer, including the game's framebuffer
