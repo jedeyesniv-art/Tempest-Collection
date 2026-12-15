@@ -342,6 +342,8 @@ struct Collection : Window {
             case menu::kQuit:quit=true;break;
             case menu::kReturnToTitle:memory.write_word(0xe9b0,1);memory.write_word(0xe9b6,0);break;
             case menu::kToggleFullscreen:fullscreen();break;
+            case t2k_menu::kCheatWarp:   // (collection) warpy = -1: a warp at the end of this level (t2k.cpp CheatWarp)
+                memory.write_word(0xe8c4,0xffff);menu::Toast("Warp after this level",SDL_GetTicksNS());break;
             }
             present();
             if(!quit && menu::IsOpen()){SDL_Delay(8);pump();}
@@ -496,6 +498,17 @@ struct Collection : Window {
         // never writes, so written every frame (turning it off restores the original at once).
         const int32_t height=settings::Num("t2k_bonus_height",0)!=0?0x3C00000:0x1400000;
         memory.write_long(0x7d0c,uint32_t(height));memory.write_long(0x7d10,uint32_t(-height));
+        // (collection) CHEATS, as the emulated T2K (t2k.cpp BeforeFrame): keypad cheats (chenable: Option skips a
+        // level, 6 warps), infinite Superzapper (cleared at every game start), Beastly earned (system flags bit 2),
+        // every start level (t2k_max / trad_max; game over keeps only the level reached, end_game.cpp).
+        if(settings::Num("cheat_keys",0)!=0)memory.write_word(0xeaa4,1);
+        if(settings::Num("cheat_inf_zap",0)!=0)memory.write_word(0xe9c6,1);
+        if(settings::Num("cheat_beastly",0)!=0)memory.write_byte(0x80b0,uint8_t(memory.read_byte(0x80b0)|4));
+        if(settings::Num("cheat_levels",0)!=0){
+            if(int16_t(memory.read_word(0xe9ee))<98)memory.write_word(0xe9ee,98);
+            if(int16_t(memory.read_word(0xe9f2))<98)memory.write_word(0xe9f2,98);
+        }
+        memory.forced_bonus_round=int(std::clamp(settings::Num("cheat_bonus_round",0),0.,3.));
     }
 };
 

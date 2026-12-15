@@ -139,6 +139,9 @@ public:
     uint64_t bonus_steering_time=0;
     int64_t bonus_accel_remainder[3]{};
     GameAddress timed_player=no_object;
+    // (collection) Cheat "Bonus round played": 0 = the level's own (cweb), 1 = rings (m7scr), 2 = tunnel (_tunn),
+    // 3 = psychedelic rings (m7test2). Set by the front end every step; not saved.
+    int forced_bonus_round=0;
     ClawInput* claw_input=nullptr;
     ClawInput* second_claw_input=nullptr;
     bool tracks_gpu_time() const {return gpu_wait_!=nullptr;}

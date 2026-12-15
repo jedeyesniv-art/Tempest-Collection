@@ -409,7 +409,8 @@ BonusCourse start_bonus_course(GameMemory& m) {
     m.write_word(0xe8c4,2);
     for(unsigned y=0;y<32;++y)for(unsigned x=192;x<384;++x)m.write_word(0x50000+2*(y*384+x),0);
     m.write_word(0xea64,1);
-    const unsigned variant=(m.read_word(0xaa2a)>>4)&3;
+    // bonies (yak.s): m7scr, _tunn, m7test2, _tunn by (cweb >> 4) & 3; (collection) the cheat picks one instead
+    const unsigned variant=m.forced_bonus_round>0?unsigned(m.forced_bonus_round-1):(m.read_word(0xaa2a)>>4)&3;
     if(variant&1){run.tunnel=true;initialize_tunnel(m);return run;}
     const bool alternate=variant==2;
     m.write_word(psychedelic,alternate?1:0);m.write_long(0x7fd4,alternate?0xff0000:0xe90000);

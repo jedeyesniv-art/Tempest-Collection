@@ -119,6 +119,16 @@ void Install(bool from_launcher,bool enhanced_available,bool tempest2500) {
   p.Choice("  CRT++ trails from", "t2k_trail_layers", {"1", "0"}, {"Lights (vectors, particles)", "Whole picture"})->when =
       [] { return settings::Num("crt", 2) == 2; };
   only(crt_from, 2);
+  // (collection) as t2k_menu.cpp, plus the bonus round to play (the original picks it by level: 1-16 rings,
+  // 17-32 tunnel, 33-48 psychedelic rings, 49-64 tunnel, then round again)
+  p.Header("CHEATS");
+  p.Choice("Keypad cheats (Option skips a level, 6 warps)", "cheat_keys", {"0", "1"}, {"Off", "On"});
+  p.Choice("Infinite Superzapper", "cheat_inf_zap", {"0", "1"}, {"Off", "On"});
+  p.Choice("Unlock Beastly mode", "cheat_beastly", {"0", "1"}, {"Off", "On"});
+  p.Choice("Unlock every start level", "cheat_levels", {"0", "1"}, {"Off", "On"});
+  p.Choice("Bonus round played", "cheat_bonus_round", {"0", "1", "2", "3"},
+           {"The level's own", "1: rings", "2: tunnel", "3: psychedelic rings"});
+  p.Button("Warp to a bonus round after this level", kCheatWarp);
   p.Header("");
   p.ResetAll();
   p.Button(from_launcher ? "Return to launcher" : "Quit", menu::kQuit, true);

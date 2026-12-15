@@ -54,8 +54,9 @@ void begin_game_over(GameMemory& m) {
         m.write_word(table+2,uint16_t(reached));
         auto& kept=saved_levels();   // (collection) kept between runs
         auto& lasting=table==0xe9eeu?kept.t2k:kept.trad;
-        if(std::bit_cast<int16_t>(m.read_word(table))>std::bit_cast<int16_t>(lasting)){
-            lasting=m.read_word(table);if(kept.changed)kept.changed(kept);
+        // the level reached, not the table: the "every start level" cheat raises the table to 98
+        if(reached>std::bit_cast<int16_t>(lasting)){
+            lasting=uint16_t(reached);if(kept.changed)kept.changed(kept);
         }
     }
     m.write_long(0xe400,0x803b66);m.write_word(0xe3c8,0);m.write_long(0xe3d0,0);
