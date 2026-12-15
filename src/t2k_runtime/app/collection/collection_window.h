@@ -179,7 +179,25 @@ struct Collection : Window {
         }
         if(static const uint64_t stall=SDL_getenv("T2KN_TEST_STALL")?uint64_t(SDL_atoi(SDL_getenv("T2KN_TEST_STALL"))):0;stall && refreshes==stall)
             std::this_thread::sleep_for(std::chrono::milliseconds(SDL_getenv("T2KN_TEST_STALL_MS")?SDL_atoi(SDL_getenv("T2KN_TEST_STALL_MS")):400));
+        const auto before=Clock::now();
         std::this_thread::sleep_until(wall_deadline(cycle,hz));
+        logic_waited+=std::chrono::duration<double,std::milli>(Clock::now()-before).count();
+    }
+    // (collection) the picture schedule (CartridgeRuntime::service_presentation). T2KN_OLD_SCHEDULE=1 (tests): 2.0.3's.
+    static bool old_schedule(){static const bool old=std::getenv("T2KN_OLD_SCHEDULE")!=nullptr;return old;}
+    uint64_t wall_cycle(unsigned hz) override{
+        if(old_schedule())return 0;
+        const auto ns=std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now()-start).count();
+        return ns<=0?0:uint64_t(ns/1000000000)*hz+uint64_t(ns%1000000000)*hz/1000000000;
+    }
+    // 34 ms = a picture for every two game steps at least: when the game step itself is what is slow, skipping
+    // pictures can't catch up (19 ms test step: 13 pictures a second at 81% speed with 50 ms here)
+    bool picture_due() override{return repaint_requested || Clock::now()-last_picture>std::chrono::milliseconds(34);}
+    double logic_waited=0,held_back=0;
+    double logic_wait_ms() override{return logic_waited;}
+    Pacing take_pacing() override{
+        Pacing p{presents_made,present_ms_sum,present_ms_worst,held_back};
+        presents_made=0;present_ms_sum=present_ms_worst=held_back=0;return p;
     }
     double lateness_sum=0;unsigned lateness_count=0;   // (collection) the rate watch's "ms behind"
     double take_lateness() override{const double v=lateness_count?lateness_sum/lateness_count:0;lateness_sum=0;lateness_count=0;return v;}
@@ -192,10 +210,12 @@ struct Collection : Window {
         // (collection) Nor fall more than a display period behind: where presenting waits for the screen (the Steam
         // Deck) pictures can't come faster than the screen to catch up, so after one slow moment the schedule stayed
         // 16-20 ms behind and 13-17 pictures a second were dropped for minutes, until a state save's stall reset it
-        // (owner, 2026-12-12). A picture more than a period late now restarts the schedule from it: the game loses
-        // that moment (as after the 100 ms stall below) instead of pictures for good. T2KN_OLD_SCHEDULE=1: as before.
-        static const bool old_schedule=std::getenv("T2KN_OLD_SCHEDULE")!=nullptr;
-        if(now-deadline>(old_schedule?std::chrono::nanoseconds(std::chrono::milliseconds(100)):period)){
+        // (owner, 2026-12-12). 2.0.3 restarted the whole schedule from a picture more than a period late - the game
+        // lost that moment each time, which in a heavy scene (the bonus tunnel on the Deck) ran it 15-25% slow and
+        // broke the music up (owner, 2026-12-15). Now CartridgeRuntime::service_presentation skips the late pictures
+        // instead and re-times the next from the wall clock; the game clock moves only after a stall over 100 ms.
+        if(now-deadline>(old_schedule()?period:std::chrono::nanoseconds(std::chrono::milliseconds(100)))){
+            held_back+=std::chrono::duration<double,std::milli>(now-deadline).count();
             start+=now-deadline;deadline=now;
         }
         lateness_sum+=std::max(0.,std::chrono::duration<double,std::milli>(now-deadline).count());++lateness_count;
@@ -207,7 +227,12 @@ struct Collection : Window {
         static const bool old_drop=std::getenv("T2KN_OLD_DROP")!=nullptr;
         const auto spacing=old_drop?std::chrono::nanoseconds(std::chrono::milliseconds(50)):period*3/4;
         if(!repaint_requested && now>deadline+period && now-last_picture<spacing)return false;
+        flush_audio();   // (collection) the sound up to this picture goes out before its present can wait for the screen
         {profile::Waiting wait;std::this_thread::sleep_until(deadline);}   // (collection) T2KN_SAMPLE
+        // (tests) T2KN_TEST_PICTURE_MS=X: X ms of busy work for every picture shown (a screen the GPU can't keep up with)
+        if(static const double busy=SDL_getenv("T2KN_TEST_PICTURE_MS")?SDL_atof(SDL_getenv("T2KN_TEST_PICTURE_MS")):0;busy>0){
+            const auto until=Clock::now()+std::chrono::microseconds(int64_t(busy*1000));while(Clock::now()<until){}
+        }
         repaint_requested=false;last_picture=Clock::now();return true;
     }
     std::vector<int16_t> interleaved;

@@ -225,13 +225,19 @@ struct Window : CartridgeOutput {
         require(SDL_SetRenderViewport(renderer,&overlay_area));
         overlay();
         require(SDL_SetRenderViewport(renderer,nullptr));
-        {profile::Timer timer(profile::present);GPU_TIME(present);profile::Waiting wait;require(SDL_RenderPresent(renderer));}
+        {profile::Timer timer(profile::present);GPU_TIME(present);profile::Waiting wait;
+            const auto before=Clock::now();
+            require(SDL_RenderPresent(renderer));
+            // (collection) the rate watch's "presenting" ms
+            const double ms=std::chrono::duration<double,std::milli>(Clock::now()-before).count();
+            ++presents_made;present_ms_sum+=ms;present_ms_worst=std::max(present_ms_worst,ms);}
 #ifdef _WIN32
         gpu_timer::EndFrame();
 #endif
         did_present();
     }
     virtual void did_present(){}
+    unsigned presents_made=0;double present_ms_sum=0,present_ms_worst=0;   // (collection)
     void flush_audio(){
         if(!samples.empty()){
             queue_audio();

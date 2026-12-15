@@ -2090,6 +2090,47 @@ classifier (downloaded code) - ask the owner before trying again.
   Trade-off: a machine that can't keep up now slows the game a little instead of dropping pictures.
   OWNER-VERIFIED on the Deck (22:39-23:01, logs\owner_deck_erase): "much improved, no drops that I could feel"; GPU erase
   at most 1.9 ms (was 10-16); no rate drops in play - the only "pictures:" lines are start-up, pauses and state saves.
+- OWNER ON THE DECK 2026-12-15 (2.0.7, OLED 90 Hz; logs\owner_deck1215: log, slots 1 / 2, settings, run.ps1 test
+  runner, sym.sh for sampler reports): intro slow "always", music now breaks up when pictures drop, bonus 2 (tunnel)
+  and bonus 3 slow, a save "fixes it right away". Owner: stop slowing the whole game for late pictures; find why
+  these screens cost so much. Same report as issue #44.
+  THE LOG: tunnel 67-79 pictures/s with GPU "draw" 5-7 ms in ~55 passes a picture (total ~10.5 ms of 11.1; the
+  printed totals counted the crt_* sub-stages twice until now - take 2.5 ms off old Deck totals); bonus 3 76-78/s with
+  only ~5.7 ms of GPU; "0 dropped" throughout = every late picture restarted the schedule (2.0.3) and the game lost
+  that time: 15-25% slow, sound short by the same = the broken music. The old line's "worst game step" included the
+  step's own pacing sleep (useless: 17.9 ms there); the saves' "5678 ms" steps are the menu being open.
+  (1) SCHEDULE (CartridgeRuntime::service_presentation + Collection::wall_cycle / picture_due): when the wall clock
+  is more than a display period past the next picture's time, the pictures are RE-TIMED from the wall clock's game
+  time - the late ones skipped, the game never held back; the picture comes when the game has caught up, or
+  regardless once the screen is 34 ms without one (a too-slow game step never catches up). Never two pictures in one
+  refresh. A stall over 100 ms still moves the game clock (present_at, as before 2.0.3). Sound is also flushed at each
+  picture (was once a step). T2KN_OLD_SCHEDULE=1 = 2.0.3's. PC, 120 Hz, slot states:
+    T2KN_TEST_PICTURE_MS=10 (new switch: busy ms per picture shown): old 90 pictures/s, game speed 75%; new 86-88/s,
+      28 skipped, game speed 100%.
+    T2KN_TEST_STEP_MS=13 + picture 4: old 71/s at 59%; new 32/s at 100%.
+    T2KN_TEST_STEP_MS=19 (can't be done): new 27/s at 80% (the clock held back ~210 ms a second).
+    Nothing slow: 120 of 120, 0 skipped.
+  (2) TUNNEL DRAW PASSES: T2KN_DRAW_LOG=1 (new: what each draw pass holds) - all ~55 passes are particles only (16
+  star layers of ~20, one ring draw of ~8,800, ~30 trail pieces of 10), each pass with its own buffer uploads and
+  target switches (page, light page, star page). My first guess (the 4x MSAA face round trip) was wrong: no faces at
+  all. PC GPU and WARP don't show the cost (WARP draw 4 ms at 52 passes and at 21 = fill; the Deck's draw / scan
+  ratio is 12x WARP's = per-pass cost). FIX: GlowBatch (bonus_course.cpp) queues a bonus round's consecutive
+  particle / line draws (batch_glows, as draw_world) - tunnel 28-55 passes -> 1, gates rounds 4 -> 2-3; pictures of
+  both states the same by eye (tun_new / tun_old, b3_pair). T2KN_NO_BONUS_BATCH=1 = as before. NOT measured on the
+  Deck yet.
+  (3) LOG: the rate-watch line now reads "N skipped as late; X ms behind; game speed P% (held back M ms); CPU ms:
+  game step mean (worst), picture mean (worst), presenting mean (worst); N read-backs" - game step without its
+  pacing sleep, presenting = inside SDL_RenderPresent. T2KN_PICTURE_KINDS=1 prints it every 2 s.
+  NOT EXPLAINED YET: (a) bonus 3 at 76/s on ~5.7 ms of GPU, 85-90 after the save with the same load; a save = a long
+  pause (menu) + ram_up_to_date (GPU pages read back and dropped). Guess, unmeasured: presents were taking two
+  refreshes now and then (present queue full after our 90.00 Hz timer drifts against the screen); the new
+  "presenting" figures will say. On this PC bonus 3 presents block 6.6 of 8.3 ms (play: 1-2). (b) INTRO: the title's
+  game step is 5.2 ms of CPU on this PC (play 1.3-1.8) - T2KN_SAMPLE: 55% of it is the per-picture scan
+  (scan_jaguar_frame + scan_gpu's cell table, already in 3 bands since 12-09), run for every picture AND once a step
+  for the game's own picture, which is thrown away whenever in-between pictures (zoom / scene) replace it - in play
+  at 90 Hz that is 60 of 150 scans a second (GPU "scan x1.7" a picture). Making that scan lazy is the next candidate
+  (care: a scan finishes open text, so it must not run mid-step on the live pages). Start-up also compiles shaders
+  at first use (t2k_d3dcompiler 22% of the first 4 s; the Deck's 395 / 797 ms first step and picture).
 - LEVEL SELECT (owner, 2026-12-12: "only up to the default max", "scrolling is so slow", down at level 1 -> the top):
   the Jaguar keeps t2k_max / trad_max (0xe9ee / 0xe9f2, yak.s) in RAM only and sets them back to 15 at power-on, the
   title reset and AFTER EVERY ATTRACT DEMO (setauto); its lasting way is the "keys" (initials + level in the EEPROM,

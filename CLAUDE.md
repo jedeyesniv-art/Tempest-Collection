@@ -198,4 +198,15 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   its Start), LB = recentre / RB = the game's Back, rings pace = the demo's by default (vr_warp_steer). Tested with the
   VR exe run alone (no headset); NOTES.md "VR WITH THE HELPER'S WORK". Play folder refreshed (launcher + txkpc helper,
   .2026-12-13.bak); released as v2.0.6; a VR player to try.
+- 2026-12-15 (after 2.0.7, UNRELEASED): owner's Deck = issue #44's report (intro slow, music breaking up, bonus 2 / 3
+  slow, a save cures it; logs\owner_deck1215). Native T2K: (1) late pictures are SKIPPED and the picture schedule
+  re-timed from the wall clock - the game is never held back (2.0.3 restarted the schedule: game 15-25% slow, sound
+  short); T2KN_OLD_SCHEDULE=1 = 2.0.3's. (2) Bonus rounds' particle draws batched: the tunnel's ~55 GPU passes a
+  picture -> 1 (T2KN_NO_BONUS_BATCH=1 = before). (3) Rate-watch log line: game speed %, CPU ms of game step / picture /
+  presenting, read-backs; GPU totals no longer count the CRT sub-stages twice. PC: simulated slow pictures 75% -> 100%
+  game speed; ctest 6/6, smoke t2kn + t2500 pass. Play folder refreshed (t2k_native .2026-12-15b.bak; exe + pdb
+  logs\deck_sched). NOT measured on the Deck: owner to play intro / bonus 2 / bonus 3 with T2KN_GPU_TIMES=1
+  T2KN_PICTURE_KINDS=1 and send the log. Open: why bonus 3 dropped at ~5.7 ms of GPU, the title's 5 ms game step (the
+  game's own scan thrown away when in-between pictures replace it = next candidate). NOTES.md "OWNER ON THE DECK
+  2026-12-15".
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".

@@ -36,6 +36,15 @@ public:
     virtual void logic_refresh(uint64_t,unsigned) {}
     virtual bool present_at(uint64_t,unsigned) {return true;}
     virtual double take_lateness() {return 0;}   // (collection) mean ms behind schedule since the last call
+    // (collection) Pictures skipped, never the game held back (service_presentation): the game cycle the wall clock
+    // is at now (0 = no such schedule), and whether the screen has gone 34 ms without a picture.
+    virtual uint64_t wall_cycle(unsigned) {return 0;}
+    virtual bool picture_due() {return false;}
+    // (collection) for the rate watch: ms slept in logic_refresh so far; and since the last call the presents made,
+    // the ms inside them (sum, worst) and the ms the game clock was held back after a stall
+    virtual double logic_wait_ms() {return 0;}
+    struct Pacing{unsigned presents=0;double present_ms=0,present_worst_ms=0,held_back_ms=0;};
+    virtual Pacing take_pacing() {return {};}
     virtual void display_picture(std::span<const uint16_t>) {}
 };
 
@@ -81,6 +90,8 @@ private:
     // (collection) the rate watch's worst game step (CPU, without the pictures drawn inside it) and worst picture (CPU
     // from after its wait to the end of presenting it)
     double worst_step_ms_=0,worst_picture_ms_=0;std::chrono::steady_clock::duration pictures_in_step_{};
+    double step_ms_=0,picture_ms_=0;unsigned steps_=0;uint64_t watch_cycle_=0;
+    bool picture_deferred_=false;   // (collection) service_presentation
     std::chrono::steady_clock::time_point watch_since_{},watch_said_{};
     uint64_t last_publication_=0;
     LogoPose last_logo_;

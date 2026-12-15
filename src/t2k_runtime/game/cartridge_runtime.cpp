@@ -256,17 +256,46 @@ void CartridgeRuntime::rate_watch(){
     const bool slow=display>0 && shown<0.85*display;
     const bool say=every || (slow && (!watch_slow_ || std::chrono::duration<double>(now-watch_said_).count()>=10)) || (!slow && watch_slow_);
     const double behind=output_.take_lateness();
+    const auto pacing=output_.take_pacing();
     if(say){
-        std::fprintf(stderr,"pictures: %.0f/s of %.0f Hz%s - zoom %.0f, scene %.0f, plain %.0f a second; %.0f dropped as late; %.1f ms behind; worst CPU: game step %.1f ms, picture %.1f ms\n",
-                     shown,display,!slow && watch_slow_?" (back to full rate)":"",watch_kinds_[0]/secs,watch_kinds_[1]/secs,watch_kinds_[2]/secs,watch_dropped_/secs,behind,worst_step_ms_,worst_picture_ms_);
+        // game speed = game time over wall time (100% unless the clock was held back); CPU ms without the waits for
+        // the schedule; presenting = inside the present call (it waits for the screen where the display is the limit)
+        const unsigned shown_n=watch_kinds_[0]+watch_kinds_[1]+watch_kinds_[2];
+        std::fprintf(stderr,"pictures: %.0f/s of %.0f Hz%s - zoom %.0f, scene %.0f, plain %.0f a second; %.0f skipped as late; %.1f ms behind; "
+                     "game speed %.0f%% (held back %.0f ms); CPU ms: game step %.1f (worst %.1f), picture %.1f (worst %.1f), presenting %.1f (worst %.1f); %u read-backs\n",
+                     shown,display,!slow && watch_slow_?" (back to full rate)":"",watch_kinds_[0]/secs,watch_kinds_[1]/secs,watch_kinds_[2]/secs,watch_dropped_/secs,behind,
+                     100.*double(this->now()-watch_cycle_)/master_hz_/secs,pacing.held_back_ms,
+                     steps_?step_ms_/steps_:0.,worst_step_ms_,shown_n?picture_ms_/shown_n:0.,worst_picture_ms_,
+                     pacing.presents?pacing.present_ms/pacing.presents:0.,pacing.present_worst_ms,
+                     profile::gpu_reads.load()+profile::gpu_downloads.load());
         watch_said_=now;
     }
-    worst_step_ms_=worst_picture_ms_=0;
+    if(!profile::sampling){profile::gpu_reads=0;profile::gpu_downloads=0;}   // (the sampler's report keeps its own count)
+    worst_step_ms_=worst_picture_ms_=0;step_ms_=picture_ms_=0;steps_=0;watch_cycle_=this->now();
     watch_slow_=slow;watch_since_=now;watch_kinds_[0]=watch_kinds_[1]=watch_kinds_[2]=0;watch_dropped_=0;
 }
 void CartridgeRuntime::service_presentation(uint64_t cycle){
+    // (collection) a picture put off until the game has caught up (below) is shown anyway once the screen is due
+    // one: a game step that is itself too slow never catches up
+    if(picture_deferred_ && next_picture_>cycle && output_.picture_due())next_picture_=cycle;
     if(next_picture_>cycle)return;
+    picture_deferred_=false;
     profile::Scope presentation(profile::Work::presentation);
+    // (collection) LATE PICTURES ARE SKIPPED, THE GAME NEVER HELD BACK (owner, 2026-12-15, Deck: bonus tunnel at
+    // 13 ms of GPU a picture on the 11.1 ms screen - 2.0.3 restarted the whole schedule from each late picture, so
+    // the game ran 15-25% slow and the music broke up). When the wall clock is more than a display period past the
+    // next picture's time, the pictures are re-timed from the wall clock's own game time: the game step catches up
+    // without them and the next picture is of now, a period after it the next - never two in one refresh (which
+    // locked the Deck at every other picture, 2026-12-12). A stall over 100 ms still moves the game clock
+    // (present_at), and a screen 34 ms without a picture gets this one regardless. T2KN_OLD_SCHEDULE=1: as 2.0.3.
+    if(const auto wall=output_.wall_cycle(master_hz_);wall && display_millihz_){
+        const uint64_t period=uint64_t(master_hz_)*1000/display_millihz_;
+        if(wall>next_picture_+period && wall-next_picture_<master_hz_/10 && !output_.picture_due()){
+            watch_dropped_+=unsigned((wall-next_picture_)/period);
+            next_picture_=wall;display_remainder_=0;
+            if(next_picture_>cycle){picture_deferred_=true;rate_watch();return;}
+        }
+    }
     const auto deadline=next_picture_;
     const uint64_t quantum=uint64_t(master_hz_)*1000;
     do {
@@ -278,7 +307,8 @@ void CartridgeRuntime::service_presentation(uint64_t cycle){
     if(!output_.present_at(deadline,master_hz_)){++watch_dropped_;rate_watch();return;}
     struct PictureTime{CartridgeRuntime& r;std::chrono::steady_clock::time_point entered,drawn=std::chrono::steady_clock::now();
         ~PictureTime(){const auto now=std::chrono::steady_clock::now();r.pictures_in_step_+=now-entered;
-            r.worst_picture_ms_=std::max(r.worst_picture_ms_,std::chrono::duration<double,std::milli>(now-drawn).count());}
+            const double ms=std::chrono::duration<double,std::milli>(now-drawn).count();
+            r.picture_ms_+=ms;r.worst_picture_ms_=std::max(r.worst_picture_ms_,ms);}
     } picture_time{*this,entered};
     // (collection) A rate watch in the log (owner, 2026-12-12, Deck: after a failed bonus round play stayed at 60 on
     // the 90 Hz screen; not reproduced here): every 2 s the pictures shown, by kind - in-between zoom / scene (smooth
@@ -722,6 +752,7 @@ void CartridgeRuntime::load_state(std::span<const uint8_t> data){
     reset_graphics();
     restore_hud_pyramids();
     next_picture_=now();display_remainder_=0;   // show the loaded game at once
+    watch_cycle_=now();   // (collection) the rate watch's game speed
 }
 // (collection) The HUD's earned warp pyramids are drawn once, when earned, as smooth triangles on the overlay's
 // GPU page. A state keeps only RAM, so after a load they showed as the original pixels beside a newly earned
@@ -778,8 +809,11 @@ void CartridgeRuntime::step_foreground() {
     }
     resume_cpu();
     const auto started=std::chrono::steady_clock::now();pictures_in_step_={};
+    const double waited=output_.logic_wait_ms();
     advance_cartridge_session(memory_,devices_,devices_,save_,session_);
-    worst_step_ms_=std::max(worst_step_ms_,std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started-pictures_in_step_).count());
+    // (collection) without the pictures drawn inside it and its own wait for the next step's time
+    const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started-pictures_in_step_).count()-(output_.logic_wait_ms()-waited);
+    step_ms_+=ms;++steps_;worst_step_ms_=std::max(worst_step_ms_,ms);
 }
 }
 

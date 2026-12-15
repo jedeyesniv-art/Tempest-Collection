@@ -116,7 +116,21 @@ void draw_victory(GameMemory& m) {
     m.write_byte(0xe3d5,m.read_byte(0xe3d4)+64);
     draw_victory_picture(m,frame);
 }
+// (collection) A bonus round's particle draws go to the GPU together (as draw_world's do). The tunnel made about 55
+// draw passes a picture - 16 star layers, the rings, some 30 trail pieces of 10 dots - each with its own render
+// target switches (page, light page, star page): on the Steam Deck 5-7 ms of GPU a picture, 13 ms in all on the
+// 11.1 ms screen (owner, 2026-12-15). Consecutive particle / line draws on a page are queued (finish_job) and drawn
+// in their order by one pass; anything else drawn to the page finishes the queue first.
+struct GlowBatch{
+    GameMemory& m;const bool previous;
+    explicit GlowBatch(GameMemory& memory):m(memory),previous(memory.batch_glows){
+        static const bool off=std::getenv("T2KN_NO_BONUS_BATCH")!=nullptr;   // (tests) the passes as before
+        if(!off)m.batch_glows=m.native_buffers && m.native_buffers->triangle_renderer;
+    }
+    ~GlowBatch(){if(m.batch_glows && !previous)m.native_buffers->finish_queued(m);m.batch_glows=previous;}
+};
 void draw_gates(GameMemory& m,bool precise_ground=false) {
+    GlowBatch batch(m);
     const auto frame=m.read_word(0xe37e);
     if(m.read_word(psychedelic)) {
         feedback(m,468,484,true);
@@ -256,7 +270,7 @@ void draw_tunnel_arcs(GameMemory& m,uint32_t position,uint16_t fraction=0){
     if(fraction){
         const auto dst=m.read_long(0xf03ff8);
         render_ox_tunnel_arcs(m,dst,fraction);
-        if(m.native_buffers)m.native_buffers->flush(m,dst);
+        if(m.native_buffers)m.native_buffers->finish_job(m,dst,false);   // (collection) queued with the rest (GlowBatch); was flush
     }
     else submit_gpu_draw(m,0x81e10e);
 }
@@ -279,6 +293,7 @@ void draw_tunnel_trail(GameMemory& m,bool won){
 }
 
 void draw_tunnel_course(GameMemory& m){
+    GlowBatch batch(m);
     tunnel_stars(m);advance_tunnel_ring(m);
     draw_tunnel_arcs(m,m.read_long(depth));
     const bool paused=m.read_word(0xe854)!=0,won=int16_t(m.read_word(celebration))>=0;
@@ -392,6 +407,7 @@ void draw_bonus_motion_picture(GameMemory& m,uint32_t ring_fraction){
     };
     const auto x=component(0),y=component(64);
     m.write_long(latest+4,x);m.write_long(latest+8,y);
+    GlowBatch batch(m);
     m.write_long(0xe9da,m.read_long(0xe9da)-uint32_t(int64_t(int32_t(x))*ring_fraction/65536));
     m.write_long(0xe9de,m.read_long(0xe9de)-uint32_t(int64_t(int32_t(y))*ring_fraction/65536));
     tunnel_stars(m);draw_tunnel_arcs(m,m.read_long(depth),uint16_t(ring_fraction));

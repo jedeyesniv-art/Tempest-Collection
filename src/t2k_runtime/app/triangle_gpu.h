@@ -1242,6 +1242,12 @@ float4 pixel(float4 pos:SV_Position):SV_Target{
     bool draw(Page& page,std::span<const tempest2000::WebTriangle> triangles,std::span<const tempest2000::Photon> stars,
               std::span<const tempest2000::WebBeam> beams,unsigned scale,float horizontal){
         GPU_TIME(draw);ContextScope context_scope(*this);
+        // (tests) T2KN_DRAW_LOG=1: what each draw pass holds (faces / particles / lines), 400 passes every 5 s
+        if(static const bool log=std::getenv("T2KN_DRAW_LOG")!=nullptr;log){
+            static auto since=std::chrono::steady_clock::now();static unsigned left=400;
+            if(!left && std::chrono::steady_clock::now()-since>std::chrono::seconds(5)){left=400;since=std::chrono::steady_clock::now();std::fprintf(stderr,"draw log:\n");}
+            if(left){--left;std::fprintf(stderr,"  draw page %p: faces %zu particles %zu lines %zu\n",(void*)&page,triangles.size(),stars.size(),beams.size());}
+        }
         const float width=float(page.columns()),height=280;
         float bottom=0,left=width,right=0,top=height;
         if(page.padding && !page.wide_ink){   // (collection) margin_used

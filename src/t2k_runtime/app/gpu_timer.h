@@ -92,7 +92,8 @@ inline void EndFrame(){
     const auto now=std::chrono::steady_clock::now();
     if(now-s.since<std::chrono::seconds(2) || !s.frames)return;
     const double secs=std::chrono::duration<double>(now-s.since).count();
-    double sum=0;for(double v:s.ms)sum+=v;
+    // the crt_* kinds are inside crt (they were counted twice in this total until 2026-12-15: 2.5 ms too much on the Deck)
+    double sum=0;for(int k=0;k<count;++k)if(k!=crt_trails && k!=crt_glow && k!=crt_main)sum+=s.ms[k];
     std::fprintf(stderr,"gpu ms a picture (%.0f pictures/s, %u lost): total %.2f |",s.frames/secs,s.lost,sum/s.frames);
     for(int k=0;k<count;++k)if(s.calls[k])std::fprintf(stderr," %s %.2f (x%.1f)",names[k],s.ms[k]/s.frames,double(s.calls[k])/s.frames);
     std::fprintf(stderr,"\n");
