@@ -132,6 +132,9 @@ private:
     uint64_t next_picture_=0,display_remainder_=0,last_refresh_=0;
     std::optional<NativeBuffers> buffers_,scene_buffers_,drawing_buffers_;
     FrameImage displayed_,sampled_;
+    bool own_scan_stale_=false;   // (collection) the game's own picture was not scanned at the last refresh
+    int last_kind_=2;             // (collection) the last picture shown: 0 zoom in-between, 1 scene, 2 the game's own
+    void scan_own_picture();      // (collection)
     std::vector<GameAddress> scan_sources_;
     std::vector<uint32_t> scan_mixed_;
     void scan(GameMemory&,const JaguarPalette&,uint16_t,std::vector<uint16_t>&,FrameImage&);

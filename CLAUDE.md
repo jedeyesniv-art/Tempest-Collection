@@ -216,7 +216,7 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   main thread 42 -> 88%) until a whole clear ("Excellent" wipe) or a save; (b) every cell of the 48-row see-through
   HUD strip is layered in the scan table (scan extras 73728 words), all in the top third = one thread's band (batch
   0.55 -> 0.9 ms, bonus 3 step 11 -> 16 ms, 89 -> 72/s). Reproduced here: logs\owner_exc\exc.state, owner_pup2.
-  FIXED, UNRELEASED, NOT COMMITTED: (a) a cell / a cleared row is noted once per draw (Page::written_cells,
+  FIXED, UNRELEASED (committed c679842): (a) a cell / a cleared row is noted once per draw (Page::written_cells,
   cleared_rows; erased max 805 -> 161 here); (b) scan_gpu's bands = every third row (waited 0.14 -> 0.08 ms here);
   (c) the HUD page SETTLES: read back by itself (as a save does) once nothing was drawn on it for 45 game steps
   (NativeBuffers::settle, T2KN_NO_SETTLE=1 = never) - extras 73728 -> 4886-9772, batch 0.30 -> 0.17 ms here, one
@@ -239,6 +239,17 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   build, so run 7 was the 10:18 one): SETTLE WORKS ON THE DECK - one read-back a pyramid (step worst 13.5 ms, no
   picture lost), extras 73728 -> 4886 in the next window, batch 0.75 -> 0.55; the bonus round 78-87/s (avg ~82),
   step 11.1-12.6 ms, batch 0.60 (runs 5-7: 70-73/s, 16 ms, 0.94) = what a save gave. STILL SHORT OF 90 there: main
-  thread 70-75%, ~480 scan batches/s of 0.6 ms (4.1 scans a picture) = the next cost to cut. Play folder = the
-  10:50 build (settle + the HUD line). Unexplained: the 12-15 23:40 log's old wording.
+  thread 70-75%, ~480 scan batches/s of 0.6 ms (4.1 scans a picture). Unexplained: the 12-15 23:40 log's old
+  wording.
+- 2026-12-16 (later), COMMITTED, UNRELEASED: THE GAME'S OWN PICTURE IS SCANNED ONLY WHEN SHOWN. display_refresh scanned
+  it at each of the game's 60 refreshes a second though in-between pictures (scene / zoom) replaced it: 4 whole
+  scans a 15/s bonus step, 2 a play step. Now skipped while a scene snapshot stands or the last picture was a zoom
+  in-between; scanned when the snapshot goes (game_updated) or when a picture needs it (CartridgeRuntime::
+  scan_own_picture, own_scan_stale_, last_kind_; T2KN_OWN_SCAN=1 = as before). Here: bonus 3 step 3.2 -> 1.9 ms,
+  title 4.5 -> 2.3, play 1.1 -> 0.9; scan batches 630 -> 510 (bonus), 360 -> 240 (play), 389 -> 269 (zoom).
+  Old / new shots the same through a bonus round's end and on the title; ctest 6/6, smoke t2kn + t2500 pass. Play
+  folder = this build (6,264,320 bytes, built 11:10:23, t2k_native .2026-12-16g.bak; exe + pdb logs\deck_ownscan).
+  OWNER'S DECK RUN 9 (21:27, logs\owner_deck1216i): bonus 3 "much improved" - 86-90/s (~89), step 7.4-8.0 ms (was
+  11-12.6, before that 16), main thread 65-70%; play 89-90 throughout. Left per bonus picture: 2 MB game-memory copy (19% of the main
+  thread's CPU here), 3 GPU scans (its own + the preview feedback's two exports), settings::Num lookups (4%).
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".

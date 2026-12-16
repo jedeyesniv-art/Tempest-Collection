@@ -74,12 +74,17 @@ void CartridgeRuntime::scan(GameMemory& m,const JaguarPalette& palette,uint16_t 
         m.native_buffers->scan(raw,scan_sources_,width_,out,scan_mixed_);
     }else {out.rgb.clear();out.gpu.reset();}
 }
+void CartridgeRuntime::scan_own_picture(){
+    own_scan_stale_=false;
+    if(screen_.size()!=size_t(width_)*height_)screen_.resize(width_*height_);
+    if(buffers_){buffers_->finish_queued(memory_);scan(memory_,devices_.palette,devices_.background_colour,screen_,displayed_);}
+    else scan_jaguar_frame(memory_,memory_.read_long(0xef9a),uint16_t(memory_.read_word(0x18d32)+2),devices_.palette,
+                           devices_.background_colour,width_,screen_,int((width_-original_width_)/2));
+}
 void CartridgeRuntime::display_refresh(){
     width_=std::clamp(output_.viewport_width(original_width_),original_width_,unsigned(JaguarLine{}.size()));
     screen_.resize(width_*height_);
     if(buffers_)buffers_->finish_queued(memory_);
-    const auto list=memory_.read_long(0xef9a);
-    const auto first_line=uint16_t(memory_.read_word(0x18d32)+2);
     const auto rate=output_.display_rate();
     if(rate!=display_millihz_){
         // (collection) in the log: a Deck stuck at 60 after a slow moment (owner, 2026-12-12) - did the display change?
@@ -97,8 +102,18 @@ void CartridgeRuntime::display_refresh(){
             const auto list=memory_.ram_bytes(0xeb20,uint32_t(feedback_list_.size()));
             std::copy(list.begin(),list.end(),feedback_list_.begin());
         }
-        scan(memory_,devices_.palette,devices_.background_colour,screen_,displayed_);
-    }else scan_jaguar_frame(memory_,list,first_line,devices_.palette,devices_.background_colour,width_,screen_,int((width_-original_width_)/2));
+    }
+    // (collection) THE GAME'S OWN PICTURE IS SCANNED ONLY WHEN IT IS SHOWN (owner's Deck, 2026-12-16: the bonus
+    // rounds at 82 of 90 pictures a second, game step 11-12 ms). This scan ran at every one of the game's 60
+    // refreshes a second, but while in-between pictures are drawn from the scene snapshot (play, the bonus
+    // rounds, the menus with one) each of them scans its own and this one was never shown: four whole scans a
+    // game step in the bonus rounds (15 steps a second), two in play - on the main thread, with a GPU scan pass
+    // each. Now it is left out while a snapshot stands, and while the zoom screens' in-between pictures are
+    // being shown (the title, Excellent, game over: the last picture was one of them); game_updated scans it
+    // when the snapshot goes, and a picture that needs it and finds it missing scans it then.
+    // T2KN_OWN_SCAN=1 (tests): at every refresh.
+    static const bool always=std::getenv("T2KN_OWN_SCAN")!=nullptr;
+    if(!rate || always || (!scene_ && last_kind_!=0))scan_own_picture();else own_scan_stale_=true;
     if(!rate){output_.video(screen_,devices_.controllers);return;}
     capture_history();
     output_.logic_refresh(now(),master_hz_);
@@ -205,7 +220,9 @@ void CartridgeRuntime::game_updated(){
     schedule_contacts();
     last_refresh_=devices_.last_game_update();
     if(!output_.enhanced_graphics()){
+        const bool had=bool(scene_);
         scene_.reset();bonus_picture_=false;menu_picture_=0;
+        if(had && own_scan_stale_)scan_own_picture();
         return;
     }
     const bool world=memory_.read_long(0xe374)==0x80f05e && session_.scene==CartridgeScene::Playing
@@ -245,7 +262,11 @@ void CartridgeRuntime::game_updated(){
         scene_->native_buffers=nullptr;scene_->photons=nullptr;
         scene_->set_gpu_wait(nullptr);scene_->claw_input=nullptr;scene_->second_claw_input=nullptr;scene_->motion=nullptr;scene_motion_=motion_;
         scene_palette_=devices_.palette;scene_background_=devices_.background_colour;
-    }else scene_.reset();
+    }else{
+        const bool had=bool(scene_);
+        scene_.reset();
+        if(had && own_scan_stale_)scan_own_picture();   // (collection) shown from here on: see display_refresh
+    }
 }
 void CartridgeRuntime::rate_watch(){
     static const bool every=std::getenv("T2KN_PICTURE_KINDS")!=nullptr;
@@ -330,10 +351,11 @@ void CartridgeRuntime::service_presentation(uint64_t cycle){
     // play) / the game's own last picture again - and the deadlines dropped as late. A line when the rate falls under
     // 85% of the display's, every 10 s while it stays there, and one when it is back. T2KN_PICTURE_KINDS=1 (tests):
     // a line every 2 s regardless.
-    const auto count_kind=[&](int k){watch_kinds_[k]++;rate_watch();};
+    const auto count_kind=[&](int k){watch_kinds_[k]++;last_kind_=k;rate_watch();};
     if(present_history(deadline)){count_kind(0);return;}
     if(!scene_){
         count_kind(2);
+        if(own_scan_stale_)scan_own_picture();
         if(!displayed_.empty())output_.display_frame(displayed_);
         else output_.display_picture(screen_);
         return;

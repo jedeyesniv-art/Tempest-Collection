@@ -2242,6 +2242,24 @@ classifier (downloaded code) - ask the owner before trying again.
   0.91-0.97 ms, 78-82%. Second pyramid at the end: settled again in one window. LEFT in the bonus round: 463-498
   scan batches a second of 0.6 ms (GPU "scan" x4.1 a picture) = ~290 ms of main thread a second, with the step at
   12 ms and pictures 9 ms each (their present included) it is just over the 66.7 ms a game step has at 90 Hz.
+  THE OWN-PICTURE SCAN (after run 8). The Deck's bonus line: 139-145 frame scans a second at 80-85 pictures = 4 a
+  game step besides the pictures' own; the step is 11.6 ms, over the 11.1 ms refresh, so each step costs a picture
+  (4-9 skipped a second, 14-15 when it was 16 ms). T2KN_SAMPLE here on logs\owner_deck1216f\t2kn_slot2.state
+  (names: llvm-symbolizer on build\t2k_native.pdb, scratch symb.py): GameMemory::operator= 19.5% (drawing_=*scene_,
+  2 MB a picture), display_refresh's scan 27%, scan_gpu 16%, scan_jaguar_frame 13%, readable 6.5%, settings::Num
+  3.6%. display_refresh ran scan() at every vertical blank (60 a second) and only the "plain" picture kind ever
+  shows its result (displayed_ / screen_). FIX: scan_own_picture() - at a refresh only when there is no scene
+  snapshot and the last picture was not a zoom in-between; otherwise marked stale, and scanned in game_updated
+  when a snapshot has just gone, or by the plain picture that finds it stale. T2KN_OWN_SCAN=1 = every refresh.
+  Here (120 Hz): bonus 3 step 3.1-3.3 -> 1.7-2.0 ms, frame scans 180 -> 120, batches 630 -> 510; its end zoom
+  3.1 -> 1.8 ms, 388 -> 269; play 1.1 -> 0.9, 360 -> 240; title 4.5 -> 2.3. Shots old / new: 5 moments through
+  the bonus round's end (logs\ownscan\b3_sheet.png) and the title - same. A first version also rescanned at every
+  game_updated without a snapshot (60 a second on zoom screens): only when the snapshot has just gone.
+  DECK RUN 9 (21:27, this build 11:10:23; logs\owner_deck1216i; owner: "bonus 3 much improved"): the closing bonus
+  round (15 steps/s, 14 windows) at 86-90/s, ~89 average, 0-3 skipped a second; step 7.4-8.0 ms (run 8 11.1-12.6,
+  runs 5-7 16); scan batches 375-390/s (run 8 ~480); main thread 65-70% (70-75). Play 89-90 throughout, HUD settle
+  2 read-backs (73728 -> 4886) and once 122880 -> 36904. Start-up window 35/s (shader warm-up, as before). Two
+  windows at 8 / 21 pictures a second with a 3.1 s step after = the game paused (no log lines between), not a hang.
 - LEVEL SELECT (owner, 2026-12-12: "only up to the default max", "scrolling is so slow", down at level 1 -> the top):
   the Jaguar keeps t2k_max / trad_max (0xe9ee / 0xe9f2, yak.s) in RAM only and sets them back to 15 at power-on, the
   title reset and AFTER EVERY ATTRACT DEMO (setauto); its lasting way is the "keys" (initials + level in the EEPROM,
