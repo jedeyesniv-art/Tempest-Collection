@@ -79,7 +79,10 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
 ## Where we are (2026-12-11)
-- Released: **v2.0.7 (2026-12-15)** (native T2K CHEATS as the Jaguar's + "Bonus round played": level's own / rings /
+- Released: **v2.0.8 (2026-12-16)** (native T2K Deck performance, issue #44: late pictures skipped, HUD page settles,
+  bonus draws batched, own picture scanned only when shown, RAM copies by changed blocks, preview exports once a step,
+  settings::NumOften; zip TempestCollection-v2.0.8.zip). Play folder: t2k_native = the release build (other exes = 2.0.7).
+  Before it **v2.0.7 (2026-12-15)** (native T2K CHEATS as the Jaguar's + "Bonus round played": level's own / rings /
   tunnel / psychedelic - rounds by level 1-16 / 17-32 / 33-48 (yak.s bonies), for issue #44 (OLED Deck player: game +
   sound slow in the tunnel at 90 Hz, fine with a 60 cap = pictures over 11.1 ms, the 2.0.3 schedule slows the game;
   his log + settings + T2KN_GPU_TIMES asked for). Round 3 via the cheat = rings on black: not compared with a Jaguar
