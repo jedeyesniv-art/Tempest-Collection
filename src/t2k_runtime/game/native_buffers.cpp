@@ -154,7 +154,7 @@ void NativeBuffers::readable(const GameMemory& m,GameAddress a,uint32_t n){
         const auto rgb=((r/count)<<16)|((g/count)<<8)|(b/count);
         if(rgb==palette()[uint16_t(m.ram_[at]*256+m.ram_[at+1])])continue;
         const auto cry=encode(rgb);
-        m.ram_[at]=uint8_t(cry>>8);m.ram_[at+1]=uint8_t(cry);
+        m.ram_[at]=uint8_t(cry>>8);m.ram_[at+1]=uint8_t(cry);m.ram_.touch(at,2);
     }
 }
 void NativeBuffers::finish_queued(const GameMemory& m){
@@ -277,7 +277,8 @@ TextSurface NativeBuffers::text_surface(GameMemory& m,GameAddress dest){
     auto& page=pages_[n];
     if(page.surface && page.surface->used)return {};
     if(!page.gpu && side_margin && triangle_renderer->wide_pages())page.gpu=triangle_renderer->create_viewport_page(scale_,side_margin);
-    TextSurface view{0,width,height,std::span(m.ram_).subspan(dest,bytes),{}};
+    m.ram_.touch(dest,bytes);   // (collection) the text renderer writes these bytes through the span: RamImage
+    TextSurface view{0,width,height,std::span<uint8_t>(m.ram_).subspan(dest,bytes),{}};
     if(page.gpu){
         if(!page.text){
             prepare_page(page,true);

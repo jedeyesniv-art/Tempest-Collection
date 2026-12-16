@@ -13,5 +13,10 @@ std::string Str(const std::string& key, const std::string& def);
 std::string Default(const std::string& key, const std::string& def);
 void Set(const std::string& key, const std::string& value);  // in memory only (--set= on the command line)
 void Save(const std::string& key, const std::string& value); // in memory and written to the file (comments kept)
+// Changes with every Load / Reload / Set / Save: a value kept from before a change must be read again.
+unsigned Generation();
+// Num for values read every picture (the main thread only): kept by key (the literal's address) and default, and
+// looked up again only after a change. A bonus round made ~4,600 lookups a second (2026-12-16).
+double NumOften(const char* key, double def);
 
 }  // namespace settings

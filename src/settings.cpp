@@ -6,6 +6,7 @@
 #include <fstream>
 #include <map>
 #include <sstream>
+#include <unordered_map>
 #include <vector>
 
 namespace settings {
@@ -15,6 +16,7 @@ std::string g_path;
 std::map<std::string, std::string> g_file, g_override;
 std::map<std::string, std::string> g_defaults;   // the program's default text (what a fresh file holds)
 std::filesystem::file_time_type g_stamp{};
+unsigned g_generation = 1;
 
 const char* kDefaults = R"(# Tempest 2000 settings. Edit while the game runs and press F5 to reload.
 
@@ -58,6 +60,7 @@ aim_hysteresis = 0.30
 )";
 
 void Parse(const std::string& text) {
+  ++g_generation;
   g_file.clear();
   std::istringstream in(text);
   std::string line;
@@ -121,11 +124,29 @@ std::string Default(const std::string& key, const std::string& def) {
   return it != g_defaults.end() ? it->second : def;
 }
 
-void Set(const std::string& key, const std::string& value) { g_override[key] = value; }
+void Set(const std::string& key, const std::string& value) { g_override[key] = value; ++g_generation; }
+
+unsigned Generation() { return g_generation; }
+
+double NumOften(const char* key, double def) {
+  struct Key {
+    const char* key; double def;
+    bool operator==(const Key&) const = default;
+  };
+  struct Hash {
+    size_t operator()(const Key& k) const { return std::hash<const void*>()(k.key) ^ std::hash<double>()(k.def); }
+  };
+  struct Kept { unsigned generation = 0; double value = 0; };
+  static std::unordered_map<Key, Kept, Hash> kept;
+  auto& e = kept[Key{key, def}];
+  if (e.generation != g_generation) e = {g_generation, Num(key, def)};
+  return e.value;
+}
 
 void Save(const std::string& key, const std::string& value) {
   g_override.erase(key);
   g_file[key] = value;
+  ++g_generation;
   std::ifstream f(g_path);
   std::vector<std::string> lines;
   std::string line;

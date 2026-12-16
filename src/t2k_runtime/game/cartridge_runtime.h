@@ -134,6 +134,9 @@ private:
     FrameImage displayed_,sampled_;
     bool own_scan_stale_=false;   // (collection) the game's own picture was not scanned at the last refresh
     int last_kind_=2;             // (collection) the last picture shown: 0 zoom in-between, 1 scene, 2 the game's own
+    // (collection) the bonus preview's feedback exports, made once a scene snapshot (service_presentation)
+    uint64_t scene_serial_=0;
+    struct PreviewExports {uint64_t scene=0;GameAddress src=0,dst=0;unsigned rows=0,scale=0,margin=0;FrameImage source,prior;} preview_exports_;
     void scan_own_picture();      // (collection)
     std::vector<GameAddress> scan_sources_;
     std::vector<uint32_t> scan_mixed_;

@@ -2,6 +2,8 @@
 #include "native_buffers.h"
 
 #include <algorithm>
+#include <cstdlib>
+#include <cstring>
 #include <sstream>
 
 namespace tempest2000 {
@@ -15,6 +17,30 @@ namespace {
 void require_alignment(GameAddress address, uint32_t size) {
     if (size > 1 && (address & 1)) bad_access(address, size, "alignment");
 }
+}
+
+RamImage& RamImage::operator=(const RamImage& o){
+    if(this==&o)return *this;
+    static const bool full=std::getenv("T2KN_FULL_COPY")!=nullptr;
+    static std::atomic<uint64_t> next_stamp{0};
+    ram_copies.fetch_add(1,std::memory_order_relaxed);
+    if(full || bytes.size()!=o.bytes.size()){
+        bytes=o.bytes;stamps.assign(o.stamps.size(),0);
+        ram_blocks_copied.fetch_add(stamps.size(),std::memory_order_relaxed);
+        return *this;
+    }
+    uint64_t moved=0;
+    const size_t block=size_t(1)<<block_shift;
+    for(size_t b=0;b<stamps.size();++b){
+        auto& from=o.stamps[b];
+        if(from && stamps[b]==from)continue;
+        if(!from)from=next_stamp.fetch_add(1,std::memory_order_relaxed)+1;
+        const size_t at=b*block,n=std::min(block,bytes.size()-at);
+        std::memcpy(bytes.data()+at,o.bytes.data()+at,n);
+        stamps[b]=from;++moved;
+    }
+    ram_blocks_copied.fetch_add(moved,std::memory_order_relaxed);
+    return *this;
 }
 
 GameMemory::GameMemory(std::span<const uint8_t> cartridge)
@@ -44,8 +70,10 @@ std::span<const uint8_t> GameMemory::readable(GameAddress address, uint32_t size
 std::span<uint8_t> GameMemory::writable(GameAddress address, uint32_t size) {
     const auto bus = address & 0xffffffu;
     if(native_buffers && native_buffers->queued_at(bus,size))native_buffers->finish_queued(*this);
-    if (bus < ram_size && size <= ram_size - bus)
+    if (bus < ram_size && size <= ram_size - bus){
+        ram_.touch(bus,size);
         return std::span<uint8_t>(ram_).subspan(bus, size);
+    }
     if(bus>=dsp_ram_base && bus-dsp_ram_base<dsp_ram_size && size<=dsp_ram_size-(bus-dsp_ram_base))
         return std::span<uint8_t>(dsp_ram_).subspan(bus-dsp_ram_base,size);
     if(bus>=gpu_ram_base && bus-gpu_ram_base<gpu_ram_size && size<=gpu_ram_size-(bus-gpu_ram_base))
@@ -104,6 +132,7 @@ void GameMemory::clear_ram_longs(GameAddress address,uint32_t count){
     require_alignment(address,4);
     if(address>=ram_size || count>(ram_size-address)/4)bad_access(address,count,"RAM clear");
     std::fill_n(ram_.data()+address,count*4,uint8_t(0));
+    ram_.touch(address,count*4);
     forget_hud(address,count*4);
     if(native_buffers)native_buffers->written(address,count*4);
     if(auditing_)for(unsigned i=0;i<count;++i)writes_.push_back({address+4*i,4});

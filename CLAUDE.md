@@ -252,4 +252,8 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   OWNER'S DECK RUN 9 (21:27, logs\owner_deck1216i): bonus 3 "much improved" - 86-90/s (~89), step 7.4-8.0 ms (was
   11-12.6, before that 16), main thread 65-70%; play 89-90 throughout. Left per bonus picture: 2 MB game-memory copy (19% of the main
   thread's CPU here), 3 GPU scans (its own + the preview feedback's two exports), settings::Num lookups (4%).
+- 2026-12-16 (evening), COMMITTED, UNRELEASED: those three cut (NOTES.md "BONUS PICTURES' LEFTOVER COSTS CUT"):
+  RamImage stamped 4 KB blocks (copies 2048 -> ~22 KB, T2KN_FULL_COPY=1), the preview's feedback exports kept a
+  game step (T2KN_PREVIEW_EXPORTS=1), settings::NumOften for per-picture reads. Here bonus 3 main thread 26 -> 12%.
+  Play folder refreshed (t2k_native .2026-12-16h.bak; exe + pdb logs\deck_b3cost). WAITING: owner's Deck run.
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".

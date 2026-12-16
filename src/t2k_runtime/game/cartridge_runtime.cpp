@@ -258,7 +258,7 @@ void CartridgeRuntime::game_updated(){
         if(buffers_)buffers_->finish_queued(memory_);
         profile::Scope capture(profile::Work::snapshot);
         if(buffers_)scene_buffers_=buffers_;
-        scene_=memory_;
+        scene_=memory_;++scene_serial_;
         scene_->native_buffers=nullptr;scene_->photons=nullptr;
         scene_->set_gpu_wait(nullptr);scene_->claw_input=nullptr;scene_->second_claw_input=nullptr;scene_->motion=nullptr;scene_motion_=motion_;
         scene_palette_=devices_.palette;scene_background_=devices_.background_colour;
@@ -286,7 +286,7 @@ void CartridgeRuntime::rate_watch(){
         const unsigned shown_n=watch_kinds_[0]+watch_kinds_[1]+watch_kinds_[2];
         std::fprintf(stderr,"pictures: %.0f/s of %.0f Hz%s - zoom %.0f, scene %.0f, plain %.0f a second; %.0f skipped as late; %.1f ms behind; "
                      "game speed %.0f%% (held back %.0f ms); CPU ms: game step %.1f (worst %.1f) x%.0f/s, picture %.1f (worst %.1f), presenting %.1f (worst %.1f); %u read-backs; "
-                     "scan threads: %.0f batches/s of %.2f ms (workers start after %.2f, worst %.1f; work %.2f each; waited for %.2f); frame scans %.0f/s, %.0f on one thread, %.0f drawn twice (%.2f ms more each); erased areas on a page %u, detail cells %u, scan extras %u words; main thread on a CPU %.0f%%\n",
+                     "scan threads: %.0f batches/s of %.2f ms (workers start after %.2f, worst %.1f; work %.2f each; waited for %.2f); frame scans %.0f/s, %.0f on one thread, %.0f drawn twice (%.2f ms more each); erased areas on a page %u, detail cells %u, scan extras %u words; RAM copies %.0f/s of %.0f KB; main thread on a CPU %.0f%%\n",
                      shown,display,!slow && watch_slow_?" (back to full rate)":"",watch_kinds_[0]/secs,watch_kinds_[1]/secs,watch_kinds_[2]/secs,watch_dropped_/secs,behind,
                      100.*double(this->now()-watch_cycle_)/master_hz_/secs,pacing.held_back_ms,
                      steps_?step_ms_/steps_:0.,worst_step_ms_,steps_/secs,shown_n?picture_ms_/shown_n:0.,worst_picture_ms_,
@@ -296,6 +296,7 @@ void CartridgeRuntime::rate_watch(){
                      workers.batches?workers.wake_ms/(2*workers.batches):0.,workers.worst_wake_ms,
                      workers.batches?workers.work_ms/(2*workers.batches):0.,workers.batches?workers.join_ms/workers.batches:0.,
                      workers.scans/secs,workers.serial_scans/secs,workers.redone_scans/secs,workers.redone_scans?workers.redone_ms/workers.redone_scans:0.,workers.erased_most,workers.detail_most,workers.extras_most,
+                     ram_copies.load()/secs,ram_copies.load()?4.*ram_blocks_copied.load()/ram_copies.load():0.,
                      pacing.thread_cpu_ms/(secs*10));
         // (collection) the HUD page's settling (NativeBuffers::settle) and which build this is: two builds of
         // 2026-12-16 had the same size and the Deck's copy could not be told from its log
@@ -304,7 +305,7 @@ void CartridgeRuntime::rate_watch(){
                      workers.hud_settles,workers.hud_text_steps,workers.hud_queued_steps);
         watch_said_=now;
     }
-    workers={};
+    workers={};ram_copies=0;ram_blocks_copied=0;
     worker_mode().turn();   // (tests) T2KN_WORKERS=cycle: the next thread mode, at a window's end so each line is of one mode
     if(!profile::sampling){profile::gpu_reads=0;profile::gpu_downloads=0;}   // (the sampler's report keeps its own count)
     worst_step_ms_=worst_picture_ms_=0;step_ms_=picture_ms_=0;steps_=0;watch_cycle_=this->now();
@@ -402,21 +403,40 @@ void CartridgeRuntime::service_presentation(uint64_t cycle){
         m.write_long(0xf03ff8,m.read_long(0x7fb0));
         // A preview draws into a private snapshot. Its affine pass may use the
         // GPU, but must never publish a new interval into the live feedback history.
+        // (collection) THE TWO PAGES IT READS ARE EXPORTED ONCE A GAME STEP (owner's Deck, 2026-12-16: bonus 3, the
+        // psychedelic rings, at 86-90 of 90). The feedback is the preview's first draw (draw_gates), so both pages
+        // are still the scene snapshot's; every picture of a step exported the same two pages again (two GPU scans
+        // and their 100,000-cell maps on the main thread). Now they are kept with the snapshot's serial and the
+        // pages, size and margin, and the shader keeps them bound between pictures (begin_interval: a key with the
+        // top bit set, apart from the zoom history's game cycles). Only the map, the picture's own camera, changes.
+        // T2KN_PREVIEW_EXPORTS=1 (tests): exported for every picture, as before.
         struct PreviewFeedback final:GpuWait{
             FeedbackShader* shader=nullptr;
+            PreviewExports* cache=nullptr;
+            uint64_t scene=0;
             void completed(GameMemory&,GameAddress,uint32_t)override{}
             bool history_pass(GameMemory& m,GameAddress src,GameAddress dst,unsigned rows,const FeedbackMap& map)override{
                 if(!shader || !m.native_buffers)return false;
+                static const bool every=std::getenv("T2KN_PREVIEW_EXPORTS")!=nullptr;
                 auto& buffers=*m.native_buffers;
-                FrameImage source,prior,result;
+                auto& c=*cache;
+                FrameImage result;
                 const auto margin=buffers.feedback_margin();
-                buffers.export_picture(m,src,rows,source,margin!=0);
-                buffers.export_picture(m,dst,rows,prior,margin!=0);
+                const bool kept=!every && c.scene==scene && c.src==src && c.dst==dst && c.rows==rows
+                                && c.scale==buffers.scale() && c.margin==margin && !c.source.empty() && !c.prior.empty();
+                if(!kept){
+                    c={};
+                    buffers.export_picture(m,src,rows,c.source,margin!=0);
+                    buffers.export_picture(m,dst,rows,c.prior,margin!=0);
+                    c.scene=scene;c.src=src;c.dst=dst;c.rows=rows;c.scale=buffers.scale();c.margin=margin;
+                }
                 auto shifted=map;shifted.x+=margin*(1-map.real);shifted.y-=margin*map.imag;
-                if(!shader->begin(source,prior) || !shader->evaluate(shifted,buffers.scale(),result))return false;
+                const bool bound=every?shader->begin(c.source,c.prior):shader->begin_interval(c.source,c.prior,(uint64_t(1)<<63)|scene);
+                if(!bound || !shader->evaluate(shifted,buffers.scale(),result)){c={};return false;}
                 buffers.store_picture(dst,rows,result);return true;
             }
         } preview;
+        preview.cache=&preview_exports_;preview.scene=scene_serial_;
         if(m.read_long(0xe400)==0x806120 && m.read_word(0xe8c0)){
             preview.shader=output_.feedback_shader();
             if(preview.shader)m.set_gpu_wait(&preview);

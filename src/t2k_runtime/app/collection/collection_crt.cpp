@@ -12,6 +12,7 @@
 #include <wrl/client.h>
 #include <algorithm>
 #include <array>
+#include <unordered_map>
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -126,7 +127,14 @@ struct CollectionCrt::State{
         if(lights)check(device->CreateShaderResourceView(lights,nullptr,&light));
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);ctx->VSSetShader(vertex.Get(),nullptr,0);
         ctx->PSSetConstantBuffers(0,1,constants.GetAddressOf());ID3D11SamplerState* samplers[6];std::fill_n(samplers,6,sampler.Get());ctx->PSSetSamplers(0,6,samplers);
-        auto num=[](const char* k,double d){return float(settings::Num(k,crt_menu::Default(k,d)));};   // (collection) T2K defaults
+        // (collection) T2K defaults; each key read again only after a settings change (settings::Generation): ~30 keys
+        // with two map lookups each, every picture (2026-12-16)
+        auto num=[](const char* k,double d){
+            static std::unordered_map<const char*,std::pair<unsigned,float>> kept;
+            auto& e=kept[k];
+            if(e.first!=settings::Generation())e={settings::Generation(),float(settings::Num(k,crt_menu::Default(k,d)))};
+            return e.second;
+        };
         auto* picture=source.Get();D3D11_TEXTURE2D_DESC td;texture->GetDesc(&td);
         Ptr<ID3D11ShaderResourceView> raster,web,stars;
         if(layered){

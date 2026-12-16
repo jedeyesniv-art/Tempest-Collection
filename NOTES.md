@@ -2260,6 +2260,26 @@ classifier (downloaded code) - ask the owner before trying again.
   runs 5-7 16); scan batches 375-390/s (run 8 ~480); main thread 65-70% (70-75). Play 89-90 throughout, HUD settle
   2 read-backs (73728 -> 4886) and once 122880 -> 36904. Start-up window 35/s (shader warm-up, as before). Two
   windows at 8 / 21 pictures a second with a 3.1 s step after = the game paused (no log lines between), not a hang.
+- BONUS PICTURES' LEFTOVER COSTS CUT (owner, 2026-12-16 evening; bench: logs\b3cost - run.ps1 loads the owner's
+  bonus-3 state logs\owner_deck1216f\t2kn_slot2.state with T2KN_SAMPLE, symb.py names the report). Bonus 3 = the
+  psychedelic rings (draw_gates, psychedelic word set). Three changes:
+  (1) RamImage (game_memory.h): GameMemory's 2 MB RAM in 4 KB blocks, each with a content stamp (0 = written
+  since named); a copy moves only blocks whose stamps differ. Touch points: writable (all writes, restore_region),
+  clear_ram_longs, state(), NativeBuffers::readable's read-back, text_surface (the text renderer writes through its
+  span within that call). Bonus copies 2048 -> ~22 KB each (memory_ -> scene_ one step's writes, scene_ ->
+  drawing_ what the last picture drew); play 210-370 KB. Rate line: "RAM copies N/s of K KB". T2KN_FULL_COPY=1.
+  (2) PreviewFeedback (service_presentation): the feedback is the preview's first draw, so the two exported pages
+  are the snapshot's for every picture of a step - kept in preview_exports_ by scene_serial_ (bumped where scene_
+  is taken) + pages / rows / scale / margin; the D3D11 shader keeps them bound via begin_interval with a key
+  (1<<63)|serial (the zoom history uses game cycles; begin / draw_menu reset the key). T2KN_PREVIEW_EXPORTS=1.
+  (3) settings::Generation() (bumped by Parse / Set / Save) + settings::NumOften(literal, def) (main thread only):
+  ~4,600 lookups a second in the bonus round (t2k_enhanced ~1,700/s via enhanced_* / remaster(), ~30 CRT keys a
+  picture with a crt_menu::Default lookup each) - now read again only after a change (collection_window.h's
+  per-picture checks, collection_crt.cpp's num()).
+  Here (120 Hz, A/B same exe with both switches): bonus main thread 26-27% -> 10-13%, scan batches 510 -> 390/s,
+  picture CPU 8.1 -> 5.5 ms; copy 6.4% of the step samples -> 0. Shots old / new through the round
+  (logs\b3cost\b3_sheet.png): same by eye, one identical (0.001%), the rest differ only by in-between timing.
+  ctest 6/6, smoke t2kn + t2500 pass. Play folder t2k_native .2026-12-16h.bak; exe + pdb logs\deck_b3cost.
 - LEVEL SELECT (owner, 2026-12-12: "only up to the default max", "scrolling is so slow", down at level 1 -> the top):
   the Jaguar keeps t2k_max / trad_max (0xe9ee / 0xe9f2, yak.s) in RAM only and sets them back to 15 at power-on, the
   title reset and AFTER EVERY ATTRACT DEMO (setauto); its lasting way is the "keys" (initials + level in the EEPROM,

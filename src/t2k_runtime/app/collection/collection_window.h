@@ -48,7 +48,7 @@ struct Collection : Window {
     unsigned monitor_millihz=0;
     Clock::time_point last_picture{};
     bool repaint_requested=true;
-    bool remaster()const{return settings::Num("t2k_enhanced",2)==2;}
+    bool remaster()const{return settings::NumOften("t2k_enhanced",2)==2;}
     bool wide_title()const override{return remaster();}   // (collection) owner: Remaster's title wide, as ours was
     // (collection) T2.5K: the light synth shown this refresh - by the Remaster renderer or under Original's picture
     bool vlm_remaster=false,vlm_original=false;
@@ -80,7 +80,7 @@ struct Collection : Window {
         // (collection) T2.5K: the light synth (vlm_layer.h), started on first use - in place of the Remaster stars, or
         // under Original's own picture (touch_up_picture; also where there is no GPU renderer)
         vlm_remaster=vlm_original=false;
-        if(settings::Num("t2k_vlm",0)!=0 && (!enhanced_graphics() || remaster())){
+        if(settings::NumOften("t2k_vlm",0)!=0 && (!enhanced_graphics() || remaster())){
             auto& vlm=t2k_vlm::layer();
             if(!vlm.tried){   // (the smoke test reads these lines)
                 if(vlm.start())std::fprintf(stderr,"light synth: started (%s)\n",t2k_vlm::effect_name(t2k_vlm::effects()[size_t(vlm.chosen.load())]).c_str());
@@ -144,16 +144,16 @@ struct Collection : Window {
         else if(mode && mode->refresh_rate>0)hz=mode->refresh_rate;
         monitor_millihz=unsigned(std::lround(std::clamp(hz,1.,1000.)*1000));
     }
-    bool enhanced_graphics()const override{return Window::enhanced_graphics() && settings::Num("t2k_enhanced",2)!=0;}
+    bool enhanced_graphics()const override{return Window::enhanced_graphics() && settings::NumOften("t2k_enhanced",2)!=0;}
     unsigned viewport_width(unsigned base)const override{return enhanced_graphics()?Window::viewport_width(base):base;}
     FeedbackShader* menu_shader() override{return enhanced_graphics()?Window::menu_shader():nullptr;}
     FeedbackShader* feedback_shader() override{
-        return enhanced_graphics() && (remaster() || settings::Num("t2k_bicubic_feedback",1)!=0)?Window::feedback_shader():nullptr;
+        return enhanced_graphics() && (remaster() || settings::NumOften("t2k_bicubic_feedback",1)!=0)?Window::feedback_shader():nullptr;
     }
-    bool enhanced_models() const override{return enhanced_graphics() && (remaster() || settings::Num("t2k_solid_models",1)!=0);}
-    bool enhanced_web() const override{return enhanced_graphics() && (remaster() || settings::Num("t2k_vector_web",1)!=0);}
-    bool enhanced_stars() const override{return enhanced_graphics() && (remaster() || settings::Num("t2k_photon_stars",1)!=0);}
-    unsigned display_rate() const override{const auto cap=settings::Num("t2k_frame_cap",0);
+    bool enhanced_models() const override{return enhanced_graphics() && (remaster() || settings::NumOften("t2k_solid_models",1)!=0);}
+    bool enhanced_web() const override{return enhanced_graphics() && (remaster() || settings::NumOften("t2k_vector_web",1)!=0);}
+    bool enhanced_stars() const override{return enhanced_graphics() && (remaster() || settings::NumOften("t2k_photon_stars",1)!=0);}
+    unsigned display_rate() const override{const auto cap=settings::NumOften("t2k_frame_cap",0);
         return cap==30 || cap==60 || cap==120 ? std::min(monitor_millihz,unsigned(cap*1000)) : monitor_millihz;}
     Clock::time_point wall_deadline(uint64_t cycle,unsigned hz) const{
         return start+std::chrono::seconds(cycle/hz)+std::chrono::nanoseconds((cycle%hz)*1000000000/hz);
@@ -264,12 +264,12 @@ struct Collection : Window {
     CollectionCrt crt;
     int crt_graphics=-1;
     SDL_Texture* filter_picture(SDL_Texture* picture)override{
-        int graphics=int(settings::Num("t2k_enhanced",2));
+        int graphics=int(settings::NumOften("t2k_enhanced",2));
         if(crt_graphics!=graphics){crt.reset();crt_graphics=graphics;}
-        int mode=graphics==2?int(settings::Num("crt",2)):graphics==0?int(settings::Num("t2k_original_crt",0)):0;
-        const bool layered=graphics==1 && settings::Num("t2k_enhanced_crt",0)==2;
+        int mode=graphics==2?int(settings::NumOften("crt",2)):graphics==0?int(settings::NumOften("t2k_original_crt",0)):0;
+        const bool layered=graphics==1 && settings::NumOften("t2k_enhanced_crt",0)==2;
         if(layered)mode=2;
-        const bool light_layer=graphics==2 && mode==2 && settings::Num("t2k_trail_layers",1)!=0;
+        const bool light_layer=graphics==2 && mode==2 && settings::NumOften("t2k_trail_layers",1)!=0;
         ID3D11Texture2D* lights=nullptr;
         ID3D11Texture2D *raster=nullptr,*web=nullptr,*stars=nullptr;
 #ifdef _WIN32

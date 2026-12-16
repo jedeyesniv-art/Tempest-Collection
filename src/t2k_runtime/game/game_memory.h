@@ -54,6 +54,38 @@ struct NativeEffects {
     }
     void stop_all(){for(auto& voice:voices)voice.playing=false;}
 };
+// (collection) RAM IMAGES COPY ONLY WHAT DIFFERS (owner's Deck, 2026-12-16: the bonus rounds copied the whole 2 MB of
+// RAM for every in-between picture, 20% of the main thread's game-step time here). Each 4 KB block carries a stamp
+// naming its content: 0 = written since it was last named. A copy names the source's unnamed blocks and moves only
+// the blocks whose stamps differ - the live memory to the scene snapshot (one game step's writes), the snapshot to
+// the picture's private copy (what the last picture drew). Every path that changes the bytes calls touch():
+// GameMemory::writable / clear_ram_longs / state(), NativeBuffers::readable's read-back and text_surface.
+// T2KN_FULL_COPY=1 (tests): every copy whole, as before.
+struct RamImage {
+    static constexpr unsigned block_shift=12;
+    std::vector<uint8_t> bytes;
+    mutable std::vector<uint64_t> stamps;
+    explicit RamImage(size_t size):bytes(size),stamps((size+(size_t(1)<<block_shift)-1)>>block_shift){}
+    RamImage(const RamImage& o){*this=o;}
+    RamImage& operator=(const RamImage& o);
+    void touch(size_t at,size_t n) const {
+        if(!n)return;
+        const size_t last=std::min((at+n-1)>>block_shift,stamps.size()-1);
+        for(size_t b=at>>block_shift;b<=last;++b)stamps[b]=0;
+    }
+    void touch_all() const {std::fill(stamps.begin(),stamps.end(),uint64_t(0));}
+    uint8_t* data(){return bytes.data();}
+    const uint8_t* data() const {return bytes.data();}
+    size_t size() const {return bytes.size();}
+    uint8_t* begin(){return bytes.data();}
+    uint8_t* end(){return bytes.data()+bytes.size();}
+    const uint8_t* begin() const {return bytes.data();}
+    const uint8_t* end() const {return bytes.data()+bytes.size();}
+    uint8_t& operator[](size_t i){return bytes[i];}
+    const uint8_t& operator[](size_t i) const {return bytes[i];}
+};
+// (rate watch) blocks moved by RamImage copies and the copies made, since the last rate line
+inline std::atomic<uint64_t> ram_copies{0},ram_blocks_copied{0};
 class GameMemory;
 class ElapsedMotion;
 struct FeedbackMap;
@@ -178,7 +210,7 @@ public:
     template<class A> void state(A& a){
         a.same(uint32_t(ram_.size()),"RAM size");a.same(uint32_t(dsp_ram_.size()),"DSP RAM size");
         a.same(uint32_t(gpu_ram_.size()),"GPU RAM size");
-        a.bytes(ram_.data(),ram_.size());a.bytes(dsp_ram_.data(),dsp_ram_.size());a.bytes(gpu_ram_.data(),gpu_ram_.size());
+        ram_.touch_all();a.bytes(ram_.data(),ram_.size());a.bytes(dsp_ram_.data(),dsp_ram_.size());a.bytes(gpu_ram_.data(),gpu_ram_.size());
         a.pod(effects.voices);a.pod(effects.serial);
         a.pod(hud_anchors);a.pod(picture_tick_fraction);a.pod(solid_angle_fraction);
         a.pod(bonus_steering_time);a.pod(bonus_accel_remainder);a.pod(timed_player);
@@ -190,7 +222,7 @@ private:
     GpuWait* gpu_wait_=nullptr;
     bool auditing_ = false;
     std::vector<Write> writes_;
-    mutable std::vector<uint8_t> ram_; // CPU-format readback cache for native framebuffer cells.
+    mutable RamImage ram_; // CPU-format readback cache for native framebuffer cells.
     std::vector<uint8_t> dsp_ram_;
     std::vector<uint8_t> gpu_ram_;
     std::span<const uint8_t> cartridge_;
