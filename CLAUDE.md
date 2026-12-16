@@ -209,4 +209,36 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   T2KN_PICTURE_KINDS=1 and send the log. Open: why bonus 3 dropped at ~5.7 ms of GPU, the title's 5 ms game step (the
   game's own scan thrown away when in-between pictures replace it = next candidate). NOTES.md "OWNER ON THE DECK
   2026-12-15".
+- 2026-12-16: owner's Deck, native T2K "stuck slow until a save / a wipe" - CAUSE FOUND (5 Deck logs,
+  logs\owner_deck1216 .. 1216e; NOTES.md "OWNER ON THE DECK 2026-12-16"): once the HUD page (0x50000) holds GPU ink
+  (a warp pyramid) it stays on the GPU; then (a) Page::erased grew without end - the game wipes the same HUD cells
+  every frame and no draw took the list (190,000 areas, masked every scan, copied with every picture: step 4 -> 8 ms,
+  main thread 42 -> 88%) until a whole clear ("Excellent" wipe) or a save; (b) every cell of the 48-row see-through
+  HUD strip is layered in the scan table (scan extras 73728 words), all in the top third = one thread's band (batch
+  0.55 -> 0.9 ms, bonus 3 step 11 -> 16 ms, 89 -> 72/s). Reproduced here: logs\owner_exc\exc.state, owner_pup2.
+  FIXED, UNRELEASED, NOT COMMITTED: (a) a cell / a cleared row is noted once per draw (Page::written_cells,
+  cleared_rows; erased max 805 -> 161 here); (b) scan_gpu's bands = every third row (waited 0.14 -> 0.08 ms here);
+  (c) the HUD page SETTLES: read back by itself (as a save does) once nothing was drawn on it for 45 game steps
+  (NativeBuffers::settle, T2KN_NO_SETTLE=1 = never) - extras 73728 -> 4886-9772, batch 0.30 -> 0.17 ms here, one
+  read-back a pyramid, no repeats in 4 bonus / play states. Pictures same by eye, ctest 6/6,
+  smoke t2kn + t2500 pass. Rate-watch line gained steps/s, scan threads (batches, work, waits), frame scans (one
+  thread / drawn twice), erased areas, detail cells, scan extras, main thread %; T2KN_WORKERS=0 / spin / cycle
+  (the helper threads are NOT the problem: off is worse). The 12-15 schedule + batching changes work on the Deck
+  (game speed 100%, tunnel draw x1.7; owner: speed + sound right). DECK RUN 6 (10:27, fixes a + b,
+  logs\owner_deck1216f; owner: "felt better, bonus 3 still struggles, improved when I saved"): 4 minutes at 89-90/s,
+  erased areas max 2,466 (was 191,512), batch 0.80 with the extras on (was 0.90); the log that synced stops before
+  bonus 3 and the save (complete log, logs\owner_deck1216g old.log: bonus 3 at 71-75/s, step 15.9 ms; after the
+  save 84-90/s, step 11.4, batch 0.94 -> 0.65). DECK RUN 7 (10:43, logs\owner_deck1216g): NO SETTLE seen - extras
+  73728 from the first pyramid to the end with 0 read-backs, bonus 3 at 70-73/s as before, 40 s with nothing drawn
+  on the HUD. Either the Deck still had the 10:18 build (same 6,263,296 bytes as the 10:37 one, run started 6 min
+  after it was copied) or settle is held off in real play (open text / queued draws; here it fires on loaded
+  states, a pyramid EARNED in play is not scripted). Play folder NOW = a build that says which: a "HUD page (build
+  <date time>): on the GPU N steps, drawn on in N, settled N times; kept by open text N, by queued draws N" line
+  after each rate line (6,263,808 bytes, built 10:49:55; t2k_native .2026-12-16 / b / c / d / e / f .bak; exe + pdb
+  logs\deck_hudfix). DECK RUN 8 (10:53, logs\owner_deck1216h; no "HUD page" lines = it ran the 10:37 settle
+  build, so run 7 was the 10:18 one): SETTLE WORKS ON THE DECK - one read-back a pyramid (step worst 13.5 ms, no
+  picture lost), extras 73728 -> 4886 in the next window, batch 0.75 -> 0.55; the bonus round 78-87/s (avg ~82),
+  step 11.1-12.6 ms, batch 0.60 (runs 5-7: 70-73/s, 16 ms, 0.94) = what a save gave. STILL SHORT OF 90 there: main
+  thread 70-75%, ~480 scan batches/s of 0.6 ms (4.1 scans a picture) = the next cost to cut. Play folder = the
+  10:50 build (settle + the HUD line). Unexplained: the 12-15 23:40 log's old wording.
 - Session-by-session history up to 2026-12-09: NOTES.md "Session history".

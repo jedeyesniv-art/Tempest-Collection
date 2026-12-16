@@ -82,10 +82,14 @@ void NativeBuffers::clear(GameAddress a,unsigned rows){
     rows=std::min(rows,height);
     if(auto* p=page(a);p && a==bases[index(a)]){
         p->pending.reset();
-        if(!p->gpu || rows*scale_>=p->gpu->drawn_rows()){p->gpu.reset();p->erased.clear();p->text.reset();}
+        if(!p->gpu || rows*scale_>=p->gpu->drawn_rows()){p->gpu.reset();forget_erased(*p);p->text.reset();}
         else if(rows){
-            p->erased.push_back({0,0,width*scale_,rows*scale_,true});
-            if(p->gpu->margin())prepare_page(*p,true);
+            // (collection) the same rows cleared again with no draw between are noted once
+            if(rows>p->cleared_rows){
+                p->cleared_rows=rows;
+                p->erased.push_back({0,0,width*scale_,rows*scale_,true});
+                if(p->gpu->margin())prepare_page(*p,false);   // (false: no draw follows, what is noted stays)
+            }
         }
         discard_cells(*p,0,rows*width);
     }
@@ -309,6 +313,31 @@ void NativeBuffers::prepare_page(Page& p,bool writing){
         }else p.gpu=p.gpu->clone();
     }
     if(!p.erased.empty()){p.gpu->erase(p.erased);p.erased.clear();}
+    if(writing){p.written_cells.clear();p.cleared_rows=0;p.idle_steps=0;}   // (collection) a draw follows: its cells count afresh
+}
+// (collection) THE HUD PAGE SETTLES (owner's Deck 2026-12-16: bonus 3 at 70 pictures a second until a save).
+// The overlay page (0x50000: score, lives, warp pyramids) is a see-through object 48 rows high over the playfield.
+// Once a pyramid is drawn on it the page is on the GPU, where every cell counts as drawn, so each scan layered
+// all ~17,000 cells of the strip (scan extras 73728 words; a scan batch 0.55 -> 0.9 ms there, the bonus rounds'
+// game step 11 -> 16 ms) - for as long as the page stayed there, which was until a save read it back. Now the
+// page is read back by itself once nothing has been drawn on it for `settle_after` game steps: its ink becomes
+// CPU-owned detail cells (what a save leaves; the same pixels), and only those cells are layered. One read-back
+// a pyramid; T2KN_NO_SETTLE=1 (tests) = never.
+void NativeBuffers::settle(const GameMemory& m){
+    constexpr unsigned hud=2,settle_after=45;
+    static const bool off=std::getenv("T2KN_NO_SETTLE")!=nullptr;
+    auto& p=pages_[hud];
+    if(off || !gpu_pages || !p.gpu){p.idle_steps=0;return;}
+    auto& watch=profile::worker_watch;++watch.hud_gpu_steps;
+    if(!p.idle_steps)++watch.hud_draws;   // (prepare_page(writing) set it to 0: a draw on the page this step)
+    if(p.text){++watch.hud_text_steps;p.idle_steps=0;return;}
+    if(queued_at(bases[hud],bytes)){++watch.hud_queued_steps;p.idle_steps=0;return;}
+    if(++p.idle_steps<settle_after)return;
+    p.idle_steps=0;++watch.hud_settles;
+    resolve(m,hud);
+}
+void NativeBuffers::forget_erased(Page& p){
+    p.erased.clear();p.written_cells.clear();p.cleared_rows=0;
 }
 void NativeBuffers::resolve(const GameMemory& m,unsigned n){
     auto& p=pages_[n];
@@ -316,7 +345,7 @@ void NativeBuffers::resolve(const GameMemory& m,unsigned n){
     prepare_page(p,false);
     TriangleTile tile;tile.width=width*scale_;tile.height=height*scale_;
     p.gpu->read([&](const uint32_t* pixels,size_t pitch){merge(m,bases[n],tile,pixels,pitch);});
-    p.gpu.reset();
+    p.gpu.reset();forget_erased(p);
 }
 unsigned NativeBuffers::duel_center_x(const GameMemory& m,bool right){
     if(!m.native_buffers)return right?256:128;
@@ -363,14 +392,28 @@ void NativeBuffers::resolve_all(const GameMemory& m){
 }
 void NativeBuffers::invalidate(Page& p,unsigned first,unsigned last){
     if(!p.gpu)return;
-    while(first<last){
-        const auto col=first%width,row=first/width;
-        const auto end=col || last-first<width?std::min(last,first+width-col):first+(last-first)/width*width;
-        PageRect r{col*scale_,row*scale_,((end-1)%width+1)*scale_,((end-1)/width+1)*scale_};
+    // (collection) Only cells not written since the last draw on the page are noted: the game wipes the same cells
+    // every frame, and with no draw to take them the list grew without end (190,000 areas on the owner's Deck,
+    // 2026-12-16, each masked at every scan and copied with every picture's snapshot).
+    last=std::min(last,width*height);
+    if(first>=last)return;
+    auto& cells=p.written_cells;
+    if(cells.empty())cells.assign(width*height,0);
+    const auto note=[&](unsigned from,unsigned to){   // a run of fresh cells in one row
+        const unsigned row=from/width;
+        PageRect r{(from%width)*scale_,row*scale_,((to-1)%width+1)*scale_,(row+1)*scale_};
         if(!p.erased.empty() && p.erased.back().top==r.top && p.erased.back().bottom==r.bottom && p.erased.back().right==r.left)
             p.erased.back().right=r.right;
+        else if(!p.erased.empty() && !p.erased.back().viewport_width && p.erased.back().left==r.left && p.erased.back().right==r.right && p.erased.back().bottom==r.top)
+            p.erased.back().bottom=r.bottom;   // whole rows one under the other: one area
         else p.erased.push_back(r);
-        first=end;
+    };
+    for(unsigned i=first;i<last;){
+        const unsigned row_end=std::min(last,(i/width+1)*width);
+        while(i<row_end && cells[i])++i;
+        const unsigned from=i;
+        while(i<row_end && !cells[i])cells[i++]=1;
+        if(i>from)note(from,i);
     }
 }
 constexpr uint32_t side_cell=0x04000000u;
@@ -651,6 +694,7 @@ bool NativeBuffers::scan_gpu(std::span<const uint16_t> raw,std::span<const GameA
         const auto& page=pages_[n];layers[n]=page.gpu.get();
         overwritten[n].clear();
         if(!page.gpu || page.erased.empty())continue;
+        profile::worker_watch.erased_most=std::max(profile::worker_watch.erased_most,unsigned(page.erased.size()));
         // Scanout can select a newer RAM pixel directly. Avoid cloning and
         // clearing a captured texture simply to display a text overlay.
         auto& mask=overwritten[n];mask.assign(width*height,0);
@@ -708,12 +752,17 @@ bool NativeBuffers::scan_gpu(std::span<const uint16_t> raw,std::span<const GameA
         return {0u,layered_cell|at};
     };
     auto& extras=scan_scratch_.extras;auto& descriptors=scan_scratch_.descriptors;
-    const auto cells=[&](unsigned b,size_t first,size_t last){
+    // (collection) A band is every third row, not a third of the screen (owner's Deck 2026-12-16): the HUD strip's
+    // see-through cells - layered, the dear kind, ~17,000 of them once the HUD page is on the GPU - all sat in the
+    // top third, so one thread did nearly all of the work and the other two waited (a batch 0.55 -> 0.9 ms there).
+    const size_t rows=raw.size()/w;
+    const unsigned step=raw.size()<65536?1:3;
+    const auto cells=[&](unsigned b){
         // each band works on vectors of its own (moved in and back): the three vectors side by side in the scratch
         // share a cache line, and appending from three threads at once made each band 2-3x slower than all on one
         std::vector<uint32_t> extra=std::move(extras[b]),pairs=std::move(descriptors[b]);extra.clear();pairs.clear();
         Band band{extra,pairs};
-        for(size_t i=first;i<last;++i){
+        for(size_t row=b;row<rows;row+=step)for(size_t i=row*w;i<(row+1)*w;++i){
             const auto token=sources[i];
             if(token&layered_cell){
                 map[2*i]=0;map[2*i+1]=layered(layered,band,token)[1];
@@ -724,10 +773,8 @@ bool NativeBuffers::scan_gpu(std::span<const uint16_t> raw,std::span<const GameA
         }
         extras[b]=std::move(extra);descriptors[b]=std::move(pairs);
     };
-    const size_t rows=raw.size()/w,third=raw.size()<65536?raw.size():(rows/3)*w;
-    std::array<size_t,4> edge{0,third,std::min(raw.size(),2*third),raw.size()};
-    if(third==raw.size())cells(0,0,raw.size());
-    else render_batch([&]{cells(0,edge[0],edge[1]);},[&]{cells(1,edge[1],edge[2]);},[&]{cells(2,edge[2],edge[3]);});
+    if(step==1)cells(0);
+    else render_batch([&]{cells(0);},[&]{cells(1);},[&]{cells(2);});
     // an index field of a descriptor, moved by `by`: layered -> its second word; detail over a page -> its first;
     // a detail block alone -> its second word's low bits
     const auto move=[](uint32_t* d,uint32_t by){
@@ -735,13 +782,17 @@ bool NativeBuffers::scan_gpu(std::span<const uint16_t> raw,std::span<const GameA
         else if(d[1]&0x08000000u)d[0]+=by;
         else if(d[1]&sample_block)d[1]+=by;
     };
-    for(unsigned b=0;b<3;++b){
-        if(b && third==raw.size())break;
+    for(unsigned b=0;b<step;++b){
         const auto by=uint32_t(map.size()/2);
         map.insert(map.end(),extras[b].begin(),extras[b].end());
         if(!by || (extras[b].empty()))continue;
-        for(size_t i=edge[b];i<edge[b+1];++i)move(map.data()+2*i,by);
+        for(size_t row=b;row<rows;row+=step)for(size_t i=row*w;i<(row+1)*w;++i)move(map.data()+2*i,by);
         for(const auto at:descriptors[b])move(map.data()+2*(size_t(by)+at),by);
+    }
+    {   // (collection) the rate watch
+        auto& watch=profile::worker_watch;
+        watch.extras_most=std::max(watch.extras_most,unsigned(map.size()-raw.size()*2));
+        for(const auto& page:pages_)if(page.surface)watch.detail_most=std::max(watch.detail_most,unsigned(page.surface->used));
     }
     out.gpu=triangle_renderer->scan_pages(layers,map,w,unsigned(raw.size()/w),scale_);
     if(!out.gpu)return false;

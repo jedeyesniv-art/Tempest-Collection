@@ -250,7 +250,8 @@ void scan_jaguar_frame(GameMemory& m,GameAddress list,uint16_t first_vc,
         ScanContext ctx{{},{},m.scan_mixed};
         draw_rows(ctx,0,1);
     };
-    if(!sources || !m.scan_mixed || !m.native_buffers || rows<48){serial();return;}
+    ++profile::worker_watch.scans;
+    if(!sources || !m.scan_mixed || !m.native_buffers || rows<48){++profile::worker_watch.serial_scans;serial();return;}
     m.native_buffers->finish_queued(m);   // nothing left for a read to finish from a thread
     const size_t mixed_before=m.scan_mixed->size();
     std::array<ScanContext,3> bands{};
@@ -268,7 +269,11 @@ void scan_jaguar_frame(GameMemory& m,GameAddress list,uint16_t first_vc,
     if(std::any_of(bands.begin(),bands.end(),[](auto& c){return c.fallback;})){
         std::fill(m.scan_sources->begin(),m.scan_sources->begin()+size_t(rows)*width,0u);
         m.scan_mixed->resize(mixed_before);
-        serial();return;
+        const auto again=profile::Clock::now();   // (collection) the rate watch: this frame cost both ways
+        serial();
+        ++profile::worker_watch.redone_scans;
+        profile::worker_watch.redone_ms+=std::chrono::duration<double,std::milli>(profile::Clock::now()-again).count();
+        return;
     }
     // join: a band's tokens into its own mixed cells move on by where those cells now start
     const auto move=[](GameAddress& t,uint32_t by){if(t&(layered_token|mixed_token))t+=by;};

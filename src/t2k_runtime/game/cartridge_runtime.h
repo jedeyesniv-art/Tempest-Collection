@@ -43,7 +43,7 @@ public:
     // (collection) for the rate watch: ms slept in logic_refresh so far; and since the last call the presents made,
     // the ms inside them (sum, worst) and the ms the game clock was held back after a stall
     virtual double logic_wait_ms() {return 0;}
-    struct Pacing{unsigned presents=0;double present_ms=0,present_worst_ms=0,held_back_ms=0;};
+    struct Pacing{unsigned presents=0;double present_ms=0,present_worst_ms=0,held_back_ms=0,thread_cpu_ms=0;};   // thread_cpu_ms: the calling thread's time on a CPU since the last call
     virtual Pacing take_pacing() {return {};}
     virtual void display_picture(std::span<const uint16_t>) {}
 };

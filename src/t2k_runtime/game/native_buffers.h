@@ -16,7 +16,12 @@ class NativeBuffers {
         std::shared_ptr<std::vector<uint32_t>> samples;
         explicit Surface(unsigned scale):occupied(384*280),samples(std::make_shared<std::vector<uint32_t>>(384*280*scale*scale)){}
     };
-    struct Page { PhotonField pending; std::shared_ptr<Surface> surface; std::shared_ptr<RasterPage> gpu; std::vector<PageRect> erased; std::shared_ptr<RasterText> text; };
+    struct Page { PhotonField pending; std::shared_ptr<Surface> surface; std::shared_ptr<RasterPage> gpu; std::vector<PageRect> erased; std::shared_ptr<RasterText> text;
+        // (collection) the cells the game has written in RAM since the last GPU draw on this page (1 each; empty =
+        // none) and the rows cleared at the page's whole width since then: each is noted in `erased` once
+        // (invalidate / clear / forget_erased; owner's Deck 2026-12-16)
+        std::vector<uint8_t> written_cells; unsigned cleared_rows=0;
+        unsigned idle_steps=0; };   // (collection) game steps since the last GPU draw on the page (settle)
     std::array<Page,3> pages_;
     unsigned scale_;
     PhotonField queued_;
@@ -26,6 +31,7 @@ class NativeBuffers {
     void merge(const GameMemory&,GameAddress,const TriangleTile&,const uint32_t*,size_t);
     static void discard_cells(Page&,unsigned first,unsigned last);
     void invalidate(Page&,unsigned first,unsigned last);
+    static void forget_erased(Page&);
     void render_cpu_field(const GameMemory&,GameAddress,PhotonField&,float horizontal);
     void render(const GameMemory&,GameAddress,PhotonField&);
     Page* page(GameAddress address);
@@ -63,6 +69,7 @@ public:
     void clear(GameAddress,unsigned rows=280);
     void written(GameAddress,uint32_t);
     void readable(const GameMemory&,GameAddress,uint32_t);
+    void settle(const GameMemory&);   // (collection) once a game step
     void flush(GameMemory&,GameAddress);
     void finish_job(GameMemory&,GameAddress,bool more_faces=false);
     void finish_queued(const GameMemory&);

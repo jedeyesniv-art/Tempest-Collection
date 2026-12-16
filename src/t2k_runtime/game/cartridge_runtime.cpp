@@ -2,6 +2,7 @@
 #include "cartridge_runtime.h"
 #include "state_archive.h"
 #include "render_profile.h"
+#include "render_workers.h"
 #include <algorithm>
 #include <bit>
 #include <complex>
@@ -257,19 +258,33 @@ void CartridgeRuntime::rate_watch(){
     const bool say=every || (slow && (!watch_slow_ || std::chrono::duration<double>(now-watch_said_).count()>=10)) || (!slow && watch_slow_);
     const double behind=output_.take_lateness();
     const auto pacing=output_.take_pacing();
+    auto& workers=profile::worker_watch;   // (the scan threads' cost to this thread: render_workers.h)
     if(say){
         // game speed = game time over wall time (100% unless the clock was held back); CPU ms without the waits for
         // the schedule; presenting = inside the present call (it waits for the screen where the display is the limit)
         const unsigned shown_n=watch_kinds_[0]+watch_kinds_[1]+watch_kinds_[2];
         std::fprintf(stderr,"pictures: %.0f/s of %.0f Hz%s - zoom %.0f, scene %.0f, plain %.0f a second; %.0f skipped as late; %.1f ms behind; "
-                     "game speed %.0f%% (held back %.0f ms); CPU ms: game step %.1f (worst %.1f), picture %.1f (worst %.1f), presenting %.1f (worst %.1f); %u read-backs\n",
+                     "game speed %.0f%% (held back %.0f ms); CPU ms: game step %.1f (worst %.1f) x%.0f/s, picture %.1f (worst %.1f), presenting %.1f (worst %.1f); %u read-backs; "
+                     "scan threads: %.0f batches/s of %.2f ms (workers start after %.2f, worst %.1f; work %.2f each; waited for %.2f); frame scans %.0f/s, %.0f on one thread, %.0f drawn twice (%.2f ms more each); erased areas on a page %u, detail cells %u, scan extras %u words; main thread on a CPU %.0f%%\n",
                      shown,display,!slow && watch_slow_?" (back to full rate)":"",watch_kinds_[0]/secs,watch_kinds_[1]/secs,watch_kinds_[2]/secs,watch_dropped_/secs,behind,
                      100.*double(this->now()-watch_cycle_)/master_hz_/secs,pacing.held_back_ms,
-                     steps_?step_ms_/steps_:0.,worst_step_ms_,shown_n?picture_ms_/shown_n:0.,worst_picture_ms_,
+                     steps_?step_ms_/steps_:0.,worst_step_ms_,steps_/secs,shown_n?picture_ms_/shown_n:0.,worst_picture_ms_,
                      pacing.presents?pacing.present_ms/pacing.presents:0.,pacing.present_worst_ms,
-                     profile::gpu_reads.load()+profile::gpu_downloads.load());
+                     profile::gpu_reads.load()+profile::gpu_downloads.load(),
+                     workers.batches/secs,workers.batches?workers.batch_ms/workers.batches:0.,
+                     workers.batches?workers.wake_ms/(2*workers.batches):0.,workers.worst_wake_ms,
+                     workers.batches?workers.work_ms/(2*workers.batches):0.,workers.batches?workers.join_ms/workers.batches:0.,
+                     workers.scans/secs,workers.serial_scans/secs,workers.redone_scans/secs,workers.redone_scans?workers.redone_ms/workers.redone_scans:0.,workers.erased_most,workers.detail_most,workers.extras_most,
+                     pacing.thread_cpu_ms/(secs*10));
+        // (collection) the HUD page's settling (NativeBuffers::settle) and which build this is: two builds of
+        // 2026-12-16 had the same size and the Deck's copy could not be told from its log
+        std::fprintf(stderr,"HUD page (build " __DATE__ " " __TIME__ "): on the GPU %u steps, drawn on in %u, settled %u times; "
+                     "kept by open text %u, by queued draws %u steps\n",workers.hud_gpu_steps,workers.hud_draws,
+                     workers.hud_settles,workers.hud_text_steps,workers.hud_queued_steps);
         watch_said_=now;
     }
+    workers={};
+    worker_mode().turn();   // (tests) T2KN_WORKERS=cycle: the next thread mode, at a window's end so each line is of one mode
     if(!profile::sampling){profile::gpu_reads=0;profile::gpu_downloads=0;}   // (the sampler's report keeps its own count)
     worst_step_ms_=worst_picture_ms_=0;step_ms_=picture_ms_=0;steps_=0;watch_cycle_=this->now();
     watch_slow_=slow;watch_since_=now;watch_kinds_[0]=watch_kinds_[1]=watch_kinds_[2]=0;watch_dropped_=0;
@@ -811,6 +826,7 @@ void CartridgeRuntime::step_foreground() {
     const auto started=std::chrono::steady_clock::now();pictures_in_step_={};
     const double waited=output_.logic_wait_ms();
     advance_cartridge_session(memory_,devices_,devices_,save_,session_);
+    if(buffers_)buffers_->settle(memory_);   // (collection) the HUD page off the GPU once it is left alone
     // (collection) without the pictures drawn inside it and its own wait for the next step's time
     const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started-pictures_in_step_).count()-(output_.logic_wait_ms()-waited);
     step_ms_+=ms;++steps_;worst_step_ms_=std::max(worst_step_ms_,ms);

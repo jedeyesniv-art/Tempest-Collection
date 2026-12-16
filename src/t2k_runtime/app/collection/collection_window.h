@@ -197,8 +197,19 @@ struct Collection : Window {
     double logic_wait_ms() override{return logic_waited;}
     Pacing take_pacing() override{
         Pacing p{presents_made,present_ms_sum,present_ms_worst,held_back};
-        presents_made=0;present_ms_sum=present_ms_worst=held_back=0;return p;
+        presents_made=0;present_ms_sum=present_ms_worst=held_back=0;
+#ifdef _WIN32
+        // (collection) the main thread's time on a CPU (kernel + user): well under its busy wall time = it waits
+        FILETIME made,gone,kernel,user;
+        if(GetThreadTimes(GetCurrentThread(),&made,&gone,&kernel,&user)){
+            const auto ticks=[](const FILETIME& f){return (uint64_t(f.dwHighDateTime)<<32)|f.dwLowDateTime;};
+            const double ms=double(ticks(kernel)+ticks(user))/10000.;
+            p.thread_cpu_ms=ms-thread_cpu_seen;thread_cpu_seen=ms;
+        }
+#endif
+        return p;
     }
+    double thread_cpu_seen=0;
     double lateness_sum=0;unsigned lateness_count=0;   // (collection) the rate watch's "ms behind"
     double take_lateness() override{const double v=lateness_count?lateness_sum/lateness_count:0;lateness_sum=0;lateness_count=0;return v;}
     bool present_at(uint64_t cycle,unsigned hz) override{

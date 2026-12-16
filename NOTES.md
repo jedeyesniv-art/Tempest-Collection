@@ -2131,6 +2131,117 @@ classifier (downloaded code) - ask the owner before trying again.
   at 90 Hz that is 60 of 150 scans a second (GPU "scan x1.7" a picture). Making that scan lazy is the next candidate
   (care: a scan finishes open text, so it must not run mid-step on the live pages). Start-up also compiles shaders
   at first use (t2k_d3dcompiler 22% of the first 4 s; the Deck's 395 / 797 ms first step and picture).
+- OWNER ON THE DECK 2026-12-16 (the 12-15 19:30 build; logs\owner_deck1216b: log, settings, the play state of
+  09:07): "worse than yesterday", "no idea why the performance is so variable". THE LOG: game speed 100% in every
+  line (late pictures skipped, nothing held back), tunnel draw x1.7 passes (was x59), GPU 4.2-5.6 ms a picture in
+  play and 6.2-6.5 in bonus 3. Play: 90/s for ~65 s, then 44-78/s with 14-31 skipped a second at the SAME GPU cost;
+  bonus 3 68-73/s. The main thread's own time: game step 7.4-10 ms in play (x60/s), 16 ms in bonus 3, 22.7 on the
+  title; picture 8-10 ms of which presenting 1-2.5 (a "picture" figure includes its present call: at full rate the
+  present waits for the screen, so compare picture minus presenting). Play at 90 was already on the edge (step 7.4 +
+  picture 6.9 with 7.6 ms behind). This PC, same build: step 0.3-0.5 ms, picture ~0.6 without the present - the
+  Deck is 10-20x, far more than its CPU is slower (the gap PLAN.md "DECK GAME STEP" never reproduced here).
+  The log of 12-15 23:40 (logs\owner_deck1216; smooth intro, 84-90/s) came from OLD code - wording, x59 tunnel
+  passes, crt counted twice - though the owner is certain the new build ran; not resolved.
+  SUSPECT, NOT MEASURED: render_batch (render_workers.h) - every scan runs 2-3 batches (scan_gpu's cell table, the
+  frame scan's pixel bands), each handing work to two threads that sleep on a condition variable between tasks:
+  360-600 wake-ups-and-waits a second here at 0.01 ms each; under Proton a wake goes through the system and the
+  workers' cores sit idle / slow in between. Fits "variable" (whatever else the Deck runs) and "scan x4.3 = worst".
+  MEASUREMENT ADDED (rate-watch line): "game step X (worst) xN/s", "scan threads: N batches/s of X ms (workers start
+  after Y, worst Z; work W each; waited for V)" and "main thread on a CPU P%" (GetThreadTimes: well under its busy
+  time = it waits). SWITCHES: T2KN_WORKERS=0 (batches on the calling thread), spin or spin:US (workers stay awake
+  US = 1000 after a task, the caller waits awake), cycle or cycle:S (asleep / off / awake in turn, S = 10 s each, a
+  "scan threads:" line at each change, turned at a rate-watch window's end). PC: asleep 0.18-0.22 ms a batch, off
+  0.32-0.34, awake 0.20; ctest t2kn_state passes. Exe + pdb: logs\deck_threads.
+  DECK RUN 3 (09:20, T2KN_WORKERS=cycle, logs\owner_deck1216c; owner: better across the board, bonus 2 held 90,
+  bonus 3 hit 90, no stuck stretch): THE WAKE-UP GUESS IS WRONG - workers start 0.02-0.03 ms after the hand-over
+  (worst 0.9), the caller waits 0.05-0.3 ms, asleep and awake are the same; OFF is worse (batch 1.1-1.25 ms against
+  0.55-0.63; bonus 3: step 15.6-16.3 ms, picture 10, 70-75/s, main thread 86% - against step 11, picture 8-9,
+  85-90/s, 70%). Play: step 0.8 ms x60 or 3.5-5 x30, picture minus presenting ~2.5 ms; title step 23 ms x14 (the same
+  as run 2's 22.7). So run 2 (09:06) cost 2-3x this run on play and bonus 3 while the title cost the same, and its
+  bonus 3 figures equal this run's threads-off ones. Not explained; run 2's build had none of the new figures.
+  Looked at: (1) scan_jaguar_frame's fallback (a band meets a blend that is not composite_is_local = an "offset"
+  object or layers 4 deep -> the frame is drawn on three threads and then AGAIN on one) - now counted ("frame scans
+  N/s, on one thread, drawn twice (ms more each)"); 9 owner Deck states on this PC: never. A save can't be the way to
+  catch it: saving is what cures the slow state, so no saved state holds it. (2) Page::erased (areas the game wrote
+  in RAM over a GPU page; scan_gpu masks each one every scan until a draw on the page or a read-back - a save's
+  ram_up_to_date - takes them): now "erased areas on a page N"; 0-1 in seven states, a jump to 119 -> 403 and to
+  454 that stays in logs\owner_deck60 slot 1 and owner_deck70 slot 2 (both 12-12 "stuck until a save" reports) -
+  but no cost here at those sizes (picture 0.9 ms either way). (3) Unchecked guess: the Deck itself busy after a new
+  exe arrived (Steam's shader processing, Syncthing) - run 2 started straight after the sync. The next slow run's
+  line tells them apart: "work each" up = cores slow / shared; "start after" / "waited for" up = helpers kept off
+  the CPU; "drawn twice" over 0 = the fallback; main thread % low with long times = waiting on the driver.
+  Even the good run is near the limit in bonus 3 (main thread 70%), so the cure is less scan work whatever run 2 was.
+  DECK RUN 4 (09:38, logs\owner_deck1216d, the first measuring build - no scan counters yet; owner: the rate fell
+  in bonus 2 and stayed down, game speed and sound right): THE SWITCH IS IN THE LOG. Play at 90/s, 300 batches/s:
+  log lines 139 -> 145 a batch goes 0.55 -> 0.72 -> 0.88 ms (work each 0.46 -> 0.70, waited for 0.08 -> 0.30 = the
+  three bands no longer equal) with nothing else changing, and stays: play (main thread 38% -> 48%, then 82-88% and
+  73-88/s as the level fills), bonus 2 (38-75/s, step 8-11 ms x30, picture 8-10), next level, bonus 3 (72/s, step
+  16, picture 9.8, batch 0.92). The owner's save at the end (ram_up_to_date: finish_queued + readable of the three
+  pages = GPU pages read back and dropped): batch 0.61 (work 0.52, waited 0.08), step 11, 89/s at once. Run 3 shows
+  the same switch (its lines 145-148, through 254) undone by its state load (reset_graphics). So: a renderer state
+  that makes every scan batch ~0.35 ms dearer, entered in ordinary play about a minute in, left by a read-back of
+  the pages. Not the workers, not the Deck. NOT FOUND YET what it is: T2KN_PRESS fire every 60 refreshes from
+  power-on, 170 s here: batch 0.16-0.19 throughout (erased areas reach 1900 in play at no cost, detail cells
+  ~2000). Candidates the new counters separate: CPU-owned detail cells left on a page (scan_gpu copies each one's
+  scale x scale pixels into the table every scan - "detail cells", "scan extras N words"), erased areas, the
+  draw-twice fallback. Build with them: logs\deck_threads (6,262,784 bytes).
+  DECK RUN 5 (09:57, the build with all counters, logs\owner_deck1216e + compact.txt): THE CAUSE. At one moment in
+  play "scan extras" goes 0 -> 73728 words and the batch 0.55 -> 0.84 ms; from there "erased areas on a page" climbs
+  1,000 -> 191,512 in 50 s (+5,400 a second) while the step goes 4.8 -> 9.4 ms, the picture 6.4 -> 9.1 and the main
+  thread 42 -> 88% (90 -> 55/s), then falls to 197 in one window (the owner: "until I had an Excellent wipe") and the
+  rate is back; it climbs again later (to 12,037), and in bonus 3 the extras are 147456 with step 16-17.7 ms, 70/s.
+  WHAT IT IS (scan dump on logs\owner_exc\exc.state and owner_pup2\pup2.state, which show it here: batch 0.30 against
+  0.16, extras 73728): page 2 (0x50000 = the HUD: score, lives, warp pyramids) is on the GPU once something is drawn
+  on it there (the pyramids), and nothing ever takes it off again. (a) The game rewrites HUD cells in RAM every frame
+  -> NativeBuffers::written -> invalidate() pushes an erased area each time; only a draw on the page
+  (prepare_page), a whole clear or a read-back (a save's ram_up_to_date; a load's reset_graphics) empties the list, and
+  the HUD gets no draw for minutes. scan_gpu masks every area at every scan and each picture's snapshot copies the
+  list. (b) The HUD is a see-through object 48 rows high over the playfield; with its page on the GPU every one of its
+  cells counts as drawn (scan_row_detail: "resident pages defer coverage to the scan shader"), so composite() makes
+  16,696 layered cells (4 extras words each) a scan - all in the first of scan_gpu's three bands (rows 17-64 of
+  279), so one thread did the work and two waited.
+  FIX (a): Page::written_cells (a byte a cell: written in RAM since the last draw on the page) + cleared_rows (rows
+  cleared at the whole width since then); invalidate() notes only fresh cells (whole rows under each other join
+  into one area), clear() notes a partial clear once; prepare_page(writing) and every page reset forget them. The
+  partial clear's flush on wide pages is prepare_page(false) now (same work: the list is not empty there). Here:
+  erased max 754 / 805 -> 197 / 161 on the two states. FIX (b): scan_gpu's bands are every third row (as
+  scan_jaguar_frame's), the joins walk the same rows: waited 0.14 -> 0.08 ms, batch 0.30 -> 0.27. NOT DONE: fewer
+  layered cells (only the rows / cells the page was drawn in - drawn_rows is 86 px = 29 of the strip's 48 rows; or
+  taking the HUD page off the GPU when its pyramids go) - a first try (page leaves the GPU when every drawn row is
+  written over) never fired: the game does not write over the whole rows. Old / new window shots of both states
+  the same by eye (differences = particle phase), ctest 6/6, smoke t2kn + t2500 pass. Exe + pdb: logs\deck_hudfix.
+  Also learned: a "picture" figure in the line includes its present call; T2KN_PRESS fire-only play never collects
+  a pyramid, so it never shows this.
+  DECK RUN 6 (10:27, fixes a + b; logs\owner_deck1216f; owner: felt better, bonus 3 still struggles and improved
+  after a save): play 89-90/s for the 4 minutes the synced log holds (it stops at 10:30:52, before bonus 3 and the
+  10:31:22 save); erased areas at most 2,466 where run 5 reached 191,512; with the extras at 73728 the batch is
+  0.80 ms, work 0.70, waited 0.08-0.10 (run 5: 0.90 / 0.70 / 0.30) - the even bands took the waiting away, the
+  layering work is still there (main thread 53-56% against 37-42% before the pyramid).
+  FIX (c), for that: NativeBuffers::settle(), once a game step (CartridgeRuntime::step_foreground): page 2 (the HUD)
+  is read back - resolve(), what a save's ram_up_to_date does to it - once it is on the GPU with no draw on it for 45
+  steps (Page::idle_steps, set to 0 by prepare_page(writing); not with text open or draws queued). Its ink becomes
+  CPU-owned detail cells and only those are layered. exc.state / pup2.state here: one read-back, extras 73728 ->
+  9772 / 4886 words, batch 0.30 -> 0.17-0.18 ms (0.16 without any HUD ink); HUD (score, lives, pyramids) the same
+  in old / new shots (logs\owner_deck1216f\hud_pairs.png); no further read-backs in 22 s of bonus 3, the tunnel and
+  play states. T2KN_NO_SETTLE=1 = never. ctest 6/6, smoke t2kn + t2500 pass. Not measured: the read-back's own
+  time on the Deck (one a pyramid; the line's "read-backs" and worst picture / step would show it).
+  DECK RUN 6 COMPLETE + RUN 7 (logs\owner_deck1216g; t2k_native.old.log = run 6 whole). Run 6's bonus 3: 71-75/s,
+  step 15.6-15.9 ms, batch 0.91-0.94, extras 147456; the save -> 84-90/s, step 11.0-11.6, batch 0.64, extras 0
+  (detail cells 15360) = what settling should give. Run 7 (10:43, meant to be the settle build): the same figures
+  as run 6 - extras 73728 from the first pyramid on, 0 read-backs, bonus 3 at 70-73/s for 95 s, and a 40 s stretch
+  with the erased count unchanged (= nothing drawn on the HUD) that never settled. Not known: whether the Deck ran
+  the settle build (10:37) or the one before (10:18) - both 6,263,296 bytes and the log does not say. Lesson: the
+  log now names the build (__DATE__ __TIME__) in a "HUD page" line after each rate line, with the settle's
+  counters (steps on the GPU, steps with a draw on the page, settles, steps held by open text / by queued draws;
+  profile::WorkerWatch hud_*).
+  DECK RUN 8 (10:53, logs\owner_deck1216h + compact.txt; the 10:37 settle build - no "HUD page" lines, so run 7
+  was the build before): the settle works in real play. Pyramid earned: extras 73728 for one 2 s window, 1
+  read-back (worst step 13.5 ms against 5-7 normally, nothing skipped), then 4886 words and the batch back at 0.55
+  ms (0.75 with the strip layered), main thread 56 -> 43%. The bonus round: 78-87 pictures a second (mean about 82),
+  step 11.1-12.6 ms x15/s, batch 0.58-0.64 ms, extras 0, main thread 70-75% - runs 5-7 had 70-73/s, 15.6-16.8 ms,
+  0.91-0.97 ms, 78-82%. Second pyramid at the end: settled again in one window. LEFT in the bonus round: 463-498
+  scan batches a second of 0.6 ms (GPU "scan" x4.1 a picture) = ~290 ms of main thread a second, with the step at
+  12 ms and pictures 9 ms each (their present included) it is just over the 66.7 ms a game step has at 90 Hz.
 - LEVEL SELECT (owner, 2026-12-12: "only up to the default max", "scrolling is so slow", down at level 1 -> the top):
   the Jaguar keeps t2k_max / trad_max (0xe9ee / 0xe9f2, yak.s) in RAM only and sets them back to 15 at power-on, the
   title reset and AFTER EVERY ATTRACT DEMO (setauto); its lasting way is the "keys" (initials + level in the EEPROM,
