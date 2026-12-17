@@ -1812,6 +1812,19 @@ aarch64 + DXVK 2.7.1, v1.6.5)
 - The first launch of a freshly built exe sits ~25 s before its first frame (scanner?) - not a bug of ours.
 - "Effects cut each other off": not settled - the Imagitec synth's voice priorities (sfx_pri, fox / PLAYFX2) are the
   original game's; compare with a BigPEmu recording of the same moment before blaming the emulation.
+- CROSSOVER FUZZ (2026-12-12, a Mac player; PR #36, built + smoke-tested on Windows by the owner): both T2Ks play with an intermittent fuzz on the
+  high notes under CrossOver (any output: AirPods, wired). Clean when played on the Mac: the headless --wav, the same
+  with our gain + limiter, and with simulated frame drops; and clean through Wine's winmm (Python's winsound in the
+  bottle). So it comes from SDL's device as opened by SDL_OpenAudioDeviceStream in our format (48044 Hz s16): Wine
+  converts it. Fix: audio_pace opens the device in its own format (SDL_GetAudioDeviceFormat, SDL converts);
+  SOUND_DEVICE=stream = the old way. Also seen there: the device's clock ~1-2% off ours (asks 97-101 a second), the
+  0.5% nudge pinned and a frame dropped about every second (measured with Wine converting: to re-measure with the
+  own-format device). A learnt drift (the queue error integrated) was tried and TAKEN OUT (owner review): it learnt
+  from stalls too (one 437 ms stall -> drift past +1.2% and climbing; a 50 ms hiccup -> -0.63% and swinging). If a
+  real clock gap remains, learn it from rates (frames put vs consumed over ~10 s windows, skipping gaps / priming /
+  drops). Also: a backlog over 60 ms above the cushion is trimmed (was 200 ms), and no cushion raise in the first 2 s
+  (start-up stalls had raised it to 40-50 ms for a whole session). Native T2K now uses audio_pace too (it had no
+  cushion at all; ~0.32% fast on the owner's PC, within the 0.5% nudge). T3K shares audio_pace.
 - Sample table for later native sound: mwenge's book "Tempest vs Tempest" pp. 302-305 (samtab $9AC800: 40-byte
   entries, name / priority / period / start / length / loop).
 
