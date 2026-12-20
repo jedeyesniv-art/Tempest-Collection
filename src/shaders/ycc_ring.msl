@@ -1,0 +1,61 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct type_Params
+{
+    float4 bounds;
+    float4 shape;
+    float4 mapping;
+    float4 centre;
+};
+
+struct main0_out
+{
+    float4 out_var_SV_Target [[color(0)]];
+};
+
+struct main0_in
+{
+    float2 in_var_TEXCOORD1 [[user(locn1)]];
+};
+
+fragment main0_out main0(main0_in in [[stage_in]], constant type_Params& Params [[buffer(0)]], texture2d<float> u_texture [[texture(0)]], sampler u_textureSmplr [[sampler(0)]])
+{
+    main0_out out = {};
+    float4 _175;
+    do
+    {
+        float2 _63 = Params.bounds.xy + (in.in_var_TEXCOORD1 * Params.bounds.zw);
+        float _69 = (-0.5) - abs(_63.x - Params.centre.x);
+        float _74 = (_63.y - 0.5) - Params.centre.y;
+        float _83 = ((_69 * _69) * Params.shape.x) + ((_74 * _74) * Params.shape.y);
+        float _89 = Params.shape.z - abs(_83 - (1.0 - Params.shape.z));
+        float _91 = 1.0 - (2.0 * Params.shape.z);
+        bool _96;
+        if ((isunordered(_83, _91) || _83 > _91))
+        {
+            _96 = _89 <= 0.0;
+        }
+        else
+        {
+            _96 = true;
+        }
+        if (_96)
+        {
+            _175 = float4(0.0);
+            break;
+        }
+        float _103 = fast::clamp((_89 * Params.shape.w) * 6.103515625e-05, 0.0, 1.0);
+        float2 _112 = abs((Params.mapping.xy * float2(_69, _74)) + Params.mapping.zw) * float2(1.52587890625e-05);
+        int2 _114 = int2(floor(_112));
+        float2 _115 = fract(_112);
+        float3 _156 = float3(_115.x);
+        _175 = floor((float4((floor((mix(mix(u_texture.read(uint2(int3(_114 & int2(15, 7), 0).xy), 0).xyz, u_texture.read(uint2(int3((_114 + int2(1, 0)) & int2(15, 7), 0).xy), 0).xyz, _156), mix(u_texture.read(uint2(int3((_114 + int2(0, 1)) & int2(15, 7), 0).xy), 0).xyz, u_texture.read(uint2(int3((_114 + int2(1)) & int2(15, 7), 0).xy), 0).xyz, _156), float3(_115.y)) * 255.0) + float3(0.5)) * float3(0.0039215688593685626983642578125)) * _103, _103) * 255.0) + float4(0.5)) * float4(0.0039215688593685626983642578125);
+        break;
+    } while(false);
+    out.out_var_SV_Target = _175;
+    return out;
+}
+

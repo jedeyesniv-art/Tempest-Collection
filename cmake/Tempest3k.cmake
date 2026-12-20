@@ -6,7 +6,7 @@ add_executable(t3k WIN32 src/t3k_main.cpp
   src/t3k_runtime/stb_vorbis.c
   src/t3k_native.cpp src/t3k_scores.cpp src/t3k_menu.cpp
   src/volume.cpp src/audio_pace.cpp src/runlog.cpp src/settings.cpp src/menu.cpp src/pixfont.cpp
-  src/controls.cpp src/pads.cpp src/crt.cpp src/crt_menu.cpp res/t2k.rc)
+  src/controls.cpp src/pads.cpp src/crt.cpp src/crt_menu.cpp $<$<BOOL:${WIN32}>:res/t2k.rc>)
 target_compile_definitions(t3k PRIVATE _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES)
 target_link_libraries(t3k PRIVATE SDL3::SDL3-static)
 if(WIN32)

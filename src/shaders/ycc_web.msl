@@ -1,0 +1,109 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct type_Params
+{
+    float4 q[64];
+    float4 options;
+};
+
+struct main0_out
+{
+    float4 out_var_SV_Target [[color(0)]];
+};
+
+struct main0_in
+{
+    float4 in_var_TEXCOORD0 [[user(locn0)]];
+    float2 in_var_TEXCOORD1 [[user(locn1)]];
+};
+
+fragment main0_out main0(main0_in in [[stage_in]], constant type_Params& Params [[buffer(0)]], texture2d<float> tex [[texture(0)]], sampler texSmplr [[sampler(0)]])
+{
+    main0_out out = {};
+    float2 _158;
+    float _159;
+    if (Params.options.w > 0.0)
+    {
+        _158 = (in.in_var_TEXCOORD1 * 16.0) - float2(0.5);
+        _159 = in.in_var_TEXCOORD0.w;
+    }
+    else
+    {
+        float2 _72 = in.in_var_TEXCOORD1 * float2(360.0, 240.0);
+        int _78 = int((in.in_var_TEXCOORD0.x * 255.0) + 0.5) * 4;
+        float3 _80;
+        float3 _83;
+        int _85;
+        _80 = float3(100000002004087734272.0, 0.0, 0.0);
+        _83 = float3(-100000002004087734272.0, 0.0, 0.0);
+        _85 = 0;
+        int _88;
+        float3 _81;
+        float3 _84;
+        int _86;
+        for (int _87 = 0; _87 < 4; _80 = _81, _83 = _84, _85 = _86, _87 = _88)
+        {
+            int _92 = _78 + _87;
+            _88 = _87 + 1;
+            int _96 = _78 + (_88 - 4 * (_88 / 4));
+            bool _107;
+            if (Params.q[_92].y != Params.q[_96].y)
+            {
+                _107 = _72.y < precise::min(Params.q[_92].y, Params.q[_96].y);
+            }
+            else
+            {
+                _107 = true;
+            }
+            bool _114;
+            if (!_107)
+            {
+                _114 = _72.y > precise::max(Params.q[_92].y, Params.q[_96].y);
+            }
+            else
+            {
+                _114 = true;
+            }
+            if (_114)
+            {
+                _81 = _80;
+                _84 = _83;
+                _86 = _85;
+                continue;
+            }
+            float3 _124 = mix(Params.q[_92].xzw, Params.q[_96].xzw, float3((_72.y - Params.q[_92].y) / (Params.q[_96].y - Params.q[_92].y)));
+            float _125 = _124.x;
+            _81 = select(_80, _124, bool3(_125 < _80.x));
+            _84 = select(_83, _124, bool3(_125 > _83.x));
+            _86 = _85 + 1;
+        }
+        if (_85 < 2)
+        {
+            discard_fragment();
+        }
+        float _140 = _83.x - _80.x;
+        float _149;
+        if (_140 > 9.9999997473787516355514526367188e-05)
+        {
+            _149 = fast::clamp((_72.x - _80.x) / _140, 0.0, 1.0);
+        }
+        else
+        {
+            _149 = 0.0;
+        }
+        float2 _153 = mix(_80.yz, _83.yz, float2(_149));
+        _158 = _153;
+        _159 = fast::clamp(1.0 - (_153.y * 0.03125), 0.0, 1.0);
+    }
+    float2 _167 = _158 + (Params.options.yz + float2(0.0, Params.options.x));
+    int2 _169 = int2(floor(_167));
+    float2 _170 = fract(_167);
+    float3 _211 = float3(_170.x);
+    float3 _216 = mix(mix(tex.read(uint2(int3(_169 & int2(15), 0).xy), 0).xyz, tex.read(uint2(int3((_169 + int2(1, 0)) & int2(15), 0).xy), 0).xyz, _211), mix(tex.read(uint2(int3((_169 + int2(0, 1)) & int2(15), 0).xy), 0).xyz, tex.read(uint2(int3((_169 + int2(1)) & int2(15), 0).xy), 0).xyz, _211), float3(_170.y));
+    out.out_var_SV_Target = float4(_216.x, _216.yz + float2(in.in_var_TEXCOORD0.y * 0.501960813999176025390625), _159);
+    return out;
+}
+

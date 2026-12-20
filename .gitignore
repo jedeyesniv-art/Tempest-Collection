@@ -12,6 +12,7 @@ third_party/virtualjaguar/src/core/version.h
 third_party/SDL/
 reference/
 build/
+build-mac/
 dist/
 logs/
 userdata/

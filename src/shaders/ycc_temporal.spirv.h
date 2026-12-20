@@ -5,3 +5,6 @@ alignas(4) static const unsigned char k_ycc_temporal_spirv[] = {
 #embed "ycc_temporal.spv"
 };
 #pragma clang diagnostic pop
+#ifdef __APPLE__
+#include "ycc_temporal.msl.h"   // (Metal)
+#endif

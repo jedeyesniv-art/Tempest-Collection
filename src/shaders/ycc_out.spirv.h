@@ -5,3 +5,6 @@ alignas(4) static const unsigned char k_ycc_out_spirv[] = {
 #embed "ycc_out.spv"
 };
 #pragma clang diagnostic pop
+#ifdef __APPLE__
+#include "ycc_out.msl.h"   // (Metal)
+#endif

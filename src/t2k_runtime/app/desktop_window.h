@@ -5,6 +5,7 @@
 #include "feedback_gpu.h"
 #include "triangle_gpu.h"
 #endif
+#include "gpu_timer.h"   // (GPU_TIME: nothing outside Windows)
 #include "file_eeprom.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -24,11 +25,12 @@ namespace t2k_desktop {
 inline void require(bool ok){if(!ok)throw std::runtime_error(SDL_GetError());}
 struct Window : CartridgeOutput {
     using Clock=std::chrono::steady_clock;
+    // Enhanced / Remaster only with a GPU renderer (Direct3D 11 today); otherwise Original (macOS, MACOS.md)
+    bool enhanced_graphics() const override{return gpu_frames();}
 #ifdef _WIN32
     TriangleGpu triangles;
     bool shared_renderer=false;
     std::unique_ptr<TriangleGpu> private_renderer;
-    bool enhanced_graphics() const override{return gpu_frames();}
     void open_windows_renderer(ID3D11Device* display){
         gpu_timer::Init(display);   // (collection) T2KN_GPU_TIMES
         shared_renderer=triangles.use_display_device(display);

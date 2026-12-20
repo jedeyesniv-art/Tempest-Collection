@@ -1,0 +1,123 @@
+# The collection on macOS: plan
+
+Started 2026-12-20. Native T2K (Frogacuda's reconstruction, `src/t2k_runtime`, with the collection front end: menu,
+bindings, save states, TEMPEST 2500) and native T3K build and play on the Mac (PR 1). Next: the launcher (PR 2, the
+Mac list = native T2K + T3K), then arcade Tempest (t81: the MAME libretro core built as a .dylib). Not the emulated
+T2K, TxK, Space Giraffe or T4K. T2K's Enhanced / Remaster are to move onto SDL_GPU (Metal on the Mac), as T3K's
+renderer already is; until then the Mac draws T2K's Original graphics. Lands upstream as small PRs. The Mac build is
+a personal, unsigned `.app`; no signing or notarization.
+
+## Where it stands (probed 2026-12-20 on an M-series Mac, Apple clang, Homebrew SDL 3.4.22)
+
+- `src/t2k_runtime/game` (76 files, ~19k lines) compiles unchanged. The only x86 code, an SSE2 path in
+  native_buffers.cpp, is already guarded by `__SSE2__`.
+- `tests/t2kn_state` passes against the cartridge image: 3579 steps, 103 s of game time replayed identically, 13.5 s.
+- Frogacuda's plain front end (`app/desktop.cpp`, Original graphics through SDL_Renderer) builds and plays the
+  attract mode in a window. The only fix needed: `gpu_timer.h` is included only on Windows, so `GPU_TIME` is
+  undefined elsewhere.
+- The collection front end (`app/collection/main.cpp`, target t2k_native) fails with 20 errors, all non-Windows
+  code that has never been compiled: `t2k_vlm` reached only through triangle_gpu.h, the base-class errors in
+  collection_window.h that follow from that, and `GPU_TIME`. crash_report.h, watchdog.h, sampler.h and the D3D
+  parts of collection_crt.cpp are already `#ifdef _WIN32`.
+- SDL is not in git (third_party/SDL is a local clone, 3.4.16); the Mac build needs it fetched the same way.
+
+## Build on the Mac (phase 1, 2026-12-20)
+
+    ln -s "<your cartridge>" "Tempest 2000 (1994).jag"     # (optional: ctest's t2kn_state; *.jag is git-ignored)
+    cmake -S . -B build-mac -DCMAKE_BUILD_TYPE=Release     # fetches SDL release-3.4.16 if third_party/SDL is absent
+    cmake --build build-mac -j --target t2k_native t2kn_state_test t2kn_pictures_test
+    (cd build-mac && ctest)
+    build-mac/t2k_native "Tempest 2000 (1994).jag" --userdata=<a test folder>
+
+On APPLE the top-level CMakeLists builds only native T2K (cmake/Tempest2kNative.cmake). Source fixes: gpu_timer.h
+and vlm_layer.h included outside Windows too; main.cpp's save-slot time without std::chrono::clock_cast (libc++ has
+none) and the hang test without Sleep(INFINITE). desktop_window.h: `enhanced_graphics()` (= a GPU renderer is
+there) moved out of `#ifdef _WIN32`; outside Windows it fell back to CartridgeOutput's default (true) and starting a
+game threw "Enhanced draw requires a resident GPU page" (found by hand, 2026-12-20).
+Results: ctest t2kn_state passes. t2kn_pictures_test, 300 s Original: 18000 pictures, last hash
+`17999 299.9739 85440x0 fc80fb8308d62fe0`, identical with -ffp-contract=off (so FMA contraction on arm64 does not
+touch the Original picture). To compare with a Windows build of the same commit (owner).
+t2k_native plays (Original graphics), exits cleanly with --quit-after.
+
+## Tempest 3000 on the Mac (2026-12-20)
+
+T3K builds and plays (`build-mac/t3k`, disc from `Nuance_067/Tempest 3000.nuz` or the usual places) on SDL's GPU
+renderer with Metal. Its 17 fragment shaders get a third form, MSL: `tools/build_shaders.py --msl-only` runs
+spirv-cross (`brew install spirv-cross`) on each committed .spv -> src/shaders/<name>.msl + .msl.h (texture, sampler
+and buffer indices = the SPIR-V bindings = SDL GPU's slots; entry point main0); each .spirv.h includes its .msl.h on
+Apple. gpu_shaders.h: MSL in Code / GPU_SHADER on Apple, Fill() picks it, CreateRenderer asks for "gpu" with MSL.
+Other fixes: `0x8010C3DE+row` in TempestHighScores.h (a hex number ending in E glued to + is one token in standard
+C++), `__declspec(noinline)` -> `[[gnu::noinline]]` in tests/t3k_cycle_contracts.cpp.
+Results: ctest 6/6 (t3k_checkpoint, t3k_controls, t3k_disc_warm with the disc, t3k_fractional_motion,
+t3k_cycle_contracts, t2kn_state). `t3k --check --fine-check-limit=600`: 3858 pictures, exit 0; the title effects
+and a play picture look right (web fill, glow, sparkles, HUD).
+
+## Phases
+
+### 1. Build on the Mac (PR 1)
+- CMake: the top level and Tempest2kNative.cmake build on APPLE. Build only native T2K there (t2kn_game, t2kn_vlm,
+  t2k_native, the two tests); keep the `if(WIN32)` blocks as they are. SDL: the same third_party/SDL clone at
+  3.4.16, or FetchContent of that tag.
+- Fix the `#ifdef` rot so the collection front end compiles: include `gpu_timer.h` (its non-Windows branch is
+  empty), include `vlm_layer.h` where the collection window uses it, and fix runlog.cpp's Windows-only parts.
+- ctest: t2kn_state, plus t2kn_pictures, comparing its hashes with Windows'. Floating point may differ across
+  compilers and architectures (FMA contraction on arm64), so this answers whether Mac pictures match Windows bit
+  for bit. If they don't, try `-ffp-contract=off` before anything else.
+- Check: the collection t2k_native plays Original graphics from the Mac with `--userdata` pointing at a test folder.
+
+### 2. Playable Mac build, Original graphics (PR 2)
+- Userdata in `~/Library/Application Support/Tempest Collection/` when there is no launcher (`SDL_GetPrefPath`);
+  `--userdata` still overrides. The cartridge: `--cartridge`, then userdata/game, then a first-run
+  `SDL_ShowOpenFileDialog` (the choice remembered; the cartridge is never copied into the repo or bundle).
+- Sound: the CoreAudio device through audio_pace (needs #36 or its successor). First check: is the high-end fuzz
+  gone without Wine? `SOUND_LOG=1` shows the real clock gap; if it is over ~0.5%, add rate-based drift learning
+  (the owner's suggestion on #36) as its own PR.
+- Window: `SDL_WINDOW_HIGH_PIXEL_DENSITY` (Retina), full screen, and frame pacing on 120 Hz ProMotion screens,
+  like the Deck's 90 Hz work: the display-rate watch lines in the log apply as they are.
+- Controls: Cmd+Q / Cmd+W quit, Cmd+F full screen; Mac keyboards have no numpad (keypad bindings needed for the
+  Jaguar keypad); MFi / DualSense / Xbox pads through SDL as on Windows.
+- Crash and hang reports: POSIX equivalents of crash_report.h / watchdog.h (signal handler + `backtrace`). Low
+  priority: macOS writes its own crash reports to ~/Library/Logs/DiagnosticReports.
+
+### 3. The .app (PR 3)
+- `MACOSX_BUNDLE` target "Tempest 2000.app": Info.plist, an .icns built from the existing launcher art
+  (`iconutil`), minimum macOS 13. arm64 first; universal (x86_64 too) is a CMake switch if wanted.
+- Unsigned (ad-hoc `codesign -s -` so Apple Silicon runs it): Gatekeeper asks once, right-click Open.
+
+### 4. Enhanced / Remaster on SDL_GPU (PRs 4+, the bulk of the work)
+- What moves: app/triangle_gpu.h (1463 lines, 12 inline HLSL programs: web triangles, glow, photons, shots,
+  blades, text pages), feedback_gpu.h (light trails, 3 programs), collection_crt.cpp (CRT+ / CRT++, 6), the CRT
+  shaders in app/collection/shaders (crt, glow, psy_trail, psy_mix), vlm_layer.h (the TEMPEST 2500 light synth),
+  gpu_timer.h (D3D11 timestamp queries -> SDL_GPU has none: CPU timing only, or drop it on the Mac).
+- Model: the renderer implements `tempest2000::TriangleRasterizer` (game/web_picture.h, 28 virtuals), so the game
+  side does not change. Write `TriangleSdlGpu` beside `TriangleGpu`, one stage at a time, falling back to the
+  Original picture for anything not yet done (the existing "renderer unavailable" path).
+- Presentation: today the D3D11 device is shared with SDL_Renderer's (SDL_PROP_TEXTURE_D3D11_TEXTURE_POINTER).
+  With SDL_GPU, either SDL_Renderer's "gpu" backend shares its device, or the window drops SDL_Renderer for
+  SDL_GPU outright (as t3k_native.cpp does). The menu overlay is drawn with SDL_Renderer today, so this choice
+  is made at the start of this phase.
+- Shaders: HLSL source kept; compiled offline to SPIR-V (tools/build_shaders.py already does this for T3K) and
+  to MSL / metallib (SDL_shadercross or spirv-cross; the tool is added to build_shaders.py), committed as binary +
+  `#embed` headers as now. The T3K CRT shaders in src/shaders may be the same programs: check before porting
+  Frogacuda's copies.
+- Reference pictures: the owner's Windows screenshots of the same save states (`--winshot`-style captures), compared
+  by eye and with a tolerance diff; bit-exact matches are not expected across GPUs.
+- Order: Enhanced web + beams; then photons / particles / glow (Remaster); then shots, blades, text; then
+  feedback trails and CRT+ / CRT++; then the TEMPEST 2500 light synth.
+- Later, the owner's choice: Windows on the same SDL_GPU renderer (Direct3D 12 / Vulkan), retiring the D3D11 one
+  and the d3dcompiler_47 workaround for Proton.
+
+### 5. Optional
+- A GitHub Actions macOS job that builds and runs t2kn_state if a cartridge is available (it is not on CI: the
+  build and the skip path only).
+- Universal binary.
+
+## Rules that carry over
+- No cartridge, BIOS or save data in git or in the .app; the player supplies the .jag (hash-checked as now).
+- Scripted runs use a test userdata folder, never a player's.
+- Credit Frogacuda for native T2K, as elsewhere.
+
+## Open questions for the owner (with PR 1)
+- Accept a macOS target in CMake at all, and an SDL_GPU renderer beside the D3D11 one?
+- Where the Mac's userdata lives, and whether the Mac build reads the Windows collection's settings files as they
+  are (same formats: settings, bindings, eeprom, states should carry over).
