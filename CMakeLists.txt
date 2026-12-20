@@ -27,9 +27,13 @@ if(NOT EXISTS "${TEMPEST_SDL_SOURCE_DIR}/CMakeLists.txt" AND NOT WIN32)
 endif()
 add_subdirectory("${TEMPEST_SDL_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/sdl" EXCLUDE_FROM_ALL)
 include(cmake/Tempest3k.cmake)
-# macOS: native Tempest 2000 and Tempest 3000 only (MACOS.md); the other games are Windows programs.
+# macOS: the launcher, native Tempest 2000 and Tempest 3000 (MACOS.md); the other games are Windows programs.
 if(APPLE)
   include(cmake/Tempest2kNative.cmake)
+  add_executable(tempest src/launcher.cpp src/launcher_view.cpp src/pixfont.cpp src/menu.cpp src/controls.cpp
+    src/launcher_sound.cpp src/steam_shortcut.cpp src/settings.cpp src/t3k_compress.cpp src/t3k_runtime/stb_vorbis.c)
+  target_include_directories(tempest PRIVATE src/t3k_runtime)
+  target_link_libraries(tempest PRIVATE SDL3::SDL3-static)
   return()
 endif()
 option(TEMPEST_T3K_ONLY "Build only native Tempest 3000" OFF)

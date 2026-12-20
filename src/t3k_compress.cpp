@@ -8,8 +8,13 @@
 #include <fstream>
 #include <vector>
 
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#else   // (macOS: libsndfile as a .dylib, e.g. Homebrew's)
+#include <dlfcn.h>
+#include <sys/stat.h>
+#endif
 
 #define STB_VORBIS_HEADER_ONLY
 #include "stb_vorbis.c"   // (third_party/NuanceResurrection/src; compiled there as its own C file)
@@ -37,14 +42,25 @@ struct SF_VIRTUAL_IO {
 };
 constexpr int SFM_WRITE = 0x20, SF_FORMAT_OGG = 0x200000, SF_FORMAT_VORBIS = 0x0060, SFC_SET_COMPRESSION_LEVEL = 0x1301;
 struct Sndfile {
+#ifdef _WIN32
   HMODULE dll = nullptr;
+#else
+  void* dll = nullptr;
+  static void* GetProcAddress(void* d, const char* n) { return dlsym(d, n); }
+#endif
   void* (*open_virtual)(SF_VIRTUAL_IO*, int, SF_INFO*, void*) = nullptr;
   int (*command)(void*, int, void*, int) = nullptr;
   sf_count_t (*writef_short)(void*, const short*, sf_count_t) = nullptr;
   int (*close)(void*) = nullptr;
   const char* (*strerror)(void*) = nullptr;
   bool Load(const fs::path& p) {
+#ifdef _WIN32
     dll = LoadLibraryW(p.wstring().c_str());
+#else
+    dll = dlopen(p.c_str(), RTLD_NOW);
+    for (const char* other : {"libsndfile.1.dylib", "/opt/homebrew/lib/libsndfile.1.dylib", "/usr/local/lib/libsndfile.1.dylib"})
+      if (!dll) dll = dlopen(other, RTLD_NOW);
+#endif
     if (!dll) return false;
     auto get = [&](auto& f, const char* n) { f = reinterpret_cast<std::remove_reference_t<decltype(f)>>(GetProcAddress(dll, n)); return f != nullptr; };
     return get(open_virtual, "sf_open_virtual") && get(command, "sf_command") && get(writef_short, "sf_writef_short") &&
@@ -282,6 +298,10 @@ void Start(Job* job, const fs::path& iso, const fs::path& nuz, const fs::path& s
 }
 
 int LinkCount(const fs::path& file) {
+#ifndef _WIN32
+  struct stat st {};
+  return stat(file.c_str(), &st) == 0 ? int(st.st_nlink) : 1;
+#else
   HANDLE h = CreateFileW(file.wstring().c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                          OPEN_EXISTING, 0, nullptr);
   if (h == INVALID_HANDLE_VALUE) return 1;
@@ -289,6 +309,7 @@ int LinkCount(const fs::path& file) {
   const int n = GetFileInformationByHandle(h, &info) ? int(info.nNumberOfLinks) : 1;
   CloseHandle(h);
   return n;
+#endif
 }
 
 }  // namespace t3kc

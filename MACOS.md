@@ -52,6 +52,25 @@ Results: ctest 6/6 (t3k_checkpoint, t3k_controls, t3k_disc_warm with the disc, t
 t3k_cycle_contracts, t2kn_state). `t3k --check --fine-check-limit=600`: 3858 pictures, exit 0; the title effects
 and a play picture look right (web fill, glow, sparkles, HUD).
 
+## The launcher on the Mac (2026-12-20, branch njm/macos-launcher, stacked on #46)
+
+`build-mac/tempest`: the same launcher, listing native T2K (NATIVE / TEMPEST 2500; no Jaguar version) and T3K, plus
+MORE LLAMASOFT. Same folder layout as the Windows play folder: the games beside it, game files in `game/`, settings
+in `userdata/` (for a dev build: link the cartridge and disc into `build-mac/game/`; the games look in `game/` and
+beside themselves). Games start with posix_spawn and are watched with waitpid; the game's window takes the front by
+itself, and the launcher raises itself again when it quits.
+The Windows code is untouched, fenced with `#ifdef _WIN32`: Steam / Wine / Proton, Space Giraffe, T4K, the TxK PC beta,
+the window juggling, the XInput re-scan, the Steam shortcut button, and the menu's T4K / outside-Steam sections.
+Shared lines changed only in form: program names as `"t2k_native" EXE`, the T2K version list's length, and
+`have_front()` / `take_front()` for the front-window checks. Checked by preprocessing old and new as Windows (empty
+stand-in windows.h): the token streams differ only there; t3k_compress.cpp and steam_shortcut.cpp are identical.
+t3k_compress.cpp: libsndfile through dlopen on the Mac (beside the launcher, else Homebrew's), so the .iso -> .nuz
+offer works there when libsndfile is installed; steam_shortcut.cpp builds (unused: no Steam roots on the Mac).
+Checked: `--shot` (the list), `LAUNCHER_DRY_URL=1 --autostart=0/1` (would run t2k_native / t3k --from-launcher), and a
+real start of T2K that was then ended (the launcher stayed, back in front).
+Next for the launcher: the .app bundle (Tempest Collection.app with all three programs; userdata and game/ moving to
+~/Library/Application Support/Tempest Collection/).
+
 ## Phases
 
 ### 1. Build on the Mac (PR 1)
