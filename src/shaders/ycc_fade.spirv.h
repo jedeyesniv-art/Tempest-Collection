@@ -5,3 +5,6 @@ alignas(4) static const unsigned char k_ycc_fade_spirv[] = {
 #embed "ycc_fade.spv"
 };
 #pragma clang diagnostic pop
+#ifdef __APPLE__
+#include "ycc_fade.msl.h"   // (Metal)
+#endif

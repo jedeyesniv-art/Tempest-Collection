@@ -1,0 +1,58 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct type_Params
+{
+    float4 move;
+    float4 tint;
+    float4 hue;
+    float4 weigh;
+};
+
+struct main0_out
+{
+    float4 out_var_SV_Target [[color(0)]];
+};
+
+struct main0_in
+{
+    float2 in_var_TEXCOORD1 [[user(locn1)]];
+};
+
+fragment main0_out main0(main0_in in [[stage_in]], constant type_Params& Params [[buffer(0)]], texture2d<float> u_texture [[texture(0)]], texture2d<float> u_picture [[texture(1)]], sampler u_textureSmplr [[sampler(0)]], sampler u_pictureSmplr [[sampler(1)]])
+{
+    main0_out out = {};
+    float2 _46 = in.in_var_TEXCOORD1 - float2(0.5);
+    float _50 = _46.x * Params.hue.z;
+    float _53 = cos(Params.move.y);
+    float _54 = sin(Params.move.y);
+    float _56 = _46.y;
+    float2 _66 = float2((_50 * _53) + (_56 * _54), ((-_50) * _54) + (_56 * _53)) * Params.move.x;
+    _66.x = _66.x / Params.hue.z;
+    float2 _70 = _66 + float2(0.5);
+    bool _77;
+    if (all(_70 >= float2(0.0)))
+    {
+        _77 = all(_70 <= float2(1.0));
+    }
+    else
+    {
+        _77 = false;
+    }
+    float3 _83;
+    if (_77)
+    {
+        _83 = u_texture.sample(u_textureSmplr, _70, level(0.0)).xyz;
+    }
+    else
+    {
+        _83 = float3(0.0);
+    }
+    float3 _100 = precise::max(((_83 * Params.hue.x) + (cross(float3(0.57735002040863037109375), _83) * Params.hue.y)) + ((float3(0.57735002040863037109375) * dot(float3(0.57735002040863037109375), _83)) * (1.0 - Params.hue.x)), float3(0.0)) * Params.move.z;
+    float4 _116 = u_picture.sample(u_pictureSmplr, in.in_var_TEXCOORD1, level(0.0));
+    out.out_var_SV_Target = float4(precise::min(precise::max((_116.xyz * Params.hue.w) * smoothstep(Params.move.w, Params.move.w + 0.100000001490116119384765625, precise::max(_116.x, precise::max(_116.y, _116.z))), mix(_100, (Params.tint.xyz * precise::max(dot(_100, Params.weigh.xyz), 0.0)) * 2.2000000476837158203125, float3(Params.tint.w))), float3(4.0)), 1.0);
+    return out;
+}
+

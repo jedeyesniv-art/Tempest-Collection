@@ -5,3 +5,6 @@ alignas(4) static const unsigned char k_glow_spirv[] = {
 #embed "glow.spv"
 };
 #pragma clang diagnostic pop
+#ifdef __APPLE__
+#include "glow.msl.h"   // (Metal)
+#endif

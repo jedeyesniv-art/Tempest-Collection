@@ -5,3 +5,6 @@ alignas(4) static const unsigned char k_scar_spirv[] = {
 #embed "scar.spv"
 };
 #pragma clang diagnostic pop
+#ifdef __APPLE__
+#include "scar.msl.h"   // (Metal)
+#endif
