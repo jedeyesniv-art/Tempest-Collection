@@ -56,8 +56,8 @@ and a play picture look right (web fill, glow, sparkles, HUD).
 
 `build-mac/tempest`: the same launcher, listing native T2K (NATIVE / TEMPEST 2500; no Jaguar version) and T3K, plus
 MORE LLAMASOFT. Same folder layout as the Windows play folder: the games beside it, game files in `game/`, settings
-in `userdata/` (for a dev build: link the cartridge and disc into `build-mac/game/`; the games look in `game/` and
-beside themselves). Games start with posix_spawn and are watched with waitpid; the game's window takes the front by
+in `userdata/` (for a dev build: link the cartridge, the disc and, for TEMPEST 2500, `VirtualLightMachine.jag` into
+`build-mac/game/`; the games look in `game/` and beside themselves). Games start with posix_spawn and are watched with waitpid; the game's window takes the front by
 itself, and the launcher raises itself again when it quits.
 The Windows code is untouched, fenced with `#ifdef _WIN32`: Steam / Wine / Proton, Space Giraffe, T4K, the TxK PC beta,
 the window juggling, the XInput re-scan, the Steam shortcut button, and the menu's T4K / outside-Steam sections.
