@@ -8,12 +8,16 @@ time: DXIL first, SPIR-V when Direct3D 12 can't start (Linux / ARM handhelds und
   dxc has no SPIR-V output). SDL GPU's Vulkan layout: fragment textures are combined image samplers in set 2
   (binding = slot), uniform buffers in set 3 - every texture tN here has its sampler sN, so a temporary copy of each
   source gets [[vk::combinedImageSampler]][[vk::binding(N, 2)]] on both. Same layout as Frogacuda's Android T3K.
-usage: build_shaders.py [--spirv-only] [path to the SDK's dxc.exe]"""
+- MSL (Metal, macOS: MACOS.md): spirv-cross from each SPIR-V (texture / sampler / buffer index = the SPIR-V binding,
+  which is SDL GPU's slot; entry point main0). <name>.spirv.h includes <name>.msl.h on Apple.
+usage: build_shaders.py [--spirv-only] [path to the SDK's dxc.exe]
+       build_shaders.py --msl-only   (from the committed .spv; needs only spirv-cross, e.g. brew install spirv-cross)"""
 import glob
 import os
 import re
 import subprocess
 import sys
+import shutil
 import tempfile
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
@@ -32,7 +36,7 @@ def find_dxc(args):
 
 def write_header(name, kind, data, source):
     """src/shaders/<name>.dxil or .spv (the bytes) and <name>.<kind>.h, which #embeds them (clang 19+)."""
-    binary = '%s.%s' % (name, 'spv' if kind == 'spirv' else 'dxil')
+    binary = '%s.%s' % (name, {'spirv': 'spv', 'dxil': 'dxil', 'msl': 'msl'}[kind])
     with open(os.path.join(ROOT, 'src', 'shaders', binary), 'wb') as f:
         f.write(data)
     with open(os.path.join(ROOT, 'src', 'shaders', '%s.%s.h' % (name, kind)), 'w', newline='\n') as f:
@@ -41,6 +45,19 @@ def write_header(name, kind, data, source):
         f.write('%sstatic const unsigned char k_%s_%s[] = {\n#embed "%s"\n};\n'
                 % ('alignas(4) ' if kind == 'spirv' else '', name, kind, binary))
         f.write('#pragma clang diagnostic pop\n')
+        if kind == 'spirv':
+            f.write('#ifdef __APPLE__\n#include "%s.msl.h"   // (Metal)\n#endif\n' % name)
+
+
+def write_msl(name, spv):
+    """<name>.msl + .msl.h from a SPIR-V file (spirv-cross)."""
+    tool = shutil.which('spirv-cross')
+    if not tool:
+        sys.exit('spirv-cross not found (brew install spirv-cross)')
+    data = subprocess.run([tool, '--msl', '--msl-version', '20100', '--msl-decoration-binding', spv],
+                          capture_output=True, check=True).stdout
+    write_header(name, 'msl', data, name)
+    print(name, 'MSL', len(data), 'bytes')
 
 
 # Texture2D x : register(tN, space2) / SamplerState y : register(sN, space2), also several on one line.
@@ -54,6 +71,12 @@ def vulkan_source(text):
 
 def main():
     args = sys.argv[1:]
+    if '--msl-only' in args:
+        for spv in sorted(glob.glob(os.path.join(ROOT, 'src', 'shaders', '*.spv'))):
+            name = os.path.basename(spv)[:-len('.spv')]
+            write_header(name, 'spirv', open(spv, 'rb').read(), name)
+            write_msl(name, spv)
+        return
     spirv_only = '--spirv-only' in args
     args = [a for a in args if a != '--spirv-only']
     dxc = None if spirv_only else find_dxc(args)
@@ -78,6 +101,7 @@ def main():
         data = open(out, 'rb').read()
         write_header(name, 'spirv', data, name)
         print(name, 'SPIR-V', len(data), 'bytes')
+        write_msl(name, out)
 
 
 if __name__ == '__main__':

@@ -1,0 +1,48 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct type_Params
+{
+    float4 rect;
+    float4 base;
+    float4 advance;
+    float4 curve;
+};
+
+struct main0_out
+{
+    float4 out_var_SV_Target [[color(0)]];
+};
+
+struct main0_in
+{
+    float2 in_var_TEXCOORD1 [[user(locn1)]];
+};
+
+fragment main0_out main0(main0_in in [[stage_in]], constant type_Params& Params [[buffer(0)]], texture2d<float> tex [[texture(0)]], sampler texSmplr [[sampler(0)]])
+{
+    main0_out out = {};
+    float2 _53 = (((in.in_var_TEXCOORD1 * 65536.0) - float2(32768.0)) - Params.rect.xy) - float2(0.5);
+    float _54 = _53.x;
+    float _55 = _53.y;
+    float2 _75 = Params.base.zw + (Params.curve.zw * _55);
+    float _78 = floor(precise::max(_54, 0.0) * 0.015625);
+    float _79 = 64.0 * _78;
+    float _80 = _54 - _79;
+    float4 _110 = tex.read(uint2(int3(int2(floor(((((Params.base.xy + (Params.advance.xy * _55)) + (((Params.curve.xy * _55) * (_55 - 1.0)) * 0.5)) + ((_75 * _79) + (Params.advance.zw * ((((4096.0 * _78) * (_78 - 1.0)) * 0.5) + (_78 * 2016.0))))) + ((_75 + (Params.advance.zw * _79)) * _80)) + (((Params.advance.zw * _80) * (_80 - 1.0)) * 0.5))) & int2(15), 0).xy), 0);
+    int _114 = int(rint(_110.w * 255.0));
+    int _119;
+    if (_114 >= 128)
+    {
+        _119 = _114 - 256;
+    }
+    else
+    {
+        _119 = _114;
+    }
+    out.out_var_SV_Target = float4(_110.xyz, float(_119) * 0.003905773162841796875);
+    return out;
+}
+

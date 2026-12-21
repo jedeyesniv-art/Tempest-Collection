@@ -23,9 +23,17 @@
 // and its flavour written to sg_helper.txt there before Steam starts it).
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+#ifdef _WIN32
 #define NOMINMAX
 #include <windows.h>
 #include <tlhelp32.h>
+#else   // macOS (MACOS.md): the native games only; started with posix_spawn
+#include <signal.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
+extern char** environ;   // (posix_spawn passes ours on)
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -49,6 +57,13 @@
 #include "vita_pkg.h"
 
 namespace fs = std::filesystem;
+
+// A game program's file name: "t3k" EXE = t3k.exe on Windows, t3k on macOS.
+#ifdef _WIN32
+#define EXE ".exe"
+#else
+#define EXE ""
+#endif
 
 namespace {
 
@@ -144,6 +159,7 @@ struct Game {
 // in VR (OpenXR) by his TxKLauncher - his gift to the project. The launcher credits him and X opens his repo.
 constexpr const char* kFrogacudaTxkRepo = "https://github.com/Frogacuda/TxK-VR-Demo-OpenXR-and-2D-Mod";
 
+#ifdef _WIN32   // ---- Windows only: Steam, Wine / Proton, the Steam games' helpers (up to Lower) ----
 // The program a Steam game runs as (the launcher waits for it to hand it the front and to come back when it quits).
 const wchar_t* SteamExe(const char* app) {
   if (std::strcmp(app, kSteamAppSG) == 0) return L"SpaceGiraffePC.exe";
@@ -557,6 +573,15 @@ const SteamSetup kSetups[] = {
     {kSteamAppSG, "Space Giraffe", "WINEDLLOVERRIDES=\"d3d9=n,b\" %command%", "d3d9", "Space Giraffe helper\\d3d9.dll",
      "sg\\d3d9.dll"},
 };
+#else   // ---- macOS (MACOS.md): no Steam games, Wine or TxK here; what the shared code below still asks ----
+fs::path Utf8Path(const std::string& s) { return fs::path(reinterpret_cast<const char8_t*>(s.c_str())); }
+std::string PathUtf8(const fs::path& p) {
+  const std::u8string u = p.u8string();
+  return std::string(u.begin(), u.end());
+}
+bool UnderWine() { return false; }
+std::vector<fs::path> SteamRoots() { return {}; }
+#endif
 
 std::string Lower(std::string s) {
   for (char& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
@@ -608,6 +633,9 @@ bool TxkPcChosen() { return TxkVersion() != "vita"; }
 // of the stars (needs VirtualLightMachine.jag, mwenge's free build of the published VLM source, in game\).
 std::string T2kVersion() {
   const std::string v = settings::Str("t2k_version", "native");
+#ifndef _WIN32
+  return v == "t2500" ? v : "native";   // (macOS: no Jaguar version)
+#endif
   return v == "native" || v == "t2500" ? v : "jaguar";
 }
 // A key = value from another program's settings file (the PC beta's own: userdata\txkpc_settings.txt, which its
@@ -666,6 +694,7 @@ std::string T81Version(const fs::path& base) {
 // which has no headset); it only passes VR on to a Linux OpenXR runtime, so there one must be set up on the Linux side:
 // the loader's active_runtime.json in the user's config ($XDG_CONFIG_HOME or ~/.config) or the system's (/etc/xdg),
 // seen through Wine's Z: drive. LAUNCHER_FAKE_OPENXR_LINUX=<dir> (tests): that folder stands for the Linux home.
+#ifdef _WIN32
 bool LinuxOpenXrRuntime() {
   std::vector<fs::path> homes;
   if (const char* t = std::getenv("LAUNCHER_FAKE_OPENXR_LINUX")) homes.push_back(t);
@@ -696,6 +725,9 @@ bool OpenXrRuntime() {
   if (!reg) return false;
   return !UnderWine() || LinuxOpenXrRuntime();
 }
+#else
+bool OpenXrRuntime() { return false; }
+#endif
 
 std::vector<std::string> MissingGameFiles(const std::string& id, const fs::path& base, std::string* status) {
   const fs::path dirs[] = {base, base / "game", base.parent_path().parent_path()};
@@ -775,24 +807,29 @@ std::vector<std::string> MissingGameFiles(const std::string& id, const fs::path&
 
 std::vector<Game> MakeGames(const fs::path& base) {
   std::vector<Game> g = {
+#ifdef _WIN32
       {"t81", "TEMPEST", "1981 - ARCADE", "ATARI - DAVE THEURER", Kind::Program, "t81.exe", ""},
       {"t2k", "TEMPEST 2000", "1994 - ATARI JAGUAR", "LLAMASOFT", Kind::Program, "t2k.exe", ""},
       {"t3k", "TEMPEST 3000", "2000 - NUON", "LLAMASOFT", Kind::Program, "t3k.exe", ""},
       {"sg", "SPACE GIRAFFE", "2008 - PC - STEAM", "LLAMASOFT", Kind::Steam, kSteamAppSG, ""},
       {"txk", "TxK", "2014 - PS VITA", "LLAMASOFT", Kind::Program, "txk.exe", ""},
       {"t4k", "TEMPEST 4000", "2018 - PC - STEAM", "LLAMASOFT", Kind::Steam, kSteamAppT4K, ""},
+#else   // macOS (MACOS.md): the native games
+      {"t2k", "TEMPEST 2000", "1994 - ATARI JAGUAR", "LLAMASOFT", Kind::Program, "t2k_native", ""},
+      {"t3k", "TEMPEST 3000", "2000 - NUON", "LLAMASOFT", Kind::Program, "t3k", ""},
+#endif
       {"more", "MORE LLAMASOFT", "JEFF MINTER'S GAMES ON STEAM", "AND OUR OTHER REMASTERED COLLECTIONS", Kind::Promo, "",
        ""},
   };
   const bool txk_pc_there = !FindTxkPc(base).empty();
   for (auto& x : g) {
-    if (std::strcmp(x.id, "t2k") == 0 && fs::exists(base / "t2k_native.exe")) {   // (without it: the Jaguar version)
+    if (std::strcmp(x.id, "t2k") == 0 && fs::exists(base / ("t2k_native" EXE))) {   // (without it: the Jaguar version)
       const std::string v = T2kVersion();
       x.variant = v == "t2500" ? "TEMPEST 2500" : v == "native" ? "NATIVE" : "JAGUAR";
       if (v != "jaguar") {
         x.detail = "1994 - ATARI JAGUAR - NATIVE";
         x.by = "LLAMASOFT - NATIVE PORT BY FROGACUDA AND JEDEYESNIV";
-        x.target = "t2k_native.exe";
+        x.target = "t2k_native" EXE;
       }
       if (v == "t2500") {
         x.title = "TEMPEST 2500, OR SPACE HORSE";   // (owner 2026-12-12)
@@ -846,6 +883,7 @@ std::vector<Game> MakeGames(const fs::path& base) {
       // (keeps help set above, e.g. TEMPEST 2500's VirtualLightMachine.jag, when the game's own files are all there)
       if (auto help = MissingGameFiles(x.id, base, &status); !help.empty()) { x.help = help; x.status = status; }
     }
+#ifdef _WIN32
     else if (x.kind == Kind::Steam) {
       const SteamSetup* su = nullptr;
       for (const auto& s : kSetups)
@@ -886,10 +924,12 @@ std::vector<Game> MakeGames(const fs::path& base) {
         }
       }
     }
+#endif
   }
   return g;
 }
 
+#ifdef _WIN32
 // A process's visible top-level window, if it has one yet.
 HWND FindProcessWindow(DWORD pid) {
   struct Want { DWORD pid; HWND hwnd; } want{pid, nullptr};
@@ -947,6 +987,28 @@ HANDLE StartProgram(const fs::path& exe, const std::wstring& args = L"") {
   CloseHandle(pi.hThread);
   return pi.hProcess;
 }
+#else
+// Starts a game program next to the launcher; returns its process ID (0 on failure). The game's window comes to the
+// front by itself (SDL activates the new app).
+pid_t StartProgram(const fs::path& exe, const std::wstring& args = L"") {
+  std::vector<std::string> words = {exe.string(), "--from-launcher"};
+  std::string word;
+  for (wchar_t c : args) {   // (only ASCII options here: " --t2500")
+    if (c == L' ') {
+      if (!word.empty()) words.push_back(word);
+      word.clear();
+    } else {
+      word += char(c);
+    }
+  }
+  if (!word.empty()) words.push_back(word);
+  std::vector<char*> argv;
+  for (auto& w : words) argv.push_back(w.data());
+  argv.push_back(nullptr);
+  pid_t pid = 0;
+  return posix_spawn(&pid, words[0].c_str(), nullptr, nullptr, argv.data(), environ) == 0 ? pid : 0;
+}
+#endif
 
 // The INFO card's text (X; issue #30): the release's history, then what this collection adds, then its controls.
 // "# HEADING" and "|line" (a tight line) as lview::Entry::card. The pixel font is ASCII only.
@@ -1126,6 +1188,9 @@ bool Missing(const Game& g) {
 // altogether). Owner, 2026-12-12: back from Tempest 4000 the launcher took only the keyboard. So XInput's 4 slots are
 // checked once a second (through Steam's hook, as SDL would), and a slot that comes back restarts SDL's gamepads.
 void RedetectReturnedPads() {
+#ifndef _WIN32
+  return;   // (Steam Input's XInput pad: Windows only)
+#else
   using CapsFn = DWORD(WINAPI*)(DWORD, DWORD, void*);
   static CapsFn caps = [] {
     HMODULE x = LoadLibraryW(L"xinput1_4.dll");
@@ -1154,6 +1219,7 @@ void RedetectReturnedPads() {
       if (!SDL_GetGamepadFromID(ids[k])) SDL_OpenGamepad(ids[k]);
     SDL_free(ids);
   }
+#endif
 }
 
 // The first open pad (the settings menu reads its held buttons).
@@ -1233,7 +1299,9 @@ int main(int argc, char** argv) {
                  job.error.c_str());
     return job.ok ? 0 : 1;
   }
+#ifdef _WIN32
   SetProcessDPIAware();
+#endif
   // The Deck: the pad must reach the launcher after a Steam game even before it has input focus (see bg_ok).
   if (UnderWine()) SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
@@ -1285,7 +1353,11 @@ int main(int argc, char** argv) {
   }
   if (select_arg >= 0 && select_arg < int(games.size())) sel = select_arg;
   std::string message;
+#ifdef _WIN32
   HANDLE child = nullptr;
+#else
+  pid_t child = 0;   // (a running game's process)
+#endif
   uint64_t child_started = 0, child_first_push = 0;
   int child_pushed = 0;        // times the game's window was brought to the front
   std::string starting;        // "Starting TxK..." shown underneath while the game loads
@@ -1332,6 +1404,7 @@ int main(int argc, char** argv) {
       message = std::string(g.title) + ": " + g.status;
       return;
     }
+#ifdef _WIN32
     if (g.kind == Kind::Steam && !g.exe.empty()) {   // from elsewhere: the helper next to it, then run it ourselves
       const bool sg = std::strcmp(g.target, kSteamAppSG) == 0;
       const std::string err = sg ? PrepareSpaceGiraffe(base, settings::Str("sg_flavour", "acid"), g.exe)
@@ -1498,6 +1571,7 @@ int main(int argc, char** argv) {
       child_pushed = 0;
       return;
     }
+#endif
     if (std::getenv("LAUNCHER_DRY_URL")) {   // tests: don't really start it (2026-12-08: one started t2k_native.exe)
       std::fprintf(stderr, "launcher: would run %s --from-launcher%ls\n", PathUtf8(base / g.target).c_str(), g.args.c_str());
       return;
@@ -1515,9 +1589,13 @@ int main(int argc, char** argv) {
     child_pushed = 0;
   };
   // ---- Steam: add the collection (Y) / its library art ----
+#ifdef _WIN32
   wchar_t self_buf[MAX_PATH] = {};
   GetModuleFileNameW(nullptr, self_buf, MAX_PATH);
   const fs::path self_exe(self_buf);
+#else
+  const fs::path self_exe = base / "tempest";   // (no Steam shortcut on macOS: SteamRoots() is empty)
+#endif
   // ---- MORE LLAMASOFT: the list (A on its panel), A on a row opens the page ----
   bool more_open = false;
   int more_sel = 0;
@@ -1581,6 +1659,7 @@ int main(int argc, char** argv) {
       message = "add TempestCollection.exe to Steam in desktop mode";
       return;
     }
+#ifdef _WIN32
     const fs::path steam_exe = SteamExePath();
     bool reopen = false;
     HANDLE running_steam = std::getenv("LAUNCHER_STEAM_NOT_RUNNING") ? nullptr : FindProcess(L"steam.exe");   // (tests)
@@ -1615,6 +1694,7 @@ int main(int argc, char** argv) {
     if (reopen && !steam_exe.empty()) RunDetached(steam_exe, L"");
     message = err.empty() ? "added to Steam as Tempest Collection" : err;
     refresh_steam();
+#endif
   };
 
   int pending = -1;   // a game to start once the start warp has played
@@ -1722,9 +1802,14 @@ int main(int argc, char** argv) {
   auto variant = [&](int d) {
     if (std::strcmp(games[sel].id, "t2k") == 0 && !games[sel].variant.empty()) {   // Jaguar / native
       // Jaguar / native / TEMPEST 2500 (below native)
+#ifdef _WIN32
       const char* const versions[] = {"jaguar", "native", "t2500"};
+#else
+      const char* const versions[] = {"native", "t2500"};   // (macOS: no Jaguar version)
+#endif
+      const int n = int(std::size(versions));
       const int at = int(std::find(std::begin(versions), std::end(versions), T2kVersion()) - std::begin(versions));
-      settings::Save("t2k_version", versions[((at + (d < 0 ? -1 : 1)) % 3 + 3) % 3]);
+      settings::Save("t2k_version", versions[((at + (d < 0 ? -1 : 1)) % n + n) % n]);
       reload_games();
       message.clear();
       return;
@@ -1778,6 +1863,7 @@ int main(int argc, char** argv) {
     p.Button("Ask about the disc again on start", kAskDiscAgain)->when = [&] {
       return disc_iso && (settings::Num("t3k_offer_compress", 1) == 0 || settings::Num("t3k_offer_delete", 1) == 0);
     };
+#ifdef _WIN32
     p.Header("TEMPEST 4000");   // (its helper reads them at the game's start: t4k_helper.txt)
     p.Choice("Skip the Atari video", "t4k_skip_intro", {"0", "1"}, {"Off", "On"});
     // A USB spinner / trackball / mouse turns the claw, with the pad. Mouse buttons: left fire, right jump, middle
@@ -1804,6 +1890,7 @@ int main(int argc, char** argv) {
     p.Button("  Space Giraffe: use Steam's again", kSteamSG)->when = [] { return !settings::Str("sg_exe", "").empty(); };
     p.Button("Tempest 4000: choose its program (.exe)", kPickT4K, true);
     p.Button("  Tempest 4000: use Steam's again", kSteamT4K)->when = [] { return !settings::Str("t4k_exe", "").empty(); };
+#endif
     p.Header("");
     p.ResetAll();
     p.Button("Quit the collection", menu::kQuit, true);
@@ -1847,8 +1934,15 @@ int main(int argc, char** argv) {
     steam_button();
     std::fprintf(stderr, "launcher: steam button: %s\n", message.c_str());
   }
+#ifdef _WIN32
   HWND me = static_cast<HWND>(
       SDL_GetPointerProperty(SDL_GetWindowProperties(win), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+  auto have_front = [&] { return GetForegroundWindow() == me; };
+  auto take_front = [&] { return ForceForeground(me); };
+#else
+  auto have_front = [&] { return (SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS) != 0; };
+  auto take_front = [&] { return SDL_RaiseWindow(win); };
+#endif
   // After a game exits: keep taking the front back for a few seconds (Steam raises its own window just after its
   // game closes), until we have held it for a moment.
   uint64_t reclaim_until = 0, reclaim_last = 0, front_since = 0;
@@ -1862,17 +1956,38 @@ int main(int argc, char** argv) {
       const uint64_t now = SDL_GetTicksNS();
       if (now > reclaim_until) {
         reclaim_until = 0;
-      } else if (GetForegroundWindow() == me) {
+      } else if (have_front()) {
         if (!front_since) front_since = now;
         else if (now - front_since > 1500000000ull) reclaim_until = 0;   // held: done
       } else if (now - reclaim_last > 250000000ull) {
         front_since = 0;
         reclaim_last = now;
         SDL_RaiseWindow(win);
-        const bool ok = ForceForeground(me);
+        const bool ok = take_front();
         if (autostart >= 0) std::fprintf(stderr, "launcher: taking the front back: %s\n", ok ? "ok" : "refused");
       }
     }
+#ifndef _WIN32
+    if (child) {   // a game is running on top (it took the front itself): wait for it, then come back
+      int status = 0;
+      const pid_t r = waitpid(child, &status, WNOHANG);
+      if (r == child || r < 0) {
+        child = 0;
+        starting.clear();
+        reload_games();
+        SDL_RaiseWindow(win);
+        reclaim_front();
+        ignore_until = SDL_GetTicksNS() + 400000000ull;
+      } else {
+        SDL_Delay(50);
+      }
+      SDL_Event e;
+      while (SDL_PollEvent(&e)) {
+        if (e.type == SDL_EVENT_GAMEPAD_ADDED) SDL_OpenGamepad(e.gdevice.which);
+      }
+      continue;
+    }
+#else
     if (steam_wait && !child) {   // Steam is starting a game: wait for its program (60 s; Esc gives up)
       SDL_Delay(100);
       bool give_up = SDL_GetTicksNS() - steam_wait_start > 60000000000ull;
@@ -1990,6 +2105,7 @@ int main(int argc, char** argv) {
         if (autostart >= 0) std::fprintf(stderr, "launcher: Steam game never seen - not watched\n");
       }
     }
+#endif
     // Input is ours when the window has focus, or (the Deck) when no Steam game may be running.
     const bool focused = (SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS) != 0;
     const bool pad_ours = !(deck_exe && deck_seen) && (focused || bg_ok);
@@ -2116,6 +2232,7 @@ int main(int argc, char** argv) {
         }
         case kCompressDisc: ask_from_menu(Ask::Compress); break;
         case kDeleteIso: ask_from_menu(Ask::Delete); break;
+#ifdef _WIN32
         case kPickSG:
         case kPickT4K: {
           const char* app = action == kPickSG ? kSteamAppSG : kSteamAppT4K;
@@ -2143,6 +2260,7 @@ int main(int argc, char** argv) {
           menu::Toast(std::string(action == kSteamSG ? "Space Giraffe" : "Tempest 4000") + " starts in Steam again",
                       SDL_GetTicksNS());
           break;
+#endif
         case kAskDiscAgain:
           settings::Save("t3k_offer_compress", "1");
           settings::Save("t3k_offer_delete", "1");
@@ -2163,6 +2281,7 @@ int main(int argc, char** argv) {
           path = g_pick.path;
         }
       }
+#ifdef _WIN32
       if (!path.empty()) {
         settings::Save(OwnExeKey(app.c_str()), path);
         reload_games();
@@ -2173,6 +2292,7 @@ int main(int argc, char** argv) {
         if (_wcsicmp(Utf8Path(path).filename().c_str(), expect) != 0)
           message += " - its usual program is " + PathUtf8(fs::path(expect));
       }
+#endif
     }
     if (ask == Ask::Compressing && job && job->phase == 3) {   // the compression finished
       job->worker.join();

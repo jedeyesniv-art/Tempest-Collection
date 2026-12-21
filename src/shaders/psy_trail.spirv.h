@@ -5,3 +5,6 @@ alignas(4) static const unsigned char k_psy_trail_spirv[] = {
 #embed "psy_trail.spv"
 };
 #pragma clang diagnostic pop
+#ifdef __APPLE__
+#include "psy_trail.msl.h"   // (Metal)
+#endif

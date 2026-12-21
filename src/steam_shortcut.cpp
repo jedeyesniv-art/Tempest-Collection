@@ -5,6 +5,11 @@
 #include <cstdio>
 #include <cstring>
 #include <system_error>
+#ifndef _WIN32   // (macOS builds the launcher too: paths are UTF-8 there)
+#include <strings.h>
+#define _stricmp strcasecmp
+static FILE* _wfopen(const char* path, const wchar_t* mode) { return std::fopen(path, mode[0] == L'w' ? "wb" : "rb"); }
+#endif
 
 namespace fs = std::filesystem;
 

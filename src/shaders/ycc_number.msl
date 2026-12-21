@@ -1,0 +1,101 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct type_Params
+{
+    float4 params[7];
+};
+
+struct main0_out
+{
+    float4 out_var_SV_Target [[color(0)]];
+};
+
+struct main0_in
+{
+    float2 in_var_TEXCOORD1 [[user(locn1)]];
+};
+
+fragment main0_out main0(main0_in in [[stage_in]], constant type_Params& Params [[buffer(0)]], texture2d<float> atlas [[texture(0)]], sampler atlasSmplr [[sampler(0)]])
+{
+    main0_out out = {};
+    float2 _70 = float2(Params.params[6].y, Params.params[6].z);
+    float2 _72 = (in.in_var_TEXCOORD1 * _70) - float2(0.5);
+    float2 _73 = floor(_72);
+    float2 _74 = fract(_72);
+    float2 _75 = _70 - float2(1.0);
+    float2 _76 = fast::clamp(_73, float2(0.0), _75);
+    float2 _78 = fast::clamp(_73 + float2(1.0), float2(0.0), _75);
+    float2 _85 = float2(Params.params[5].x, Params.params[5].y);
+    float2 _88 = _85 - float2(1.0);
+    float2 _89 = fast::clamp((((_76 + float2(0.5)) / _70) * _85) - float2(0.5), float2(0.0), _88);
+    float _90 = _89.x;
+    float _91 = _89.y;
+    float _101 = (0.5 * _91) * (_91 - 1.0);
+    float _113 = (0.5 * _90) * (_90 - 1.0);
+    float2 _139 = float2((Params.params[0].x + (((_91 * Params.params[3].x) + (_101 * Params.params[3].z)) * 0.00390625)) + (((_90 * Params.params[1].x) + (_113 * Params.params[1].z)) * 0.00390625), (Params.params[0].y + (((_91 * Params.params[3].y) + (_101 * Params.params[3].w)) * 0.00390625)) + (((_90 * Params.params[1].y) + (_113 * Params.params[1].w)) * 0.00390625)) * float2(1.52587890625e-05);
+    int2 _141 = int2(floor(_139));
+    float2 _142 = fract(_139);
+    float4 _179 = float4(_142.x);
+    float4 _185 = mix(mix(atlas.read(uint2(int3(_141 & int2(15), 0).xy), 0), atlas.read(uint2(int3((_141 + int2(1, 0)) & int2(15), 0).xy), 0), _179), mix(atlas.read(uint2(int3((_141 + int2(0, 1)) & int2(15), 0).xy), 0), atlas.read(uint2(int3((_141 + int2(1)) & int2(15), 0).xy), 0), _179), float4(_142.y)) * 255.0;
+    float2 _241 = float2(((Params.params[0].z + (((_91 * Params.params[4].x) + (_101 * Params.params[4].z)) * 0.00390625)) + (((_90 * Params.params[2].x) + (_113 * Params.params[2].z)) * 0.00390625)) + ((Params.params[5].z * (_185.y - 128.0)) * 4.0), ((Params.params[0].w + (((_91 * Params.params[4].y) + (_101 * Params.params[4].w)) * 0.00390625)) + (((_90 * Params.params[2].y) + (_113 * Params.params[2].w)) * 0.00390625)) + ((Params.params[5].w * (_185.z - 128.0)) * 4.0)) * float2(1.52587890625e-05);
+    int2 _243 = int2(floor(_241));
+    float2 _244 = fract(_241);
+    float4 _285 = float4(_244.x);
+    float _301 = fast::clamp(_185.w * Params.params[6].x, 0.0, 1.0);
+    float3 _302 = (floor(fast::clamp((mix(mix(atlas.read(uint2(int3((_243 & int2(15)) + int2(16, 0), 0).xy), 0), atlas.read(uint2(int3(((_243 + int2(1, 0)) & int2(15)) + int2(16, 0), 0).xy), 0), _285), mix(atlas.read(uint2(int3(((_243 + int2(0, 1)) & int2(15)) + int2(16, 0), 0).xy), 0), atlas.read(uint2(int3(((_243 + int2(1)) & int2(15)) + int2(16, 0), 0).xy), 0), _285), float4(_244.y)) * 255.0).xyz, float3(0.0), float3(255.0)) + float3(0.5)) * float3(0.0039215688593685626983642578125)) * _301;
+    float2 _318 = fast::clamp((((float2(_78.x, _76.y) + float2(0.5)) / _70) * _85) - float2(0.5), float2(0.0), _88);
+    float _319 = _318.x;
+    float _320 = _318.y;
+    float _324 = (0.5 * _320) * (_320 - 1.0);
+    float _332 = (0.5 * _319) * (_319 - 1.0);
+    float2 _348 = float2((Params.params[0].x + (((_320 * Params.params[3].x) + (_324 * Params.params[3].z)) * 0.00390625)) + (((_319 * Params.params[1].x) + (_332 * Params.params[1].z)) * 0.00390625), (Params.params[0].y + (((_320 * Params.params[3].y) + (_324 * Params.params[3].w)) * 0.00390625)) + (((_319 * Params.params[1].y) + (_332 * Params.params[1].w)) * 0.00390625)) * float2(1.52587890625e-05);
+    int2 _350 = int2(floor(_348));
+    float2 _351 = fract(_348);
+    float4 _388 = float4(_351.x);
+    float4 _394 = mix(mix(atlas.read(uint2(int3(_350 & int2(15), 0).xy), 0), atlas.read(uint2(int3((_350 + int2(1, 0)) & int2(15), 0).xy), 0), _388), mix(atlas.read(uint2(int3((_350 + int2(0, 1)) & int2(15), 0).xy), 0), atlas.read(uint2(int3((_350 + int2(1)) & int2(15), 0).xy), 0), _388), float4(_351.y)) * 255.0;
+    float2 _426 = float2(((Params.params[0].z + (((_320 * Params.params[4].x) + (_324 * Params.params[4].z)) * 0.00390625)) + (((_319 * Params.params[2].x) + (_332 * Params.params[2].z)) * 0.00390625)) + ((Params.params[5].z * (_394.y - 128.0)) * 4.0), ((Params.params[0].w + (((_320 * Params.params[4].y) + (_324 * Params.params[4].w)) * 0.00390625)) + (((_319 * Params.params[2].y) + (_332 * Params.params[2].w)) * 0.00390625)) + ((Params.params[5].w * (_394.z - 128.0)) * 4.0)) * float2(1.52587890625e-05);
+    int2 _428 = int2(floor(_426));
+    float2 _429 = fract(_426);
+    float4 _470 = float4(_429.x);
+    float _484 = fast::clamp(_394.w * Params.params[6].x, 0.0, 1.0);
+    float3 _485 = (floor(fast::clamp((mix(mix(atlas.read(uint2(int3((_428 & int2(15)) + int2(16, 0), 0).xy), 0), atlas.read(uint2(int3(((_428 + int2(1, 0)) & int2(15)) + int2(16, 0), 0).xy), 0), _470), mix(atlas.read(uint2(int3(((_428 + int2(0, 1)) & int2(15)) + int2(16, 0), 0).xy), 0), atlas.read(uint2(int3(((_428 + int2(1)) & int2(15)) + int2(16, 0), 0).xy), 0), _470), float4(_429.y)) * 255.0).xyz, float3(0.0), float3(255.0)) + float3(0.5)) * float3(0.0039215688593685626983642578125)) * _484;
+    float2 _501 = fast::clamp((((float2(_76.x, _78.y) + float2(0.5)) / _70) * _85) - float2(0.5), float2(0.0), _88);
+    float _502 = _501.x;
+    float _503 = _501.y;
+    float _507 = (0.5 * _503) * (_503 - 1.0);
+    float _515 = (0.5 * _502) * (_502 - 1.0);
+    float2 _531 = float2((Params.params[0].x + (((_503 * Params.params[3].x) + (_507 * Params.params[3].z)) * 0.00390625)) + (((_502 * Params.params[1].x) + (_515 * Params.params[1].z)) * 0.00390625), (Params.params[0].y + (((_503 * Params.params[3].y) + (_507 * Params.params[3].w)) * 0.00390625)) + (((_502 * Params.params[1].y) + (_515 * Params.params[1].w)) * 0.00390625)) * float2(1.52587890625e-05);
+    int2 _533 = int2(floor(_531));
+    float2 _534 = fract(_531);
+    float4 _571 = float4(_534.x);
+    float4 _577 = mix(mix(atlas.read(uint2(int3(_533 & int2(15), 0).xy), 0), atlas.read(uint2(int3((_533 + int2(1, 0)) & int2(15), 0).xy), 0), _571), mix(atlas.read(uint2(int3((_533 + int2(0, 1)) & int2(15), 0).xy), 0), atlas.read(uint2(int3((_533 + int2(1)) & int2(15), 0).xy), 0), _571), float4(_534.y)) * 255.0;
+    float2 _609 = float2(((Params.params[0].z + (((_503 * Params.params[4].x) + (_507 * Params.params[4].z)) * 0.00390625)) + (((_502 * Params.params[2].x) + (_515 * Params.params[2].z)) * 0.00390625)) + ((Params.params[5].z * (_577.y - 128.0)) * 4.0), ((Params.params[0].w + (((_503 * Params.params[4].y) + (_507 * Params.params[4].w)) * 0.00390625)) + (((_502 * Params.params[2].y) + (_515 * Params.params[2].w)) * 0.00390625)) + ((Params.params[5].w * (_577.z - 128.0)) * 4.0)) * float2(1.52587890625e-05);
+    int2 _611 = int2(floor(_609));
+    float2 _612 = fract(_609);
+    float4 _653 = float4(_612.x);
+    float _667 = fast::clamp(_577.w * Params.params[6].x, 0.0, 1.0);
+    float3 _668 = (floor(fast::clamp((mix(mix(atlas.read(uint2(int3((_611 & int2(15)) + int2(16, 0), 0).xy), 0), atlas.read(uint2(int3(((_611 + int2(1, 0)) & int2(15)) + int2(16, 0), 0).xy), 0), _653), mix(atlas.read(uint2(int3(((_611 + int2(0, 1)) & int2(15)) + int2(16, 0), 0).xy), 0), atlas.read(uint2(int3(((_611 + int2(1)) & int2(15)) + int2(16, 0), 0).xy), 0), _653), float4(_612.y)) * 255.0).xyz, float3(0.0), float3(255.0)) + float3(0.5)) * float3(0.0039215688593685626983642578125)) * _667;
+    float2 _681 = fast::clamp((((_78 + float2(0.5)) / _70) * _85) - float2(0.5), float2(0.0), _88);
+    float _682 = _681.x;
+    float _683 = _681.y;
+    float _687 = (0.5 * _683) * (_683 - 1.0);
+    float _695 = (0.5 * _682) * (_682 - 1.0);
+    float2 _711 = float2((Params.params[0].x + (((_683 * Params.params[3].x) + (_687 * Params.params[3].z)) * 0.00390625)) + (((_682 * Params.params[1].x) + (_695 * Params.params[1].z)) * 0.00390625), (Params.params[0].y + (((_683 * Params.params[3].y) + (_687 * Params.params[3].w)) * 0.00390625)) + (((_682 * Params.params[1].y) + (_695 * Params.params[1].w)) * 0.00390625)) * float2(1.52587890625e-05);
+    int2 _713 = int2(floor(_711));
+    float2 _714 = fract(_711);
+    float4 _751 = float4(_714.x);
+    float4 _757 = mix(mix(atlas.read(uint2(int3(_713 & int2(15), 0).xy), 0), atlas.read(uint2(int3((_713 + int2(1, 0)) & int2(15), 0).xy), 0), _751), mix(atlas.read(uint2(int3((_713 + int2(0, 1)) & int2(15), 0).xy), 0), atlas.read(uint2(int3((_713 + int2(1)) & int2(15), 0).xy), 0), _751), float4(_714.y)) * 255.0;
+    float2 _789 = float2(((Params.params[0].z + (((_683 * Params.params[4].x) + (_687 * Params.params[4].z)) * 0.00390625)) + (((_682 * Params.params[2].x) + (_695 * Params.params[2].z)) * 0.00390625)) + ((Params.params[5].z * (_757.y - 128.0)) * 4.0), ((Params.params[0].w + (((_683 * Params.params[4].y) + (_687 * Params.params[4].w)) * 0.00390625)) + (((_682 * Params.params[2].y) + (_695 * Params.params[2].w)) * 0.00390625)) + ((Params.params[5].w * (_757.z - 128.0)) * 4.0)) * float2(1.52587890625e-05);
+    int2 _791 = int2(floor(_789));
+    float2 _792 = fract(_789);
+    float4 _833 = float4(_792.x);
+    float _847 = fast::clamp(_757.w * Params.params[6].x, 0.0, 1.0);
+    float3 _848 = (floor(fast::clamp((mix(mix(atlas.read(uint2(int3((_791 & int2(15)) + int2(16, 0), 0).xy), 0), atlas.read(uint2(int3(((_791 + int2(1, 0)) & int2(15)) + int2(16, 0), 0).xy), 0), _833), mix(atlas.read(uint2(int3(((_791 + int2(0, 1)) & int2(15)) + int2(16, 0), 0).xy), 0), atlas.read(uint2(int3(((_791 + int2(1)) & int2(15)) + int2(16, 0), 0).xy), 0), _833), float4(_792.y)) * 255.0).xyz, float3(0.0), float3(255.0)) + float3(0.5)) * float3(0.0039215688593685626983642578125)) * _847;
+    float4 _858 = float4(_74.x);
+    out.out_var_SV_Target = mix(mix(floor((float4(_302, _301) * 255.0) + float4(0.5)) * float4(0.0039215688593685626983642578125), floor((float4(_485, _484) * 255.0) + float4(0.5)) * float4(0.0039215688593685626983642578125), _858), mix(floor((float4(_668, _667) * 255.0) + float4(0.5)) * float4(0.0039215688593685626983642578125), floor((float4(_848, _847) * 255.0) + float4(0.5)) * float4(0.0039215688593685626983642578125), _858), float4(_74.y));
+    return out;
+}
+
