@@ -238,7 +238,7 @@ flavour into sg_helper.txt there. The helper then:
   - answers the language (English) and flavour windows,
   - shows the game as a borderless window covering the screen, at the desktop's resolution, one frame per refresh,
   - gives the pad a 20% stick deadzone (the game sets none, so its menus jump at the slightest touch).
-Other settings in sg_helper.txt (key = value): borderless, vsync, max_fps (e.g. 60), stick_deadzone (percent),
+Other settings in sg_helper.txt (key = value): borderless, vsync, max_fps (60; 0 = no limit, but above 60 the game runs too fast), stick_deadzone (percent),
 dpi_aware, input_log. Hold Shift while the game starts to get its own windows. Log: sg_helper.log next to the game.
 
 STEAM DECK: the launcher finds the game there too (through the Steam folder Steam gives Proton games) and copies the

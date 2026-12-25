@@ -31,6 +31,7 @@ struct Window : CartridgeOutput {
     bool enhanced_graphics() const override{return gpu_frames();}
     void open_windows_renderer(ID3D11Device* display){
         gpu_timer::Init(display);   // (collection) T2KN_GPU_TIMES
+        t2k_shaders::Prepare(display);   // (collection) every shader ready before the first picture (shader_compiler.h)
         shared_renderer=triangles.use_display_device(display);
         if(shared_renderer){feedback.use_display_device(display);return;}
         // A display backend can present frames without lending us its D3D context.

@@ -64,6 +64,7 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   tempest.zip (MAME, merged set), game\PCSB00494 (TxK), vita_firmware\.
 
 ## Build / test
+- After changing a native T2K shader: `python -I tools/t2kn_shaders.py` (they are built into the exe).
 - `build.bat` (clang + Ninja in the VS 18 env) -> build\ (tempest.exe, t2k.exe, t3k.exe, t81.exe, txk.exe + tests).
   Cores: tools\build_nuance.bat, tools\build_vita3k.bat, tools/build_mame.sh, tools\build_sg_helper.bat,
   tools\build_t4k_helper.bat, tools\build_txkpc_helper.bat (TxK PC beta menu DLL, 32-bit); shaders: tools/build_shaders.py --spirv-only (HLSL -> src/shaders/<name>.spv + a <name>.spirv.h that #embeds it; SPIR-V needs the DXC release in third_party\dxc; without --spirv-only also <name>.dxil (stripped) + .dxil.h with the SDK's dxc). .gitattributes keeps .dxil / .spv binary.
@@ -79,6 +80,9 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
 ## Where we are (2026-12-11)
+- 2026-12-25, UNRELEASED: the Llamasoft Museum's fixes to these programs brought over (TxK's pace on the Deck, native
+  T2K's built-in shaders, T4K / SG helpers, TxK PC states: NOTES.md "Fixes brought over from the Llamasoft Museum").
+  Play folder NOT refreshed with them yet.
 - Released: **v2.0.8 (2026-12-16)** (native T2K Deck performance, issue #44: late pictures skipped, HUD page settles,
   bonus draws batched, own picture scanned only when shown, RAM copies by changed blocks, preview exports once a step,
   settings::NumOften; zip TempestCollection-v2.0.8.zip). Play folder: t2k_native = the release build (other exes = 2.0.7).

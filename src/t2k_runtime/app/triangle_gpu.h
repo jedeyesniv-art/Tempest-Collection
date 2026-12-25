@@ -1206,7 +1206,7 @@ float4 pixel(float4 pos:SV_Position):SV_Target{
     }
     Ptr<ID3D11RenderTargetView> polygon_target_;
     Ptr<ID3D11ShaderResourceView> polygon_texture_;
-    Ptr<ID3D11PixelShader> polygon_copy_;
+    Ptr<ID3D11PixelShader> polygon_copy_,polygon_copies_[2];   // (collection) [single, multisampled] made once each
     Ptr<ID3D11Buffer> polygon_scale_;
     unsigned polygon_width_=0,polygon_height_=0,polygon_samples_=0;
     bool native_polygon_target(unsigned w,unsigned h,unsigned samples){
@@ -1233,11 +1233,13 @@ float4 pixel(float4 pos:SV_Position):SV_Target{
         polygon_target_=std::move(target);polygon_texture_=std::move(srv);polygon_width_=w;polygon_height_=h;
         polygon_samples_=samples;
         const char* shader=samples>1?multi:single;
-        polygon_copy_.Reset();polygon_scale_.Reset();
-        return init_emissive_blend() && fullscreen_vertex() &&
-            SUCCEEDED(device_->CreateBuffer(&buffer,nullptr,&polygon_scale_)) &&
-            SUCCEEDED(D3DCompile(shader,std::char_traits<char>::length(shader),nullptr,nullptr,nullptr,"main","ps_5_0",0,0,&code,nullptr)) &&
-            SUCCEEDED(device_->CreatePixelShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&polygon_copy_));
+        polygon_copy_.Reset();
+        auto& made=polygon_copies_[samples>1];
+        if(!init_emissive_blend() || !fullscreen_vertex() ||
+           (!polygon_scale_ && FAILED(device_->CreateBuffer(&buffer,nullptr,&polygon_scale_))) ||
+           (!made && (FAILED(D3DCompile(shader,std::char_traits<char>::length(shader),nullptr,nullptr,nullptr,"main","ps_5_0",0,0,&code,nullptr)) ||
+                      FAILED(device_->CreatePixelShader(code->GetBufferPointer(),code->GetBufferSize(),nullptr,&made)))))return false;
+        polygon_copy_=made;return true;
     }
     bool draw(Page& page,std::span<const tempest2000::WebTriangle> triangles,std::span<const tempest2000::Photon> stars,
               std::span<const tempest2000::WebBeam> beams,unsigned scale,float horizontal){

@@ -51,6 +51,8 @@ struct Perf {
   bool on = false;
   bool read_back = false;   // this RunFrame filled LastFrame's pixels
   uint64_t run_ns = 0, gpu_wait_ns = 0, copy_ns = 0;
+  bool time_gpu = false;    // time each RunFrame's drawing on the GPU (timer queries, never waited for)
+  int64_t gpu_ns = -1;      // the newest finished one: from its first to its last draw; -1 = none since the last RunFrame
 };
 Perf& FramePerf();
 // A GL core's picture without a copy through the CPU (txk's window). With readback off, LastFrame keeps only the

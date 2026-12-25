@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <cmath>
 #include <cstdint>
 #include <cwchar>
@@ -35,11 +36,60 @@ FILE* g_log = nullptr;
 
 void Log(const char* fmt, ...) {
   if (!g_log) return;
+  static const ULONGLONG since = GetTickCount64();
+  std::fprintf(g_log, "%7.2f ", double(GetTickCount64() - since) / 1000.0);
   va_list ap;
   va_start(ap, fmt);
   std::vfprintf(g_log, fmt, ap);
   va_end(ap);
   std::fflush(g_log);
+}
+
+// A CRASH IN THE LOG (2026-12-23: the game went mid-play on the Deck and nothing said how): what, where, the registers
+// and the stack's words that point into the game's own code (its callers), as offsets from where the exe is loaded.
+// First chance: a fault the game handles is logged too, so the last lines count. The first eight only.
+LONG CALLBACK CrashLog(EXCEPTION_POINTERS* ep) {
+  const EXCEPTION_RECORD& r = *ep->ExceptionRecord;
+  switch (r.ExceptionCode) {
+    case EXCEPTION_ACCESS_VIOLATION: case EXCEPTION_IN_PAGE_ERROR: case EXCEPTION_ILLEGAL_INSTRUCTION:
+    case EXCEPTION_PRIV_INSTRUCTION: case EXCEPTION_INT_DIVIDE_BY_ZERO: case EXCEPTION_STACK_OVERFLOW:
+    case 0xC0000374:   // (the heap found damaged)
+    case 0xE06D7363:   // (a C++ exception)
+      break;
+    default: return EXCEPTION_CONTINUE_SEARCH;
+  }
+  static volatile LONG told = 0;
+  if (InterlockedIncrement(&told) > 8) return EXCEPTION_CONTINUE_SEARCH;
+  HMODULE mod = nullptr;
+  char name[MAX_PATH] = "?";
+  GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                     static_cast<LPCSTR>(r.ExceptionAddress), &mod);
+  if (mod) GetModuleFileNameA(mod, name, sizeof name);
+  const char* file = std::strrchr(name, '\\');
+  Log("CRASH %08lx at %p (%s + %lx), thread %lu\n", r.ExceptionCode, r.ExceptionAddress, file ? file + 1 : name,
+      mod ? DWORD(ULONG_PTR(r.ExceptionAddress) - ULONG_PTR(mod)) : 0, GetCurrentThreadId());
+  if (r.ExceptionCode == EXCEPTION_ACCESS_VIOLATION && r.NumberParameters >= 2)
+    Log("  %s %08lx\n", r.ExceptionInformation[0] == 1 ? "writing" : r.ExceptionInformation[0] == 8 ? "running" : "reading",
+        DWORD(r.ExceptionInformation[1]));
+  const CONTEXT& c = *ep->ContextRecord;
+  Log("  eax %08lx ebx %08lx ecx %08lx edx %08lx esi %08lx edi %08lx ebp %08lx esp %08lx\n", c.Eax, c.Ebx, c.Ecx, c.Edx,
+      c.Esi, c.Edi, c.Ebp, c.Esp);
+  if (r.ExceptionCode == EXCEPTION_STACK_OVERFLOW) return EXCEPTION_CONTINUE_SEARCH;   // (no room for more)
+  auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+  auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+  const DWORD lo = DWORD(ULONG_PTR(base)) + nt->OptionalHeader.BaseOfCode, hi = lo + nt->OptionalHeader.SizeOfCode;
+  const DWORD end = DWORD(ULONG_PTR(reinterpret_cast<NT_TIB*>(NtCurrentTeb())->StackBase));
+  char line[400] = "";
+  size_t at = 0;
+  int found = 0;
+  for (DWORD p = c.Esp & ~3u; p + 4 <= end && p < c.Esp + 0x4000 && found < 32; p += 4) {
+    const DWORD v = *reinterpret_cast<const DWORD*>(ULONG_PTR(p));
+    if (v < lo || v >= hi) continue;
+    at += size_t(std::snprintf(line + at, sizeof line - at, " %lx", v - DWORD(ULONG_PTR(base))));
+    ++found;
+  }
+  Log("  the stack, in the game's code:%s\n", line);
+  return EXCEPTION_CONTINUE_SEARCH;
 }
 
 FARPROC Real(const char* name) {
@@ -1125,13 +1175,63 @@ DWORD WINAPI XInputGetKeystroke(DWORD user, DWORD reserved, void* key) {
 
 }  // extern "C"
 
+// UNDER PROTON (the Steam Deck) Steam starts the Win10 build, whose music is xWMA only: silent there. The Win7-8 build
+// beside it has the same music as WAVs. It took a launch option that swapped the folder; now the Win10 build, as it
+// loads us, starts the other one and stays until it ends (Proton closes everything when the program it started ends).
+// True: that was done and the game has ended. (T4K_TEST_WINE=1: as under Wine, for tests.)
+bool RanOtherBuild(DWORD* code) {
+  if (!GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") && !std::getenv("T4K_TEST_WINE")) return false;
+  wchar_t exe[MAX_PATH] = {};
+  const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
+  if (!n || n >= MAX_PATH) return false;
+  wchar_t* name = wcsrchr(exe, L'\\');
+  if (!name) return false;
+  *name++ = 0;
+  wchar_t* folder = wcsrchr(exe, L'\\');
+  if (!folder || _wcsicmp(folder + 1, L"Win10") != 0) return false;
+  *folder = 0;
+  const std::wstring dir = std::wstring(exe) + L"\\Win7-8", other = dir + L"\\" + name;
+  if (GetFileAttributesW(other.c_str()) == INVALID_FILE_ATTRIBUTES ||
+      GetFileAttributesW((dir + L"\\Assets\\Sounds\\Tracks_adpcm").c_str()) == INVALID_FILE_ATTRIBUTES) return false;
+  const wchar_t* rest = GetCommandLineW();   // (Steam's arguments: what follows the program's name)
+  if (*rest == L'"') {
+    rest = wcschr(rest + 1, L'"');
+    rest = rest ? rest + 1 : L"";
+  } else {
+    while (*rest && *rest != L' ') ++rest;
+  }
+  std::wstring cmd = L"\"" + other + L"\"" + rest;
+  STARTUPINFOW si{};
+  si.cb = sizeof si;
+  PROCESS_INFORMATION pi{};
+  if (!CreateProcessW(other.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, dir.c_str(), &si, &pi)) {
+    Log("under Proton: the Win7-8 build did not start (error %lu) - this one, without music\n", GetLastError());
+    return false;
+  }
+  Log("under Proton: the Win7-8 build started (its music plays there); this one waits for it\n");
+  WaitForSingleObject(pi.hProcess, INFINITE);
+  GetExitCodeProcess(pi.hProcess, code);
+  Log("it ended (%lx)\n", *code);
+  CloseHandle(pi.hThread);
+  CloseHandle(pi.hProcess);
+  return true;
+}
+
 BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
+  if (reason == DLL_PROCESS_DETACH) Log("the game closed by itself (an orderly end)\n");   // (a crash or a kill: no such line)
   if (reason == DLL_PROCESS_ATTACH) {
     DisableThreadLibraryCalls(inst);
     wchar_t path[MAX_PATH];
     GetModuleFileNameW(nullptr, path, MAX_PATH);
     if (wchar_t* slash = wcsrchr(path, L'\\')) wcscpy(slash + 1, L"t4k_autostart.log");
+    std::wstring old(path);   // (the last one kept: a game that went and was started again)
+    old.insert(old.size() - 4, L".old");
+    MoveFileExW(path, old.c_str(), MOVEFILE_REPLACE_EXISTING);
     g_log = _wfopen(path, L"w");
+    if (DWORD code = 0; RanOtherBuild(&code)) {
+      if (g_log) std::fclose(g_log);
+      TerminateProcess(GetCurrentProcess(), code);   // (from DllMain: nothing of the game has run)
+    }
     // The game is not DPI aware: with Windows display scaling (e.g. 200% on a 4K screen) it would see a scaled-down
     // screen and window and lay its picture out for that inside the real-size output (a quarter of the screen). Made
     // per-monitor aware before it opens any window, it sees the real pixels. (No scaling on the Deck: no change.)
@@ -1152,6 +1252,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
       if (!set_process && !set_thread) Log("DPI aware (old Windows): %s\n", SetProcessDPIAware() ? "yes" : "no");
     }
     g_start_ms = GetTickCount64();
+    AddVectoredExceptionHandler(1, &CrashLog);
     ParseTestSwitches();
     ReadHelperSettings();
     InitializeCriticalSection(&g_lag.cs);

@@ -2323,6 +2323,33 @@ classifier (downloaded code) - ask the owner before trying again.
   recovers. T2KN_HANG_TEST=S fakes one (checked: stack ends in SDL_main = main.cpp's test line). No false report on a
   normal start; smoke t2kn + ctest t2kn_state pass. The exe + pdb given out for this: logs\deck_watchdog.
 
+## Fixes brought over from the Llamasoft Museum (2026-12-25; UNRELEASED)
+The Llamasoft Museum has a copy of these programs; what was fixed there since v2.0.8, without its museum code:
+- TxK (PS VITA) SLOW IN BUSY LEVELS ON THE DECK: at 90 Hz our 60 ticks a second fell on the screen's refreshes, 11 and 22
+  ms apart in turn; a busy level's 12-14 ms frame missed every short gap and the game fell to 45 a second. Under Proton
+  the ticks now come from an even 60 Hz clock, without our own vsync. Setting pace = auto / even / vsync
+  (txk_settings.txt). Owner's Deck: 55.8 -> 59.7 frames a second on average, "definitely felt smoother" (that build was
+  the museum's; this one is untried on a Deck). PC: unchanged (vsync).
+- TxK TIMINGS in userdata\logs\txk.log every 10 s (txk_timing.*: game frames, CPU per thread, GPU, worst ticks);
+  txk_timing = 0 turns them off. --grid=<hz> (tests): a screen of that rate.
+- TxK IN A DEEP FOLDER: the core crashed unpacking the firmware when system\ passed Windows' 260 characters. Over 100
+  characters it now goes to %LOCALAPPDATA%\TempestCollection\txk - unless system\ is up to 120 long and unpacked already
+  (SystemDir; that exception is only here).
+- TxK PC BETA, A SAVE STATE REFUSED ("start-up laid the heap out differently"): arena.h - a block only one session's
+  start-up has needs the same place and class, not the same size or used / free flag. The refused state (level 12) loaded with this
+  same code in the museum's copy (2026-12-19); that file is gone, so it was not tried again with this build.
+- NATIVE T2K, HITCHES AT START-UP AND THE FIRST TIME AN EFFECT IS DRAWN: each Direct3D program was compiled in play. All
+  36 are now made beforehand: AFTER CHANGING A SHADER in src/t2k_runtime/app run `python -I tools/t2kn_shaders.py`
+  (-> res/t2kn_shaders.bin, embedded; --check: up to date?, also in the smoke test). A program not in the file is
+  compiled as before, with "shaders: NOT BUILT IN" in the log. T2KN_COMPILE_SHADERS=1 = the old way.
+- TEMPEST 4000 ON THE DECK: the Win10 build, whose music Proton can't play, starts the Win7-8 build beside it by itself
+  (xinput_proxy.cpp RanOtherBuild), so the launch option's folder swap is no longer needed - its WINEDLLOVERRIDES part
+  is. Untried on a Deck with the real game. The log has times, crashes (where, registers, callers) and an orderly end;
+  the last one is kept as t4k_autostart.old.log.
+- SPACE GIRAFFE TWICE AS FAST ON A 120 HZ SCREEN: it steps once a frame; the helper's max_fps is 60 by default.
+Tested here: ctest 6/6, smoke 8/8 (no menu windows), two other states loaded in the PC beta (one from the Deck), a deep folder, both Steam helpers
+with stand-in programs (not the real games). logs\port1225.
+
 ## Recipes and lessons
 
 ### Porting recipe (learned on Tempest 2000, 2026-11-09; for Defender 2000 and later)
