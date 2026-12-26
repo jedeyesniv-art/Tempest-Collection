@@ -314,6 +314,8 @@ CrossOver's Quit All Applications) and it has crashed between levels.
   TEMPEST 4000: on / off, sensitivity, direction, top speed (15 - 90 lanes a second, or Unlocked, the default) and
   what each of five mouse buttons does. Works with Steam Input (the Steam Controller's trackpad and its clicks).
 - Skip the Atari video at start-up (launcher settings).
+- The ending can be left: after level 100 the game says "press Start to return to title page", but nothing did
+  that and the game had to be closed. Now A on that page, or the pad's Start button, goes back to the title.
 
 **Everywhere**
 - One settings menu layout in every game: Game, Controls, Picture, CRT, Cheats, Return to launcher. Changes are saved

@@ -80,7 +80,11 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
 ## Where we are (2026-12-11)
-- 2026-12-26, UNRELEASED (for the next version, with the 12-25 Museum fixes): T4K's ENDING CAN BE LEFT (from the Museum:
+- Released: **v2.0.9 (2026-12-26)** = the 12-25 Museum fixes (TxK Deck pace, TxK in a deep folder, TxK PC states,
+  native T2K's built-in shaders, T4K Win7-8 start on the Deck + crash log, SG at 60) + T4K's ending + PR #36's sound
+  (zip TempestCollection-v2.0.9.zip). Play folder = the release build (6 exes, SG + T4K helpers; .2026-12-26.bak).
+  Not tried on a Deck by the owner: this build's TxK pace, T4K's start of the Win7-8 build.
+- 2026-12-26: T4K's ENDING CAN BE LEFT (from the Museum:
   after level 100 A on the "press Start" page, or the pad's Start, goes to the title; NOTES.md "T4K's ending could not
   be left"; tested on a copy with Steam kept out, not with a real level-100 finish). PR #36 (sound) MERGED. PRs #46 /
   #47 (macOS: native T2K + T3K, launcher; by memory): built + tested here on Windows (smoke 13/13, picture hash = the

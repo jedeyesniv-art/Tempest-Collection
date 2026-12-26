@@ -203,6 +203,9 @@ counts a lane), mouse 1 (left) = fire, mouse 2 (right) = jump, mouse 3 (middle) 
 top speed, what each mouse button does, and skipping the Atari video at the start: the launcher's settings (Back >
 TEMPEST 4000), kept in t4k_helper.txt next to the game's program ("mouse = 0" turns the mouse off).
 
+And it mends the game's ending: after level 100 the game says "press Start to return to title page", but nothing did
+that and the game had to be closed. Now A on that page, or the pad's Start button, goes back to the title.
+
 The Tempest Collection launcher copies them into place itself each time it starts Tempest 4000 (Windows and the Steam
 Deck). On the Deck Proton still needs the launch option below, set once in Steam.
 
