@@ -305,6 +305,44 @@ void HookImport() {
   if (!g_xi_slot) Log("XInputGetState import not found\n");
 }
 
+// (tests: T4K_TEST_ENDING) STEAM KEPT OUT: the ending gives the "finished the game" achievement and leaving it sends
+// the score to the leaderboard - a scripted run must do neither on the player's account. SteamAPI_Init fails here;
+// the game says "WARNING Steam NOT running" in a message box (answered for it) and plays on without Steam.
+bool __cdecl TestSteamInit() { return false; }
+int WINAPI TestMessageBoxA(HWND, LPCSTR text, LPCSTR, UINT) {
+  Log("test: message box answered: %s\n", text ? text : "");
+  return IDOK;
+}
+void TestNoSteam() {
+  auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+  auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+  const auto& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+  int done = 0;
+  for (auto* imp = reinterpret_cast<IMAGE_IMPORT_DESCRIPTOR*>(base + dir.VirtualAddress); imp->Name; ++imp) {
+    auto* names = reinterpret_cast<IMAGE_THUNK_DATA*>(base + (imp->OriginalFirstThunk ? imp->OriginalFirstThunk
+                                                                                       : imp->FirstThunk));
+    auto* slots = reinterpret_cast<IMAGE_THUNK_DATA*>(base + imp->FirstThunk);
+    for (; names->u1.AddressOfData; ++names, ++slots) {
+      if (IMAGE_SNAP_BY_ORDINAL(names->u1.Ordinal)) continue;
+      const char* fn = reinterpret_cast<IMAGE_IMPORT_BY_NAME*>(base + names->u1.AddressOfData)->Name;
+      ULONG_PTR hook = 0;
+      if (std::strcmp(fn, "SteamAPI_Init") == 0) hook = reinterpret_cast<ULONG_PTR>(&TestSteamInit);
+      if (std::strcmp(fn, "MessageBoxA") == 0) hook = reinterpret_cast<ULONG_PTR>(&TestMessageBoxA);
+      if (!hook) continue;
+      DWORD old = 0;
+      VirtualProtect(&slots->u1.Function, sizeof(slots->u1.Function), PAGE_READWRITE, &old);
+      slots->u1.Function = hook;
+      VirtualProtect(&slots->u1.Function, sizeof(slots->u1.Function), old, &old);
+      ++done;
+    }
+  }
+  Log("test: Steam kept out (%d of 2 imports)\n", done);
+  if (done != 2) {   // (never go on to the ending with Steam in)
+    Log("test: not safe to run - ending\n");
+    TerminateProcess(GetCurrentProcess(), 3);
+  }
+}
+
 // Puts the game's XInputGetState import back on GameGetState if anything rewrote it (cheap: one compare). Called from
 // the game window's procedure and the claw update.
 void KeepImport() {
@@ -480,6 +518,9 @@ void PatchWideViews() {
 //   Only mouse steps (or "none"): no pad at all, for mouse-only runs.
 // T4K_TEST_DUMP=T,T,... : writes the game object ([global] + 0x12000 bytes) to t4k_dump_<T>.bin beside the exe.
 //   T4K_TEST_GAME=hex: that global (default 543ec0 = the Win10 build's).
+// T4K_TEST_ENDING=T : from T seconds, in play, the game is marked finished (as level 100's end does): the ending.
+//   Steam is kept out of such a run (TestNoSteam: no achievement, no score sent).
+//   T4K_TEST_NO_ENDING_FIX=1: the ending as the game has it (no way out).
 struct TestStep { double t, len; WORD buttons; float lx, ly; int mdx, mbuttons; bool used; };
 TestStep g_test_steps[256];
 int g_test_count = 0;
@@ -489,6 +530,7 @@ double g_test_dump[64];
 bool g_test_dumped[64];
 int g_test_dump_count = 0;
 uintptr_t g_test_game = 0x543ec0;
+double g_test_ending = 0;   // (T4K_TEST_ENDING=T: the ending from T seconds, in play)
 ULONGLONG g_start_ms = 0;
 
 double Seconds() { return double(GetTickCount64() - g_start_ms) / 1000.0; }
@@ -533,6 +575,7 @@ void ParseTestSwitches() {
     }
   }
   if (const char* s = std::getenv("T4K_TEST_GAME")) g_test_game = std::strtoul(s, nullptr, 16);
+  if (const char* s = std::getenv("T4K_TEST_ENDING")) g_test_ending = std::atof(s);
 }
 
 void TestDumps() {
@@ -734,6 +777,24 @@ void LagUsed(LONG dx) {   // a claw update (game thread)
 }
 void DrainWindowInput();   // (route claw)
 
+// ---- The ending nobody could leave (2026-12-26; known among Tempest players: finish level 100 and the game has to be
+// closed). Finishing level 100 sets [game + 0x20e8]; the next update turns that into the ending: screen flags
+// [game + 0x212c] = 0x42. Its two pages ([game + 0x20e4]: the bonus, then the thanks and "PRESS START TO RETURN TO
+// TITLE PAGE") are drawn by one routine (0x4443f0 in both builds), whose only input code turns the page on A / Enter.
+// The routine that leaves a finished game for the title (0x444ea0: the game over screen's) runs only under flag 0x10,
+// which 0x42 has not; pause and quit are refused under 0x40 too; and the pad's Start button is not read anywhere in
+// the game (its "Start" is A). So nothing leaves. Now the ending's draw call goes through EndingStub: A / Enter on the
+// page that says so, or the pad's Start on either page, runs the game over screen's own way out (its tail: the title
+// music, the score sent, the title) - on the same conditions as the game's page turn (nothing held over, Steam idle).
+// Game buttons ([game + 0x2340] pressed, + 0x2348 held): A 1, B 2, X 4, Y 8, LB 0x10 (pause), RB 0x20.
+constexpr int kGamePressed = 0x2340, kGameHeld = 0x2348, kGameKey = 0x234c, kGameEndPage = 0x20e4, kGameDone = 0x20e8;
+constexpr int kGameFlags = 0x212c, kGameHeldOver = 0x1145c;
+uintptr_t g_ending_draw = 0;             // the game's ending routine
+uintptr_t g_ending_leave = 0;            // the game over screen's way out (esi = game, the caller's esi pushed)
+const DWORD* g_ending_steam = nullptr;   // the game's Steam state: 1 = idle (its own test before it leaves)
+volatile LONG g_pad_start = 0;           // the pads' Start buttons, as last read (a bit a user)
+BYTE* g_test_game_seen = nullptr;
+
 void ReadHelperSettings() {
   wchar_t path[MAX_PATH];
   GetModuleFileNameW(nullptr, path, MAX_PATH);
@@ -782,6 +843,17 @@ extern "C" double __cdecl ClawMouseC(const BYTE* claw) {
     }
   }
   if (g_test_pad) dx += TestMouseDx();
+  if (g_test_ending > 0) {   // (test: as finishing level 100 does)
+    __try {
+      BYTE* game = *reinterpret_cast<BYTE* const*>(claw + kClawGame);
+      g_test_game_seen = game;
+      if (Seconds() >= g_test_ending) {
+        game[kGameDone] = 1;
+        g_test_ending = -1;
+        Log("test: the game marked finished at %.2f s\n", Seconds());
+      }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
+  }
   if (now - last > 150) { dx = 0; g_travel = 0; }   // (first update after menus / pause / death)
   last = now;
   if (g_mouse_rate <= 0) return 0;
@@ -913,6 +985,114 @@ void PatchClawStep() {
   VirtualProtect(site, sizeof(patch), old, &old);
   FlushInstructionCache(GetCurrentProcess(), site, sizeof(patch));
   Log("spinner / mouse: claw step at %08x, stick factor [game + %x]\n", unsigned(uintptr_t(site)), g_stick_factor_off);
+}
+
+// The ending is about to be drawn (the game thread, every frame of it): 1 = leave for the title instead.
+extern "C" int __cdecl EndingLeaveC(const BYTE* game) {
+  static ULONGLONG last = 0;
+  static bool start_was = true;
+  const ULONGLONG now = GetTickCount64();
+  if (now - last > 500) {   // (a new ending: a Start held since before it is not a press)
+    start_was = true;
+    Log("the ending: shown at %.1f s\n", Seconds());
+  }
+  last = now;
+  const bool start = g_pad_start != 0;
+  bool leave = start && !start_was;
+  start_was = start;
+  const char* by = "Start";
+  __try {
+    DWORD pressed, held, page;
+    std::memcpy(&pressed, game + kGamePressed, 4);
+    std::memcpy(&held, game + kGameHeld, 4);
+    std::memcpy(&page, game + kGameEndPage, 4);
+    // (as the game's page turn: a press, not one held over from play - that flag clears once nothing is held)
+    const bool held_over = game[kGameHeldOver] != 0 && (held & 0x600f) != 0;
+    if (!leave && page == 1 && ((pressed & 1) || game[kGameKey]) && !held_over && *g_ending_steam == 1) {
+      leave = true;
+      by = "A / Enter";
+    }
+    if (g_test_pad) {
+      static double next = 0;
+      if (leave || Seconds() >= next) {
+        next = Seconds() + 0.5;
+        DWORD flags;
+        std::memcpy(&flags, game + kGameFlags, 4);
+        Log("%.2f s: the ending, page %lu, flags %lx, pressed %lx, held %lx, Steam state %lu\n", Seconds(), page, flags,
+            pressed, held, *g_ending_steam);
+      }
+    }
+  } __except (EXCEPTION_EXECUTE_HANDLER) {
+    return 0;
+  }
+  if (leave) Log("the ending: left for the title by %s at %.1f s\n", by, Seconds());
+  return leave ? 1 : 0;
+}
+
+// In place of the game's call of its ending routine (thiscall, ecx = game, nothing on the stack).
+__declspec(naked) void EndingStub() {
+  __asm {
+    push ecx
+    push ecx
+    call EndingLeaveC
+    add esp, 4
+    pop ecx
+    test eax, eax
+    jnz to_title
+    jmp dword ptr [g_ending_draw]
+  to_title:
+    push esi   // (the way out ends "pop esi / jmp the title": it returns to our caller)
+    mov esi, ecx
+    jmp dword ptr [g_ending_leave]
+  }
+}
+
+// Finds the ending's draw call and the game over screen's way out (one of each in each build) and joins them.
+void PatchEnding() {
+  if (std::getenv("T4K_TEST_NO_ENDING_FIX")) { Log("the ending: left as the game has it (test)\n"); return; }
+  auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+  auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+  auto* sec = IMAGE_FIRST_SECTION(nt);
+  BYTE* text = nullptr;
+  size_t size = 0;
+  for (int i = 0; i < nt->FileHeader.NumberOfSections; ++i)
+    if (std::memcmp(sec[i].Name, ".text", 6) == 0) { text = base + sec[i].VirtualAddress; size = sec[i].Misc.VirtualSize; }
+  if (!text) return;
+  // test byte [edi+0x212c],0x40 ; je +7 ; mov ecx,edi ; call the ending
+  static const BYTE kCall[12] = {0xF6, 0x87, 0x2C, 0x21, 0x00, 0x00, 0x40, 0x74, 0x07, 0x8B, 0xCF, 0xE8};
+  // cmp [Steam state],1 ; jne ; cmp byte [esi+0x234c],0 ; je +7 ; mov byte [esi+0x23b4],1 ; cmp byte [esi+0x1145c],0 ;
+  // jne ; -> the way out (-1: any byte)
+  static const int kOut[] = {0x83, 0x3D, -1, -1, -1, -1, 0x01, 0x75, -1, 0x80, 0xBE, 0x4C, 0x23, 0x00, 0x00, 0x00, 0x74,
+                             0x07, 0xC6, 0x86, 0xB4, 0x23, 0x00, 0x00, 0x01, 0x80, 0xBE, 0x5C, 0x14, 0x01, 0x00, 0x00,
+                             0x75, -1};
+  const size_t out_len = sizeof(kOut) / sizeof(kOut[0]);
+  BYTE* site = nullptr;
+  BYTE* out = nullptr;
+  int sites = 0, outs = 0;
+  for (size_t i = 0; i + out_len + 16 <= size; ++i) {
+    const BYTE* p = text + i;
+    if (std::memcmp(p, kCall, sizeof(kCall)) == 0) { site = text + i; ++sites; }
+    size_t k = 0;
+    while (k < out_len && (kOut[k] < 0 || p[k] == BYTE(kOut[k]))) ++k;
+    if (k == out_len) { out = text + i; ++outs; }
+  }
+  if (sites != 1 || outs != 1) {
+    Log("the ending: draw call %d found, way out %d - not patched\n", sites, outs);
+    return;
+  }
+  std::memcpy(&g_ending_steam, out + 2, 4);
+  g_ending_leave = uintptr_t(out + out_len);
+  int32_t rel;
+  std::memcpy(&rel, site + 12, 4);
+  g_ending_draw = uintptr_t(site + 16) + rel;
+  rel = int32_t(reinterpret_cast<uintptr_t>(&EndingStub) - uintptr_t(site + 16));
+  DWORD old = 0;
+  VirtualProtect(site + 12, 4, PAGE_EXECUTE_READWRITE, &old);
+  std::memcpy(site + 12, &rel, 4);
+  VirtualProtect(site + 12, 4, old, &old);
+  FlushInstructionCache(GetCurrentProcess(), site + 12, 4);
+  Log("the ending: can be left (draw call at %08x, way out %08x, Steam state %08x)\n", unsigned(uintptr_t(site)),
+      unsigned(g_ending_leave), unsigned(uintptr_t(g_ending_steam)));
 }
 
 // One raw mouse event: its movement into g_mouse_dx, its buttons into g_mouse_buttons.
@@ -1077,10 +1257,24 @@ void TestSteamDetour(void* exported) {
   }
 }
 
+// (test: the screen flags after T4K_TEST_ENDING's ending began, twice a second)
+void TestFlagsLog() {
+  static double next = 0;
+  if (Seconds() < next) return;
+  next = Seconds() + 0.5;
+  __try {
+    DWORD flags, page;
+    std::memcpy(&flags, g_test_game_seen + kGameFlags, 4);
+    std::memcpy(&page, g_test_game_seen + kGameEndPage, 4);
+    Log("%.2f s: screen flags %lx, ending page %lu\n", Seconds(), flags, page);
+  } __except (EXCEPTION_EXECUTE_HANDLER) {}
+}
+
 // The game's XInputGetState: the system DLL's (under Steam Input: Steam's virtual pad), plus the mouse's buttons.
 DWORD WINAPI GameGetState(DWORD user, void* state) {
   static auto f = reinterpret_cast<DWORD(WINAPI*)(DWORD, void*)>(Real("XInputGetState"));
   if (g_test_dump_count) TestDumps();
+  if (g_test_ending < 0 && g_test_game_seen) TestFlagsLog();
   {   // (diagnostic, once 13 s in)
     static bool done = false;
     if (!done && g_game_window && Seconds() > 13) {
@@ -1096,6 +1290,12 @@ DWORD WINAPI GameGetState(DWORD user, void* state) {
           GetWindowThreadProcessId(GetForegroundWindow(), nullptr), GetWindowThreadProcessId(g_game_window, nullptr));
     }
   }
+  const auto note_start = [](DWORD u, DWORD got, const void* st) {   // (the ending: EndingLeaveC)
+    if (u >= 4 || !st) return;
+    WORD buttons = 0;
+    if (got == ERROR_SUCCESS) std::memcpy(&buttons, static_cast<const BYTE*>(st) + 4, 2);
+    if (buttons & 0x10) InterlockedOr(&g_pad_start, LONG(1u << u)); else InterlockedAnd(&g_pad_start, ~LONG(1u << u));
+  };
   DWORD r;
   if (g_test_pad) {
     r = ERROR_DEVICE_NOT_CONNECTED;
@@ -1106,6 +1306,7 @@ DWORD WINAPI GameGetState(DWORD user, void* state) {
   } else {
     r = f ? f(user, state) : ERROR_DEVICE_NOT_CONNECTED;
   }
+  note_start(user, r, state);
   // The mouse's buttons go to the pad the game uses (the first one connected); with no pad at all, once a mouse
   // button has been pressed, a pad of only those buttons stands in on user 0. Our own packet number moves whenever
   // what we hand over changes (the game ignores a state with an unchanged number).
@@ -1260,6 +1461,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
     if (g_mouse_route == kRouteThread && g_mouse_rate > 0)
       CloseHandle(CreateThread(nullptr, 0, MouseThread, nullptr, 0, nullptr));
     HookImport();
+    if (std::getenv("T4K_TEST_ENDING")) TestNoSteam();
     if (std::getenv("T4K_TEST_STEAM_DETOUR")) {   // (tests: see SteamLikeGetState)
       if (std::getenv("T4K_TEST_OLD_IMPORT") && g_xi_slot) {
         DWORD old;
@@ -1273,6 +1475,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
     }
     PatchWideViews();
     PatchClawStep();
+    PatchEnding();
   }
   return TRUE;
 }
