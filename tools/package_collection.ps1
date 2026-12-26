@@ -427,6 +427,8 @@ PAD (each game's menu can remap its buttons)
  every Tempest: the mouse turns the claw; left fire, right jump, middle Superzapper (Tempest 1981: right zaps).
  Each game's menu (Back) sets it up; TxK and Tempest 4000 also have a top speed (Unlocked by default) and five
  remappable mouse buttons (Tempest 4000's in the launcher's settings).
+ KEYBOARD: each game's menu (Esc) changes its keys, CONTROLS > Keyboard. Tempest 4000's keys: hold Shift while it
+ starts to get the game's start-up window back, with its Configure Keyboard button.
  Back (View) = the game's settings in every game (the game pauses).
 "@ | Set-Content -Encoding ascii (Join-Path $dist "README.txt")
 # CrossOver (Mac): a CrossTie profile whose installer (crossover\install.cmd) copies this folder into a bottle and adds
