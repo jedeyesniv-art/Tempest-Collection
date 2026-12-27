@@ -79,6 +79,9 @@ void Install(bool from_launcher) {
   // PlayStation ones (the Cross / Circle / Square / Triangle symbols, L1 / R1 / L2 / R2).
   p.Choice("Button prompts", "button_prompts", {"xbox", "playstation"}, {"Xbox (A B LB LT)", "PlayStation (Cross L1 L2)"});
   p.Binds();
+  // The pad's motion sensors as the Vita's (the game's between-level screens tilt): pads that have them (DualSense,
+  // DualShock 4, Switch Pro, 8BitDo Pro 3 on the Mac, the Steam Deck under SDL).
+  p.Choice("Tilt (pad's motion sensors)", "tilt", {"1", "0"}, {"On", "Off"});
   // A USB spinner / trackball / mouse turns the claw, with the pad (txk_main.cpp MouseClaw). The cursor is caught while
   // it is on (Esc / Back opens this menu and lets it go). Off (0), mouse 1 touches the screen where it points, as before.
   p.Header("SPINNER / MOUSE");

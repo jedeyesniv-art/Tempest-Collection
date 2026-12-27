@@ -239,6 +239,23 @@ void Message(const char* msg) {
   std::fprintf(stderr, "lr message: %s\n", msg);
 }
 
+float g_accel[3] = {0.f, 0.f, 9.80665f};
+float g_gyro[3] = {0.f, 0.f, 0.f};
+
+bool SensorState(unsigned port, retro_sensor_action action, unsigned rate) {   // (always read: SetMotion)
+  std::fprintf(stderr, "lr host: sensor port %u action %d at %u Hz\n", port, int(action), rate);
+  return true;
+}
+float SensorInput(unsigned port, unsigned id) {
+  if (port != 0) return 0.f;
+  if (id >= RETRO_SENSOR_ACCELEROMETER_X && id <= RETRO_SENSOR_ACCELEROMETER_Z)
+    return g_accel[id - RETRO_SENSOR_ACCELEROMETER_X];
+#ifdef RETRO_SENSOR_GYROSCOPE_X
+  if (id >= RETRO_SENSOR_GYROSCOPE_X && id <= RETRO_SENSOR_GYROSCOPE_Z) return g_gyro[id - RETRO_SENSOR_GYROSCOPE_X];
+#endif
+  return 0.f;
+}
+
 bool EnvCb(unsigned cmd, void* data) {
   switch (cmd) {   // (the constants carry RETRO_ENVIRONMENT_EXPERIMENTAL where theirs do)
     case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
@@ -294,6 +311,12 @@ bool EnvCb(unsigned cmd, void* data) {
       *static_cast<const void**>(data) = lrvk::Interface();
       return true;
 #endif
+    case RETRO_ENVIRONMENT_GET_SENSOR_INTERFACE: {
+      auto* s = static_cast<retro_sensor_interface*>(data);
+      s->set_sensor_state = SensorState;
+      s->get_sensor_input = SensorInput;
+      return true;
+    }
     case RETRO_ENVIRONMENT_GET_VARIABLE: {
       auto* v = static_cast<retro_variable*>(data);
       const std::string key = v->key ? v->key : "";
@@ -556,6 +579,13 @@ void SetButtons(uint16_t buttons) { g_buttons = buttons; }
 void SetTouch(bool down, float x, float y) {
   auto to = [](float v) { return int16_t(std::lround((std::clamp(v, 0.f, 1.f) * 2.f - 1.f) * 0x7FFF)); };
   g_touch = {down, to(x), to(y)};
+}
+
+void SetMotion(const float accel[3], const float gyro[3]) {
+  for (int i = 0; i < 3; ++i) {
+    g_accel[i] = accel[i];
+    g_gyro[i] = gyro[i];
+  }
 }
 
 void SetMouse(int dx, int dy) {

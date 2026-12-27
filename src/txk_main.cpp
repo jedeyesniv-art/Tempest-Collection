@@ -390,6 +390,29 @@ void SyncBoards(const fs::path& udir) {
   SetCoreEnv("VITA3K_NP_ONLINE", name.empty() ? "0" : "1");
 }
 
+// Tilt: the pad's accelerometer / gyroscope to the core (setting tilt, default on). SDL's gamepad axes (x right, y up,
+// z toward the player) become the core's as the standalone Vita3K maps a pad's (motion.cpp: x, -z, y); the units
+// (m/s^2, rad/s) are libretro's. Without sensors, or off: the pad lying still.
+void PadMotion(SDL_Gamepad* pad) {
+  static SDL_Gamepad* enabled = nullptr;
+  float accel[3] = {0.f, 0.f, SDL_STANDARD_GRAVITY}, gyro[3] = {0.f, 0.f, 0.f};
+  if (pad && settings::Num("tilt", 1) != 0 && SDL_GamepadHasSensor(pad, SDL_SENSOR_ACCEL)) {
+    if (enabled != pad) {
+      SDL_SetGamepadSensorEnabled(pad, SDL_SENSOR_ACCEL, true);
+      SDL_SetGamepadSensorEnabled(pad, SDL_SENSOR_GYRO, true);
+      enabled = pad;
+    }
+    float a[3] = {}, g[3] = {};
+    if (SDL_GetGamepadSensorData(pad, SDL_SENSOR_ACCEL, a, 3)) {
+      accel[0] = a[0]; accel[1] = -a[2]; accel[2] = a[1];
+    }
+    if (SDL_GetGamepadSensorData(pad, SDL_SENSOR_GYRO, g, 3)) {
+      gyro[0] = g[0]; gyro[1] = -g[2]; gyro[2] = g[1];
+    }
+  }
+  lr::SetMotion(accel, gyro);
+}
+
 bool DumpGuest(const std::string& path) {
   auto rd = reinterpret_cast<ReadFn>(lr::CoreProc("llama_vita_read"));
   auto next = reinterpret_cast<RangeFn>(lr::CoreProc("llama_vita_next_range"));
@@ -1227,6 +1250,7 @@ int main(int argc, char** argv) {
       if (pad)
         lr::SetSticks(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX), SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY),
                         SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX), SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY));
+      PadMotion(pad);
       lr::RunFrame();
       AddTiming(k, last_present_ns);
       MouseClaw(k == 0 ? double(mouse_dx) + scripted_dx(int(frame)) : scripted_dx(int(frame)), 1);
