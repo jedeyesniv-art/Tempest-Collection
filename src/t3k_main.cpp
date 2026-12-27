@@ -140,6 +140,12 @@ int run(const char* image,const std::string& scenario){bool check=!scenario.empt
     if(!renderer)return StartupFailed("creating the renderer",check,true);
     SDL_HideCursor();   // pad / keyboard only (shown again while the window is out of focus)
     if(!check&&settings::Num("fullscreen",1)!=0&&!collection.windowSize)SDL_SetWindowFullscreen(window,true);
+#ifdef __APPLE__
+    // Started by the launcher straight into fullscreen, the app came to the front but its window never got the
+    // keyboard / pad (no focus until a click): let the move to the fullscreen space finish, then make it the key window.
+    SDL_SyncWindow(window);
+    SDL_RaiseWindow(window);
+#endif
     SDL_SetRenderVSync(renderer,collection.logicHz==24&&!check&&!collection.novsync&&settings::Num("vsync",1)!=0?1:0);
     int status=1;
     {

@@ -1,0 +1,138 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct type_Params
+{
+    float4 p;
+    float4 q;
+    float4 r;
+};
+
+struct main0_out
+{
+    float4 out_var_SV_Target [[color(0)]];
+};
+
+struct main0_in
+{
+    float2 in_var_TEXCOORD1 [[user(locn1)]];
+};
+
+fragment main0_out main0(main0_in in [[stage_in]], constant type_Params& Params [[buffer(0)]], texture2d<float> u_texture [[texture(0)]], sampler u_textureSmplr [[sampler(0)]])
+{
+    main0_out out = {};
+    float2 _99;
+    if ((isordered(Params.r.x, 0.0) && Params.r.x != 0.0))
+    {
+        float2 _84 = float2(Params.q.w, 1.0);
+        float2 _85 = (in.in_var_TEXCOORD1 - float2(0.5)) * _84;
+        float _86 = cos(Params.r.x);
+        float _87 = sin(Params.r.x);
+        float _88 = _85.x;
+        float _90 = _85.y;
+        _99 = (float2((_86 * _88) - (_87 * _90), (_87 * _88) + (_86 * _90)) / _84) + float2(0.5);
+    }
+    else
+    {
+        _99 = in.in_var_TEXCOORD1;
+    }
+    bool _108;
+    if (Params.r.y > 0.0)
+    {
+        _108 = Params.r.z > 0.0;
+    }
+    else
+    {
+        _108 = false;
+    }
+    float2 _162;
+    float _163;
+    if (_108)
+    {
+        float2 _120 = ((_99 * float2(Params.q.w, 1.0)) * 2.5) + float2(Params.p.w * 0.07999999821186065673828125, 31.0);
+        float2 _121 = floor(_120);
+        float2 _122 = fract(_120);
+        float2 _126 = (_122 * _122) * (float2(3.0) - (_122 * 2.0));
+        float _146 = _126.x;
+        float2 _157 = float2(Params.r.z / Params.q.w, Params.r.z);
+        _162 = (floor(_99 / _157) + float2(0.5)) * _157;
+        _163 = fast::clamp((Params.r.y - mix(mix(fract(sin(dot(_121, float2(127.09999847412109375, 311.70001220703125))) * 43758.546875), fract(sin(dot(_121 + float2(1.0, 0.0), float2(127.09999847412109375, 311.70001220703125))) * 43758.546875), _146), mix(fract(sin(dot(_121 + float2(0.0, 1.0), float2(127.09999847412109375, 311.70001220703125))) * 43758.546875), fract(sin(dot(_121 + float2(1.0), float2(127.09999847412109375, 311.70001220703125))) * 43758.546875), _146), _126.y)) * 8.0, 0.0, 1.0);
+    }
+    else
+    {
+        _162 = _99;
+        _163 = 0.0;
+    }
+    bool _172;
+    if ((isunordered(Params.p.y, 0.0) || Params.p.y <= 0.0))
+    {
+        _172 = Params.q.z > 0.0;
+    }
+    else
+    {
+        _172 = true;
+    }
+    float2 _293;
+    if (_172)
+    {
+        float _180 = Params.p.w * 1.37000000476837158203125;
+        float2 _182 = (_99 * float2(Params.q.w, 1.0)) * 5.0;
+        float2 _184 = _182 + float2(_180, 0.0);
+        float2 _185 = floor(_184);
+        float2 _186 = fract(_184);
+        float2 _190 = (_186 * _186) * (float2(3.0) - (_186 * 2.0));
+        float _210 = _190.x;
+        float2 _217 = _182 + float2(0.0, _180 + 17.0);
+        float2 _218 = floor(_217);
+        float2 _219 = fract(_217);
+        float2 _223 = (_219 * _219) * (float2(3.0) - (_219 * 2.0));
+        float _243 = _223.x;
+        float2 _251 = _99 + ((float2(mix(mix(fract(sin(dot(_185, float2(127.09999847412109375, 311.70001220703125))) * 43758.546875), fract(sin(dot(_185 + float2(1.0, 0.0), float2(127.09999847412109375, 311.70001220703125))) * 43758.546875), _210), mix(fract(sin(dot(_185 + float2(0.0, 1.0), float2(127.09999847412109375, 311.70001220703125))) * 43758.546875), fract(sin(dot(_185 + float2(1.0), float2(127.09999847412109375, 311.70001220703125))) * 43758.546875), _210), _190.y), mix(mix(fract(sin(dot(_218, float2(127.09999847412109375, 311.70001220703125))) * 43758.546875), fract(sin(dot(_218 + float2(1.0, 0.0), float2(127.09999847412109375, 311.70001220703125))) * 43758.546875), _243), mix(fract(sin(dot(_218 + float2(0.0, 1.0), float2(127.09999847412109375, 311.70001220703125))) * 43758.546875), fract(sin(dot(_218 + float2(1.0), float2(127.09999847412109375, 311.70001220703125))) * 43758.546875), _243), _223.y)) - float2(0.5)) * Params.p.y);
+        float2 _258 = float2((_251.x * Params.q.w) * 9.0, Params.p.w * 0.685000002384185791015625);
+        float2 _259 = floor(_258);
+        float2 _260 = fract(_258);
+        float2 _264 = (_260 * _260) * (float2(3.0) - (_260 * 2.0));
+        float _284 = _264.x;
+        _251.y = _251.y - (Params.q.z * mix(mix(fract(sin(dot(_259, float2(127.09999847412109375, 311.70001220703125))) * 43758.546875), fract(sin(dot(_259 + float2(1.0, 0.0), float2(127.09999847412109375, 311.70001220703125))) * 43758.546875), _284), mix(fract(sin(dot(_259 + float2(0.0, 1.0), float2(127.09999847412109375, 311.70001220703125))) * 43758.546875), fract(sin(dot(_259 + float2(1.0), float2(127.09999847412109375, 311.70001220703125))) * 43758.546875), _284), _264.y));
+        _293 = _251;
+    }
+    else
+    {
+        _293 = _99;
+    }
+    float4 _295 = u_texture.sample(u_textureSmplr, _293);
+    float3 _296 = _295.xyz;
+    float3 _308;
+    if (_163 > 0.0)
+    {
+        _308 = mix(_296, u_texture.sample(u_textureSmplr, (_162 + (_293 - in.in_var_TEXCOORD1))).xyz, float3(_163 * 0.60000002384185791015625));
+    }
+    else
+    {
+        _308 = _296;
+    }
+    float3 _375;
+    if (Params.p.z > 0.0)
+    {
+        _375 = mix(_308, precise::max(precise::max(precise::max(precise::max(precise::max(precise::max(precise::max(precise::max(_308, u_texture.sample(u_textureSmplr, (_293 + ((float2(1.0, 0.0) * Params.q.xy) * 2.5))).xyz), u_texture.sample(u_textureSmplr, (_293 + ((float2(0.707106888294219970703125, 0.707106649875640869140625) * Params.q.xy) * 2.5))).xyz), u_texture.sample(u_textureSmplr, (_293 + ((float2(3.1391647326017846353352069854736e-07, 1.0) * Params.q.xy) * 2.5))).xyz), u_texture.sample(u_textureSmplr, (_293 + ((float2(-0.70710647106170654296875, 0.707107126712799072265625) * Params.q.xy) * 2.5))).xyz), u_texture.sample(u_textureSmplr, (_293 + ((float2(-1.0, 6.2783294652035692706704139709473e-07) * Params.q.xy) * 2.5))).xyz), u_texture.sample(u_textureSmplr, (_293 + ((float2(-0.707107365131378173828125, -0.70710623264312744140625) * Params.q.xy) * 2.5))).xyz), u_texture.sample(u_textureSmplr, (_293 + ((float2(-9.4174941978053539060056209564209e-07, -1.0) * Params.q.xy) * 2.5))).xyz), u_texture.sample(u_textureSmplr, (_293 + ((float2(0.70710599422454833984375, -0.7071075439453125) * Params.q.xy) * 2.5))).xyz), float3(Params.p.z));
+    }
+    else
+    {
+        _375 = _308;
+    }
+    float _380 = precise::max(_375.x, precise::max(_375.y, _375.z));
+    float _390;
+    if (_380 > 9.9999997473787516355514526367188e-05)
+    {
+        _390 = precise::max(_380 - Params.p.x, 0.0) / _380;
+    }
+    else
+    {
+        _390 = 0.0;
+    }
+    out.out_var_SV_Target = float4(_375 * _390, 1.0);
+    return out;
+}
+

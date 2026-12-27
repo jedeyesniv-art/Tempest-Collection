@@ -5,3 +5,6 @@ alignas(4) static const unsigned char k_psy_mix_spirv[] = {
 #embed "psy_mix.spv"
 };
 #pragma clang diagnostic pop
+#ifdef __APPLE__
+#include "psy_mix.msl.h"   // (Metal)
+#endif

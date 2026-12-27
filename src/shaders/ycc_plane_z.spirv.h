@@ -5,3 +5,6 @@ alignas(4) static const unsigned char k_ycc_plane_z_spirv[] = {
 #embed "ycc_plane_z.spv"
 };
 #pragma clang diagnostic pop
+#ifdef __APPLE__
+#include "ycc_plane_z.msl.h"   // (Metal)
+#endif

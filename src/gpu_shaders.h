@@ -2,6 +2,7 @@
 // tools/build_shaders.py from src/shaders/*.frag.hlsl. Direct3D 12 comes first; Vulkan is the fallback for machines
 // where Direct3D 12 can't start (Wine / Proton without a working vkd3d-proton: ARM handhelds, older Linux GPUs).
 // TEMPEST_GPU=vulkan in the environment tries Vulkan first (tests; Linux / Deck comparisons).
+// macOS: MSL (Metal), made from the SPIR-V by spirv-cross (build_shaders.py --msl-only; MACOS.md).
 #pragma once
 #include <SDL3/SDL.h>
 #include <cstring>
@@ -14,10 +15,18 @@ struct Code {
   size_t dxil_size;
   const unsigned char* spirv;
   size_t spirv_size;
+  const unsigned char* msl = nullptr;
+  size_t msl_size = 0;
 };
-// GPU_SHADER(ycc_fade) after including shaders/ycc_fade.dxil.h and shaders/ycc_fade.spirv.h.
+// GPU_SHADER(ycc_fade) after including shaders/ycc_fade.dxil.h and shaders/ycc_fade.spirv.h (which brings the MSL).
+#ifdef __APPLE__
+#define GPU_SHADER(name)                                                                                        \
+  (::gpushader::Code{k_##name##_dxil, sizeof(k_##name##_dxil), k_##name##_spirv, sizeof(k_##name##_spirv), \
+                     k_##name##_msl, sizeof(k_##name##_msl)})
+#else
 #define GPU_SHADER(name) \
   (::gpushader::Code{k_##name##_dxil, sizeof(k_##name##_dxil), k_##name##_spirv, sizeof(k_##name##_spirv)})
+#endif
 
 // Fills code, size, format, entry point and stage (fragment) for the device's format. False (SDL error set) if the
 // device takes neither.
@@ -27,16 +36,19 @@ inline bool Fill(SDL_GPUDevice* device, const Code& code, SDL_GPUShaderCreateInf
     info.code = code.dxil, info.code_size = code.dxil_size, info.format = SDL_GPU_SHADERFORMAT_DXIL;
   } else if (formats & SDL_GPU_SHADERFORMAT_SPIRV) {
     info.code = code.spirv, info.code_size = code.spirv_size, info.format = SDL_GPU_SHADERFORMAT_SPIRV;
+  } else if ((formats & SDL_GPU_SHADERFORMAT_MSL) && code.msl) {
+    info.code = code.msl, info.code_size = code.msl_size, info.format = SDL_GPU_SHADERFORMAT_MSL;
   } else {
-    return SDL_SetError("the GPU device takes neither DXIL nor SPIR-V shaders (formats %X)", unsigned(formats));
+    return SDL_SetError("the GPU device takes none of our shader formats (formats %X)", unsigned(formats));
   }
-  info.entrypoint = "main";
+  info.entrypoint = info.format == SDL_GPU_SHADERFORMAT_MSL ? "main0" : "main";   // (spirv-cross renames main)
   info.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
   return true;
 }
 
 inline bool Usable(SDL_GPUDevice* device) {
-  return device && (SDL_GetGPUShaderFormats(device) & (SDL_GPU_SHADERFORMAT_DXIL | SDL_GPU_SHADERFORMAT_SPIRV));
+  return device && (SDL_GetGPUShaderFormats(device) &
+                    (SDL_GPU_SHADERFORMAT_DXIL | SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_MSL));
 }
 
 // The GPU renderer for our shaders: Direct3D 12 (DXIL), else Vulkan (SPIR-V), else SDL's default renderer (no shader
@@ -65,10 +77,24 @@ inline SDL_Renderer* CreateRenderer(SDL_Window* window, const char* name, std::s
   } else {
     const char* first = SDL_getenv("TEMPEST_GPU");
     bool vulkan_first = first && (SDL_strcasecmp(first, "vulkan") == 0 || SDL_strcasecmp(first, "spirv") == 0);
+#ifdef __APPLE__
+    (void)vulkan_first;
+    {   // Metal
+      SDL_PropertiesID props = SDL_CreateProperties();
+      SDL_SetPointerProperty(props, SDL_PROP_RENDERER_CREATE_WINDOW_POINTER, window);
+      SDL_SetStringProperty(props, SDL_PROP_RENDERER_CREATE_NAME_STRING, "gpu");
+      SDL_SetBooleanProperty(props, SDL_PROP_RENDERER_CREATE_GPU_SHADERS_MSL_BOOLEAN, true);
+      SDL_Renderer* r = SDL_CreateRendererWithProperties(props);
+      SDL_DestroyProperties(props);
+      if (r) return r;
+      failures = std::string("\"gpu\" with MSL: ") + SDL_GetError();
+    }
+#else
     for (int pass = 0; pass < 2; ++pass) {
       bool spirv = (pass == 0) == vulkan_first;
       if (SDL_Renderer* r = make("gpu", !spirv, spirv)) return r;
     }
+#endif
   }
   return SDL_CreateRenderer(window, nullptr);
 }

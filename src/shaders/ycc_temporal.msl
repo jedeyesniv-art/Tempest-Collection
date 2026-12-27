@@ -1,0 +1,77 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct type_Params
+{
+    float4 clock;
+    float4 neutral;
+};
+
+struct main0_out
+{
+    float4 out_var_SV_Target [[color(0)]];
+};
+
+struct main0_in
+{
+    float2 in_var_TEXCOORD1 [[user(locn1)]];
+};
+
+fragment main0_out main0(main0_in in [[stage_in]], constant type_Params& Params [[buffer(0)]], texture2d<float> history [[texture(0)]], texture2d<float> paint [[texture(1)]], sampler historySmplr [[sampler(0)]], sampler paintSmplr [[sampler(1)]])
+{
+    main0_out out = {};
+    float4 _44 = paint.sample(paintSmplr, in.in_var_TEXCOORD1, level(0.0));
+    float3 _48 = history.sample(historySmplr, in.in_var_TEXCOORD1, level(0.0)).xyz - Params.neutral.xyz;
+    float _49 = _48.x;
+    float _53 = _48.y;
+    float _57 = _48.z;
+    float3 _62 = Params.neutral.xyz + float3((abs(_49) < 0.000980392214842140674591064453125) ? 0.0 : _49, (abs(_53) < 0.000980392214842140674591064453125) ? 0.0 : _53, (abs(_57) < 0.000980392214842140674591064453125) ? 0.0 : _57);
+    float3 _81;
+    if (Params.clock.z > 0.5)
+    {
+        float3 _74 = abs(rint((_62 - Params.neutral.xyz) * 255.0));
+        _81 = precise::max(float3(1.0), trunc((_74 * Params.clock.y) + float3(0.001000000047497451305389404296875)) / precise::max(_74, float3(1.0)));
+    }
+    else
+    {
+        _81 = float3(Params.clock.y);
+    }
+    float _84 = precise::max(0.0, 1.0 - _44.w);
+    float3 _86 = precise::max(float3(0.0), _81 * _84);
+    float3 _90 = powr(_86, float3(Params.clock.x));
+    float _92 = _86.x - 1.0;
+    float _101;
+    if (abs(_92) < 9.9999997473787516355514526367188e-05)
+    {
+        _101 = Params.clock.x;
+    }
+    else
+    {
+        _101 = (_90.x - 1.0) / _92;
+    }
+    float _103 = _86.y - 1.0;
+    float _112;
+    if (abs(_103) < 9.9999997473787516355514526367188e-05)
+    {
+        _112 = Params.clock.x;
+    }
+    else
+    {
+        _112 = (_90.y - 1.0) / _103;
+    }
+    float _114 = _86.z - 1.0;
+    float _123;
+    if (abs(_114) < 9.9999997473787516355514526367188e-05)
+    {
+        _123 = Params.clock.x;
+    }
+    else
+    {
+        _123 = (_90.z - 1.0) / _114;
+    }
+    out.out_var_SV_Target = float4(fast::clamp((_90 * _62) + (float3(_101, _112, _123) * (_44.xyz + (((float3(1.0) - _81) * _84) * Params.neutral.xyz))), float3(0.0), float3(1.0)), 1.0);
+    return out;
+}
+

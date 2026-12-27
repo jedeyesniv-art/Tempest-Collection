@@ -5,3 +5,6 @@ alignas(4) static const unsigned char k_m7_spirv[] = {
 #embed "m7.spv"
 };
 #pragma clang diagnostic pop
+#ifdef __APPLE__
+#include "m7.msl.h"   // (Metal)
+#endif

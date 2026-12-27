@@ -1,6 +1,7 @@
 #pragma once
 #include "desktop_window.h"
 #include "collection_crt.h"
+#include "vlm_layer.h"   // (Windows: also through triangle_gpu.h)
 #include "watchdog.h"
 #include "bonus_course.h"
 #include "collection_input.h"

@@ -26,7 +26,12 @@ std::string slot_info(const fs::path& userdata){
     const std::string slot="slot "+std::to_string(std::clamp(int(settings::Num("state_slot",1)),1,5));
     std::error_code ec;
     if(!fs::exists(p,ec))return slot+": empty";
+#ifdef _LIBCPP_VERSION   // (macOS: libc++ has no clock_cast)
+    const auto t=std::chrono::system_clock::now()+std::chrono::duration_cast<std::chrono::system_clock::duration>(
+        fs::last_write_time(p,ec)-fs::file_time_type::clock::now());
+#else
     const auto t=std::chrono::clock_cast<std::chrono::system_clock>(fs::last_write_time(p,ec));
+#endif
     const std::time_t tt=std::chrono::system_clock::to_time_t(t);
     char buf[64];std::strftime(buf,sizeof buf,"%d %b %H:%M",std::localtime(&tt));
     return slot+": "+buf;
@@ -105,6 +110,10 @@ int main(int argc,char** argv){
         t2k_menu::Install(launcher,host.Window::enhanced_graphics(),t2k_vlm::tempest2500);
         if(t2k_vlm::tempest2500)SDL_SetWindowTitle(host.window,"Tempest 2500");
         if(settings::Num("fullscreen",0))require(SDL_SetWindowFullscreen(host.window,true));
+#ifdef __APPLE__
+        // (as t3k_main.cpp: started by the launcher straight into fullscreen, the window never got the keyboard / pad)
+        SDL_SyncWindow(host.window);SDL_RaiseWindow(host.window);
+#endif
         host.use_monitor_clock();
         SDL_SetRenderVSync(host.renderer,std::getenv("T2KN_NO_VSYNC_TEST")?0:1);
         // (collection) tests: T2KN_WINDOW=WxH, the window's size; T2KN_WINSHOT=N:file.bmp,...
@@ -174,7 +183,7 @@ int main(int argc,char** argv){
                 set_at.erase(set_at.begin());
             }
             if(quit_after>0 && t>=quit_after)break;
-            if(static const char* hang=std::getenv("T2KN_HANG_TEST");hang && t>=std::atof(hang))Sleep(INFINITE);   // (tests)
+            if(static const char* hang=std::getenv("T2KN_HANG_TEST");hang && t>=std::atof(hang))for(;;)std::this_thread::sleep_for(std::chrono::hours(1));   // (tests)
             if(host.state_request!=menu::kNone){
                 do_state(host.state_request,game,host,userdata);
                 host.state_request=menu::kNone;

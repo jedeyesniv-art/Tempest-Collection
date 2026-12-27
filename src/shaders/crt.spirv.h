@@ -5,3 +5,6 @@ alignas(4) static const unsigned char k_crt_spirv[] = {
 #embed "crt.spv"
 };
 #pragma clang diagnostic pop
+#ifdef __APPLE__
+#include "crt.msl.h"   // (Metal)
+#endif
