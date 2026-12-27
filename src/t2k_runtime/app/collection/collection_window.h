@@ -103,10 +103,18 @@ struct Collection : Window {
         m.remaster=remaster();
         m.enhanced_crt=settings::Num("t2k_enhanced",2)==1 && settings::Num("t2k_enhanced_crt",0)==2;
         m.light_trails=m.remaster && settings::Num("crt",2)==2 && settings::Num("t2k_trail_layers",1)!=0;
+        const bool has_crt=true;
+#else
+        // (MACOS.md) no CRT on SDL GPU yet: nothing to feed its layers, and the polygon antialiasing stays on
+        auto& m=triangles.materials;
+        m.remaster=remaster();
+        m.enhanced_crt=m.light_trails=false;
+        const bool has_crt=false;
+#endif
         // (collection, Frogacuda 2026-12-09) Polygon antialiasing, live: off under a CRT (it brings the picture down to
         // the old lines, so the AA can't be seen). T2KN_MSAA=4/2/1 overrides (tests).
         {
-            const bool crt_on=m.remaster?settings::Num("crt",2)!=0:m.enhanced_crt;
+            const bool crt_on=has_crt && (m.remaster?settings::Num("crt",2)!=0:m.enhanced_crt);
             const int n=SDL_getenv("T2KN_MSAA")?SDL_atoi(SDL_getenv("T2KN_MSAA")):crt_on?1:int(settings::Num("t2k_antialias",4));
             m.polygon_samples=n>=4?4u:n>=2?2u:1u;
         }
@@ -134,7 +142,6 @@ struct Collection : Window {
         m.power_floor=read("remaster_pup_floor",.7,0,1);
         m.power_glow=read("remaster_pup_glow",1,0,3);
         m.line=read("remaster_line_width",1.5,.5,5);
-#endif
     }
     void use_monitor_clock(){
         update_materials();

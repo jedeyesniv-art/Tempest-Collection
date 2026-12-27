@@ -1,0 +1,22 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct Scale
+{
+    float2 ratio;
+};
+
+struct main0_out
+{
+    float4 _entryPointOutput [[color(0)]];
+};
+
+fragment main0_out main0(constant Scale& _22 [[buffer(0)]], texture2d<float> faces [[texture(0)]], float4 gl_FragCoord [[position]])
+{
+    main0_out out = {};
+    out._entryPointOutput = faces.read(uint2(int3(int2(uint2(gl_FragCoord.xy * _22.ratio)), 0).xy), 0);
+    return out;
+}
+
