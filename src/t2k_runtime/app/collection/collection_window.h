@@ -212,6 +212,12 @@ struct Collection : Window {
             const double ms=double(ticks(kernel)+ticks(user))/10000.;
             p.thread_cpu_ms=ms-thread_cpu_seen;thread_cpu_seen=ms;
         }
+#else
+        // (MACOS.md) the same from the thread's CPU clock
+        if(timespec t{};clock_gettime(CLOCK_THREAD_CPUTIME_ID,&t)==0){
+            const double ms=double(t.tv_sec)*1000.+double(t.tv_nsec)/1e6;
+            p.thread_cpu_ms=ms-thread_cpu_seen;thread_cpu_seen=ms;
+        }
 #endif
         return p;
     }

@@ -100,6 +100,11 @@ load, the title, a death zoom, TEMPEST 2500 (light synth under the web); pools s
   star pictures), so collection_window.h's materials are the Windows ones again.
 - SDL's GPU renderer runs its own texture uploads only when it presents, after our work, so the window's gpu_source
   uploads Original pictures into textures of ours for the CRT (desktop_window.h).
+- Diagnostics as on Windows: the crash report (fatal signals + std::terminate, crash_report.h), the hang watchdog
+  (thread_suspend + a copy of the main thread's stack, watchdog.h) and the rate line's main-thread CPU %
+  (CLOCK_THREAD_CPUTIME_ID). Both write module+offset frames along the frame-pointer chain; read them with
+  `atos -o build-mac/t2k_native -l 0x100000000 0x100000000+<offset>`. T2KN_CRASH_TEST=1 / T2KN_HANG_TEST=S test them
+  (a hang test window ignores SIGTERM - SDL turns it into a quit event the frozen loop never reads: kill -9).
 Checked: Remaster CRT++ / CRT+ / off, Enhanced off / layered CRT++, Original CRT+ / CRT++, switched live in one run
 (no picture over 50 ms, T2KN_FRAMETIMES=50); the title and zoom pictures 56/s with 0 read-backs; the menu warp;
 Enhanced's title Hi-Res vs Original; TEMPEST 2500 under CRT++; ctest 6/6.
@@ -128,8 +133,7 @@ Enhanced's title Hi-Res vs Original; TEMPEST 2500 under CRT++; ctest 6/6.
   like the Deck's 90 Hz work: the display-rate watch lines in the log apply as they are.
 - Controls: Cmd+Q / Cmd+W quit, Cmd+F full screen; Mac keyboards have no numpad (keypad bindings needed for the
   Jaguar keypad); MFi / DualSense / Xbox pads through SDL as on Windows.
-- Crash and hang reports: POSIX equivalents of crash_report.h / watchdog.h (signal handler + `backtrace`). Low
-  priority: macOS writes its own crash reports to ~/Library/Logs/DiagnosticReports.
+- Crash and hang reports: done (stage 2 below).
 
 ### 3. The .app (PR 3)
 - `MACOSX_BUNDLE` target "Tempest 2000.app": Info.plist, an .icns built from the existing launcher art
