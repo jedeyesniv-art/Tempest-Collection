@@ -3,7 +3,11 @@
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_opengl.h>
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <dlfcn.h>   // (MACOS.md) the core is a .dylib
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -14,13 +18,29 @@
 #include <map>
 #include <set>
 
+#if __has_include("../third_party/vita3k-libretro/vita3k/libretro/libretro.h")
 #include "../third_party/vita3k-libretro/vita3k/libretro/libretro.h"
+#else   // (MACOS.md) no Vita3K clone on the Mac: MAME's copy of the same API header
+#include "../third_party/mame-libretro/src/osd/libretro/libretro-internal/libretro.h"
+#endif
 
 namespace lr {
 namespace {
 
+#ifdef _WIN32
+using Library = HMODULE;
+Library OpenLibrary(const std::string& path) { return LoadLibraryA(path.c_str()); }
+void* Symbol(Library lib, const char* name) { return reinterpret_cast<void*>(::GetProcAddress(lib, name)); }
+std::string LibraryError() { return "error " + std::to_string(GetLastError()); }
+#else
+using Library = void*;
+Library OpenLibrary(const std::string& path) { return dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL); }
+void* Symbol(Library lib, const char* name) { return dlsym(lib, name); }
+std::string LibraryError() { const char* e = dlerror(); return e ? e : "unknown error"; }
+#endif
+
 struct Core {
-  HMODULE dll = nullptr;
+  Library dll = nullptr;
   void (*set_environment)(retro_environment_t);
   void (*set_video_refresh)(retro_video_refresh_t);
   void (*set_audio_sample)(retro_audio_sample_t);
@@ -232,6 +252,9 @@ bool EnvCb(unsigned cmd, void* data) {
     case RETRO_ENVIRONMENT_SET_HW_RENDER: {
       auto* hw = static_cast<retro_hw_render_callback*>(data);
       if (hw->context_type != RETRO_HW_CONTEXT_OPENGL_CORE) return false;
+#ifdef __APPLE__
+      return false;   // (MACOS.md) no GL cores on the Mac (macOS stops at GL 4.1; MAME draws in software)
+#endif
       if (!g_gl) {
         std::string err;
         if (!CreateContext(&err)) {
@@ -414,7 +437,7 @@ int16_t InputStateCb(unsigned port, unsigned device, unsigned index, unsigned id
 }
 
 template <typename T> bool Sym(T& f, const char* name) {
-  f = reinterpret_cast<T>(::GetProcAddress(g_core.dll, name));
+  f = reinterpret_cast<T>(Symbol(g_core.dll, name));
   return f != nullptr;
 }
 
@@ -428,18 +451,18 @@ void SetOption(const std::string& key, const std::string& value) {
 }
 
 void* CoreProc(const char* name) {
-  return g_core.dll ? reinterpret_cast<void*>(::GetProcAddress(g_core.dll, name)) : nullptr;
+  return g_core.dll ? Symbol(g_core.dll, name) : nullptr;
 }
 
 void Reset() {
   using Fn = void (*)();
-  if (auto f = reinterpret_cast<Fn>(::GetProcAddress(g_core.dll, "retro_reset"))) f();
+  if (auto f = reinterpret_cast<Fn>(Symbol(g_core.dll, "retro_reset"))) f();
 }
 
 bool Load(const std::string& core_dll, const std::string& game, const std::string& system_dir,
           const std::string& save_dir, std::string* err) {
-  g_core.dll = LoadLibraryA(core_dll.c_str());
-  if (!g_core.dll) { *err = "can't load " + core_dll + " (error " + std::to_string(GetLastError()) + ")"; return false; }
+  g_core.dll = OpenLibrary(core_dll);
+  if (!g_core.dll) { *err = "can't load " + core_dll + " (" + LibraryError() + ")"; return false; }
   bool ok = Sym(g_core.set_environment, "retro_set_environment") &&
             Sym(g_core.set_video_refresh, "retro_set_video_refresh") &&
             Sym(g_core.set_audio_sample, "retro_set_audio_sample") &&

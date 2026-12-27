@@ -1,0 +1,54 @@
+From 01da675b74e1ee797b09481e04c1f5dd033ca1df Mon Sep 17 00:00:00 2001
+From: memory <394064+memory@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 16:45:49 -0500
+Subject: [PATCH] libretro OSD: llama_mame_* exports portable (macOS: default
+ visibility)
+
+---
+ src/osd/libretro/libretro-internal/libretro.cpp | 9 ++++++++-
+ src/osd/libretro/window.cpp                     | 9 ++++++++-
+ 2 files changed, 16 insertions(+), 2 deletions(-)
+
+diff --git a/src/osd/libretro/libretro-internal/libretro.cpp b/src/osd/libretro/libretro-internal/libretro.cpp
+index 85cf1968..8cb426e6 100644
+--- a/src/osd/libretro/libretro-internal/libretro.cpp
++++ b/src/osd/libretro/libretro-internal/libretro.cpp
+@@ -1067,7 +1067,14 @@ unsigned retro_get_region (void) { return RETRO_REGION_NTSC; }
+ 
+ /* llama_mame_ram (Llamasoft collection, t81.exe): the main CPU's memory at addr, read directly (RAM / ROM; NULL where
+  * there is no plain memory, e.g. I/O). retro_get_memory_data's guess on Tempest is its vector RAM, without data. */
+-extern "C" __declspec(dllexport) const uint8_t *llama_mame_ram(uint32_t addr)
++#ifndef LLAMA_MAME_EXPORT   // (t81: exported for the host on Windows and macOS)
++#ifdef _WIN32
++#define LLAMA_MAME_EXPORT __declspec(dllexport)
++#else
++#define LLAMA_MAME_EXPORT __attribute__((visibility("default")))
++#endif
++#endif
++extern "C" LLAMA_MAME_EXPORT const uint8_t *llama_mame_ram(uint32_t addr)
+ {
+    if (!mame_machine_manager::instance() || !mame_machine_manager::instance()->machine())
+       return NULL;
+diff --git a/src/osd/libretro/window.cpp b/src/osd/libretro/window.cpp
+index d7739854..bcc04216 100644
+--- a/src/osd/libretro/window.cpp
++++ b/src/osd/libretro/window.cpp
+@@ -61,7 +61,14 @@ static int svg_height;
+ 
+ namespace { std::vector<float> g_llama_lines; float g_llama_target[2]; }
+ 
+-extern "C" __declspec(dllexport) const float *llama_mame_lines(int *count, float *target_w, float *target_h)
++#ifndef LLAMA_MAME_EXPORT   // (t81: exported for the host on Windows and macOS)
++#ifdef _WIN32
++#define LLAMA_MAME_EXPORT __declspec(dllexport)
++#else
++#define LLAMA_MAME_EXPORT __attribute__((visibility("default")))
++#endif
++#endif
++extern "C" LLAMA_MAME_EXPORT const float *llama_mame_lines(int *count, float *target_w, float *target_h)
+ {
+ 	if (count) *count = int(g_llama_lines.size() / 9);
+ 	if (target_w) *target_w = g_llama_target[0];
+-- 
+2.98.0
+

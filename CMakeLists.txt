@@ -34,6 +34,16 @@ if(APPLE)
     src/launcher_sound.cpp src/steam_shortcut.cpp src/settings.cpp src/t3k_compress.cpp src/t3k_runtime/stb_vorbis.c)
   target_include_directories(tempest PRIVATE src/t3k_runtime)
   target_link_libraries(tempest PRIVATE SDL3::SDL3-static)
+  # Tempest (1981 arcade): MAME's libretro core built by tools/build_mame.sh -> tempest_libretro.dylib, copied
+  # beside t81 when it is there
+  add_executable(t81 src/t81_main.cpp src/volume.cpp src/t81_menu.cpp src/t81_vectors.cpp src/lr_host.cpp
+    src/settings.cpp src/runlog.cpp src/menu.cpp src/pixfont.cpp src/controls.cpp src/pads.cpp src/crt.cpp src/crt_menu.cpp)
+  target_link_libraries(t81 PRIVATE SDL3::SDL3-static)
+  target_compile_definitions(t81 PRIVATE _USE_MATH_DEFINES)
+  set(T81_CORE "${CMAKE_SOURCE_DIR}/third_party/mame-libretro/tempest_libretro.dylib")
+  add_custom_target(t81_runtime ALL
+    COMMAND test ! -f "${T81_CORE}" || ${CMAKE_COMMAND} -E copy_if_different "${T81_CORE}" "${CMAKE_BINARY_DIR}"
+    DEPENDS t81 VERBATIM)
   return()
 endif()
 option(TEMPEST_T3K_ONLY "Build only native Tempest 3000" OFF)
