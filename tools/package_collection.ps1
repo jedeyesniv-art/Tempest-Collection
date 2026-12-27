@@ -203,6 +203,9 @@ counts a lane), mouse 1 (left) = fire, mouse 2 (right) = jump, mouse 3 (middle) 
 top speed, what each mouse button does, and skipping the Atari video at the start: the launcher's settings (Back >
 TEMPEST 4000), kept in t4k_helper.txt next to the game's program ("mouse = 0" turns the mouse off).
 
+And it mends the game's ending: after level 100 the game says "press Start to return to title page", but nothing did
+that and the game had to be closed. Now A on that page, or the pad's Start button, goes back to the title.
+
 The Tempest Collection launcher copies them into place itself each time it starts Tempest 4000 (Windows and the Steam
 Deck). On the Deck Proton still needs the launch option below, set once in Steam.
 
@@ -238,7 +241,7 @@ flavour into sg_helper.txt there. The helper then:
   - answers the language (English) and flavour windows,
   - shows the game as a borderless window covering the screen, at the desktop's resolution, one frame per refresh,
   - gives the pad a 20% stick deadzone (the game sets none, so its menus jump at the slightest touch).
-Other settings in sg_helper.txt (key = value): borderless, vsync, max_fps (e.g. 60), stick_deadzone (percent),
+Other settings in sg_helper.txt (key = value): borderless, vsync, max_fps (60; 0 = no limit, but above 60 the game runs too fast), stick_deadzone (percent),
 dpi_aware, input_log. Hold Shift while the game starts to get its own windows. Log: sg_helper.log next to the game.
 
 STEAM DECK: the launcher finds the game there too (through the Steam folder Steam gives Proton games) and copies the
@@ -424,6 +427,8 @@ PAD (each game's menu can remap its buttons)
  every Tempest: the mouse turns the claw; left fire, right jump, middle Superzapper (Tempest 1981: right zaps).
  Each game's menu (Back) sets it up; TxK and Tempest 4000 also have a top speed (Unlocked by default) and five
  remappable mouse buttons (Tempest 4000's in the launcher's settings).
+ KEYBOARD: each game's menu (Esc) changes its keys, CONTROLS > Keyboard. Tempest 4000's keys: hold Shift while it
+ starts to get the game's start-up window back, with its Configure Keyboard button.
  Back (View) = the game's settings in every game (the game pauses).
 "@ | Set-Content -Encoding ascii (Join-Path $dist "README.txt")
 # CrossOver (Mac): a CrossTie profile whose installer (crossover\install.cmd) copies this folder into a bottle and adds

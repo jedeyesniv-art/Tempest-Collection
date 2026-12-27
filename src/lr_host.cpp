@@ -88,6 +88,13 @@ const GLubyte*(APIENTRY* pglGetString)(GLenum);
 void(APIENTRY* pglFinish)();
 void(APIENTRY* pglFlush)();
 PFNGLBLITFRAMEBUFFERPROC pglBlitFramebuffer;
+PFNGLGENQUERIESPROC pglGenQueries;   // (Perf::time_gpu)
+PFNGLDELETEQUERIESPROC pglDeleteQueries;
+PFNGLQUERYCOUNTERPROC pglQueryCounter;
+PFNGLGETQUERYOBJECTUI64VPROC pglGetQueryObjectui64v;
+constexpr unsigned kGpuTimers = 8;
+GLuint g_timer[kGpuTimers][2] = {};
+unsigned g_timer_put = 0, g_timer_got = 0;   // timers started / read
 
 template <typename T> bool Proc(T& f, const char* name) {
   f = reinterpret_cast<T>(SDL_GL_GetProcAddress(name));
@@ -120,6 +127,33 @@ bool CreateContext(std::string* err) {
   return true;
 }
 
+// The GPU's clock before and after a RunFrame's drawing (the core's context current).
+bool GpuTimerBegin() {
+  if (!g_perf.time_gpu || !g_gl) return false;
+  if (!g_timer[0][0]) {
+    if (!(Proc(pglGenQueries, "glGenQueries") && Proc(pglDeleteQueries, "glDeleteQueries") &&
+          Proc(pglQueryCounter, "glQueryCounter") && Proc(pglGetQueryObjectui64v, "glGetQueryObjectui64v"))) {
+      g_perf.time_gpu = false;
+      return false;
+    }
+    pglGenQueries(kGpuTimers * 2, &g_timer[0][0]);
+  }
+  while (g_timer_got != g_timer_put) {   // the finished ones, oldest first
+    const GLuint* q = g_timer[g_timer_got % kGpuTimers];
+    GLuint64 done = 0, t0 = 0, t1 = 0;
+    pglGetQueryObjectui64v(q[1], GL_QUERY_RESULT_AVAILABLE, &done);
+    if (!done) break;
+    pglGetQueryObjectui64v(q[0], GL_QUERY_RESULT, &t0);
+    pglGetQueryObjectui64v(q[1], GL_QUERY_RESULT, &t1);
+    g_perf.gpu_ns = t1 >= t0 ? int64_t(t1 - t0) : -1;
+    ++g_timer_got;
+  }
+  if (g_timer_put - g_timer_got == kGpuTimers) return false;   // all still running: this one is not timed
+  pglQueryCounter(g_timer[g_timer_put % kGpuTimers][0], GL_TIMESTAMP);
+  return true;
+}
+void GpuTimerEnd() { pglQueryCounter(g_timer[g_timer_put++ % kGpuTimers][1], GL_TIMESTAMP); }
+
 // The FBO the core draws into, at least w x h (grown when the core reports a bigger picture).
 bool SizeFramebuffer(int w, int h) {
   if (w <= g_fbw && h <= g_fbh && g_fbo) return true;
@@ -146,6 +180,9 @@ void DestroyContext() {
     if (g_fbo) pglDeleteFramebuffers(1, &g_fbo);
     if (g_fbtex) pglDeleteTextures(1, &g_fbtex);
     if (g_blit_fbo) pglDeleteFramebuffers(1, &g_blit_fbo);
+    if (g_timer[0][0]) pglDeleteQueries(kGpuTimers * 2, &g_timer[0][0]);
+    std::memset(g_timer, 0, sizeof g_timer);
+    g_timer_put = g_timer_got = 0;
     g_fbo = g_fbtex = g_blit_fbo = 0;
     g_gl_frame = false;
     SDL_GL_DestroyContext(g_gl);
@@ -469,9 +506,15 @@ void RunFrame() {
   if (g_gl) SDL_GL_MakeCurrent(g_glwin, g_gl);
   g_perf.gpu_wait_ns = g_perf.copy_ns = 0;
   g_perf.read_back = false;
+  g_perf.gpu_ns = -1;
+  const bool timed = GpuTimerBegin();
   const uint64_t t0 = SDL_GetTicksNS();
   g_core.run();
   g_perf.run_ns = SDL_GetTicksNS() - t0;
+  if (timed && g_gl) {
+    SDL_GL_MakeCurrent(g_glwin, g_gl);
+    GpuTimerEnd();
+  }
 }
 
 Perf& FramePerf() { return g_perf; }
