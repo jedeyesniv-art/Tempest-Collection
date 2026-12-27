@@ -84,6 +84,10 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   native T2K's built-in shaders, T4K Win7-8 start on the Deck + crash log, SG at 60) + T4K's ending + PR #36's sound
   (zip TempestCollection-v2.0.9.zip). Play folder = the release build (6 exes, SG + T4K helpers); all its .bak files deleted (owner).
   Not tried on a Deck by the owner: this build's TxK pace, T4K's start of the Win7-8 build.
+- 2026-12-27, UNRELEASED: PRs #46 / #47 (macOS: native T2K + T3K, launcher; MACOS.md) MERGED, both review changes done.
+  Windows build of the merge: smoke 13/13, ctest 6/6, picture hash = the Mac's. build\ = this code; play folder not
+  refreshed. After a T3K shader change here the committed .msl lag until --msl-only is run where spirv-cross is.
+  Next from the contributor: a Mac .app reading the Windows settings / saves; maybe an SDL_GPU native T2K renderer.
 - 2026-12-26 (after 2.0.9, UNRELEASED): a player missed T4K's Configure Keyboard (in the start-up window our helper
   answers; HOLD SHIFT at start shows it) - now on the launcher's T4K info card, README.md, the release README.txt
   (df383d2). Play folder: launcher + README.txt refreshed (.2026-12-26.bak). Shift OWNER-VERIFIED.
@@ -92,7 +96,7 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   be left"; tested on a copy with Steam kept out, not with a real level-100 finish). PR #36 (sound) MERGED. PRs #46 /
   #47 (macOS: native T2K + T3K, launcher; by memory): built + tested here on Windows (smoke 13/13, picture hash = the
   Mac's), review posted on #46 - two changes asked (build_shaders.py must not need spirv-cross, *.msl -text); owner
-  agrees to a macOS target. #47's launcher OWNER-TESTED (return from a Steam game good). Both now conflict with main (one CMake line, after #36): contributor told.
+  agrees to a macOS target. #47's launcher OWNER-TESTED (return from a Steam game good). (Merged 2026-12-27.)
 - 2026-12-25, UNRELEASED: the Llamasoft Museum's fixes to these programs brought over (TxK's pace on the Deck, native
   T2K's built-in shaders, T4K / SG helpers, TxK PC states: NOTES.md "Fixes brought over from the Llamasoft Museum").
   Play folder refreshed
