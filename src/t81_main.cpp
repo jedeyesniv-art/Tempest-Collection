@@ -519,6 +519,15 @@ int main(int argc, char** argv) {
   if (!crt::Init(ren)) std::fprintf(stderr, "crt: unavailable on renderer %s\n", SDL_GetRendererName(ren));
   SDL_Texture* crt_scene = nullptr;   // the picture before the CRT shader (window-sized)
   if (settings::Num("fullscreen", 1) != 0 && win_w <= 0) SDL_SetWindowFullscreen(win, true);
+#ifdef __APPLE__
+  // (MACOS.md, as t3k) Started by the launcher straight into fullscreen, the app came to the front but its window never
+  // got the keyboard / pad (no focus until a click): let the move to the fullscreen space finish, then make it the key
+  // window.
+  if (win) {
+    SDL_SyncWindow(win);
+    SDL_RaiseWindow(win);
+  }
+#endif
   SDL_SetRenderVSync(ren, settings::Num("vsync", 1) != 0 ? 1 : 0);
   SDL_HideCursor();
   SDL_Texture* tex = nullptr;
