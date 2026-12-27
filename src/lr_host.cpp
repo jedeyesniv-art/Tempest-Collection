@@ -18,6 +18,10 @@
 #include <map>
 #include <set>
 
+#ifdef LR_VULKAN
+#include "lr_vulkan.h"
+#endif
+
 #if __has_include("../third_party/vita3k-libretro/vita3k/libretro/libretro.h")
 #include "../third_party/vita3k-libretro/vita3k/libretro/libretro.h"
 #else   // (MACOS.md) no Vita3K clone on the Mac: MAME's copy of the same API header
@@ -61,6 +65,8 @@ struct Core {
 retro_system_av_info g_av{};
 retro_hw_render_callback g_hw{};
 bool g_hw_requested = false;
+bool g_vulkan = false;                 // (MACOS.md) the core draws with Vulkan (lr_vulkan.h), not GL
+const void* g_negotiation = nullptr;  // its retro_hw_render_context_negotiation_interface_vulkan
 std::string g_system_dir, g_save_dir;
 std::map<std::string, std::string> g_options;
 std::map<std::string, std::string> g_option_defaults;   // what the core declared (SET_CORE_OPTIONS*, SET_VARIABLES)
@@ -247,10 +253,21 @@ bool EnvCb(unsigned cmd, void* data) {
       *static_cast<const char**>(data) = g_save_dir.c_str();
       return true;
     case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
+#ifdef LR_VULKAN
+      *static_cast<unsigned*>(data) = RETRO_HW_CONTEXT_VULKAN;
+#else
       *static_cast<unsigned*>(data) = RETRO_HW_CONTEXT_OPENGL_CORE;
+#endif
       return true;
     case RETRO_ENVIRONMENT_SET_HW_RENDER: {
       auto* hw = static_cast<retro_hw_render_callback*>(data);
+#ifdef LR_VULKAN
+      if (hw->context_type == RETRO_HW_CONTEXT_VULKAN) {   // the device is made after load_game (Load)
+        g_hw = *hw;
+        g_hw_requested = g_vulkan = true;
+        return true;
+      }
+#endif
       if (hw->context_type != RETRO_HW_CONTEXT_OPENGL_CORE) return false;
 #ifdef __APPLE__
       return false;   // (MACOS.md) no GL cores on the Mac (macOS stops at GL 4.1; MAME draws in software)
@@ -268,6 +285,15 @@ bool EnvCb(unsigned cmd, void* data) {
       g_hw_requested = true;
       return true;
     }
+#ifdef LR_VULKAN
+    case RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE:
+      g_negotiation = data;
+      return true;
+    case RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE:
+      if (!g_vulkan || !lrvk::Interface()) return false;
+      *static_cast<const void**>(data) = lrvk::Interface();
+      return true;
+#endif
     case RETRO_ENVIRONMENT_GET_VARIABLE: {
       auto* v = static_cast<retro_variable*>(data);
       const std::string key = v->key ? v->key : "";
@@ -394,6 +420,12 @@ void VideoCb(const void* data, unsigned w, unsigned h, size_t pitch) {
   ++g_new_frames;
   g_frame.width = w;
   g_frame.height = h;
+#ifdef LR_VULKAN
+  if (g_vulkan && data == RETRO_HW_FRAME_BUFFER_VALID) {   // always copied: the core reuses its one image next frame
+    g_perf.read_back = lrvk::Read(w, h, g_frame.pixels, &g_perf.gpu_wait_ns, &g_perf.copy_ns);
+    return;
+  }
+#endif
   g_gl_frame = data == RETRO_HW_FRAME_BUFFER_VALID;
   if (g_gl_frame) {
     if (g_cpu_readback) ReadBackGL();
@@ -489,6 +521,13 @@ bool Load(const std::string& core_dll, const std::string& game, const std::strin
   gi.path = game.c_str();
   if (!g_core.load_game(&gi)) { *err = "core refused " + game; return false; }
   g_core.get_system_av_info(&g_av);
+#ifdef LR_VULKAN
+  if (g_vulkan) {
+    if (!lrvk::Create(g_negotiation, err)) return false;
+    if (g_hw.context_reset) g_hw.context_reset();
+    return true;
+  }
+#endif
   if (g_hw_requested) {
     if (!SizeFramebuffer(int(g_av.geometry.max_width), int(g_av.geometry.max_height))) {
       *err = "GL: framebuffer incomplete";
@@ -506,6 +545,9 @@ void Unload() {
   g_core.unload_game();
   if (g_hw_requested && g_hw.context_destroy) g_hw.context_destroy();
   g_core.deinit();
+#ifdef LR_VULKAN
+  if (g_vulkan) lrvk::Close();
+#endif
   DestroyContext();
   // The core's threads / statics may outlive deinit: leave the DLL loaded until exit.
 }

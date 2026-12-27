@@ -6,7 +6,9 @@
 #include "settings.h"
 #include "lr_host.h"
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 #include <algorithm>
 
@@ -24,9 +26,20 @@ const char* const kMouseActions[] = {"none", "cross", "circle", "square", "trian
 const char* const kMouseKeys[kMouseButtons] = {"mouse_left", "mouse_right", "mouse_middle", "mouse_x1", "mouse_x2"};
 const char* const kMouseDefaults[kMouseButtons] = {"cross", "r", "circle", "none", "none"};
 
-double MouseRate() {
+namespace {
+// Under Wine / Proton (the Steam Deck) the mouse is off by default
+bool Wine() {
+#ifdef _WIN32
   static const bool wine = GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr;
-  return std::clamp(settings::Num("mouse", wine ? 0 : 1), 0.0, 5.0);
+  return wine;
+#else
+  return false;
+#endif
+}
+}  // namespace
+
+double MouseRate() {
+  return std::clamp(settings::Num("mouse", Wine() ? 0 : 1), 0.0, 5.0);
 }
 
 uint16_t VitaButton(int fn) { return fn > kNone && fn < kFnCount ? uint16_t(1u << kBit[fn]) : 0; }
@@ -70,7 +83,7 @@ void Install(bool from_launcher) {
   // it is on (Esc / Back opens this menu and lets it go). Off (0), mouse 1 touches the screen where it points, as before.
   p.Header("SPINNER / MOUSE");
   p.Number("Spinner / mouse (0 = off)", "mouse", 0, 5, 0.05, "%.2fx",
-           GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") ? 0 : 1);
+           Wine() ? 0 : 1);
   auto mouse_on = [] { return MouseRate() > 0; };
   p.Choice("  Spinner direction", "mouse_reverse", {"0", "1"}, {"Normal", "Reversed"})->when = mouse_on;
   p.Choice("  Top speed", "mouse_speed", {"15", "30", "45", "60", "90", "0"},

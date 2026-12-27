@@ -44,9 +44,13 @@
 // F11 fullscreen, Esc = settings menu.
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+#ifdef _WIN32
 #include <windows.h>
 #undef min
 #undef max
+#else
+#include <sys/resource.h>
+#endif
 
 #include <algorithm>
 #include <cstdio>
@@ -116,6 +120,14 @@ struct MemSeq { int f0, f1; std::string dir; uint32_t start, len; };
 // A peeked word: at addr, or (ptr) at the pointer stored at addr plus off.
 struct PeekAddr { uint32_t addr; uint32_t off; bool ptr; };
 struct PeekLog { int f0, f1; std::string path; std::vector<PeekAddr> addrs; FILE* out = nullptr; };
+
+void SetCoreEnv(const char* name, const std::string& value) {
+#ifdef _WIN32
+  SetEnvironmentVariableA(name, value.c_str());
+#else
+  setenv(name, value.c_str(), 1);
+#endif
+}
 
 using ReadFn = size_t (*)(uint32_t, void*, size_t);
 using WriteFn = size_t (*)(uint32_t, const void*, size_t);
@@ -375,7 +387,7 @@ void SyncBoards(const fs::path& udir) {
     }
   }
   if (rename) settings::Save("high_score_name", name);
-  SetEnvironmentVariableA("VITA3K_NP_ONLINE", name.empty() ? "0" : "1");
+  SetCoreEnv("VITA3K_NP_ONLINE", name.empty() ? "0" : "1");
 }
 
 bool DumpGuest(const std::string& path) {
@@ -464,6 +476,12 @@ std::string FindGame(const std::string& given) {
 // from here) would pass Windows' 260, the user's own app data. (2026-12-23: unpacked to a long path, the core crashed in
 // "Preparing the firmware" at every start.) A folder a little short of that where it is unpacked already stays in use:
 // it works, and holds a PSN package's licence.
+#ifdef _WIN32
+constexpr const char* kCoreFile = "vita3k_libretro.dll";
+#else
+constexpr const char* kCoreFile = "vita3k_libretro.dylib";   // (MACOS.md) drawing with Vulkan through MoltenVK
+#endif
+
 fs::path SystemDir(const fs::path& base) {
   const fs::path here = base / "system";
 #ifdef _WIN32
@@ -562,11 +580,19 @@ void LogPerf(FILE* out, int frame, uint64_t t0, uint64_t present_ns) {
 
 void ClosePerf(FILE* out) {
   std::fclose(out);
+#ifdef _WIN32
   FILETIME c, e, k, u;
   if (GetProcessTimes(GetCurrentProcess(), &c, &e, &k, &u)) {
     auto sec = [](FILETIME t) { return (uint64_t(t.dwHighDateTime) << 32 | t.dwLowDateTime) / 1e7; };
     std::fprintf(stderr, "perf: process CPU time %.1f s user + %.1f s kernel\n", sec(u), sec(k));
   }
+#else
+  rusage r{};
+  if (getrusage(RUSAGE_SELF, &r) == 0) {
+    auto sec = [](timeval t) { return t.tv_sec + t.tv_usec / 1e6; };
+    std::fprintf(stderr, "perf: process CPU time %.1f s user + %.1f s kernel\n", sec(r.ru_utime), sec(r.ru_stime));
+  }
+#endif
 }
 
 // ---- spinner / mouse (2026-12-12; owner: "add mouse support to TxK ... vita if we can; the unlocked option like 4k;
@@ -834,6 +860,12 @@ int main(int argc, char** argv) {
   lr::SetOption("vita3k_psn_signed_in", "enabled");
   lr::SetOption("vita3k_disable_surface_sync", "enabled");   // (the settings file's keys, below, override these)
   lr::SetOption("vita3k_compile_overlay", "disabled");
+#ifdef __APPLE__
+  // (MACOS.md) Vulkan through MoltenVK: no GPU memory mapping, as the standalone Vita3K picks there. Its default,
+  // double-buffer, write-protects guest pages, and on the Mac's 16 KB pages every guest write to one faulted into a
+  // "keep going" path (thousands a minute).
+  lr::SetOption("vita3k_memory_mapping", "disabled");
+#endif
   {
     std::ifstream f(udir / "txk_settings.txt");
     std::string line;
@@ -850,11 +882,11 @@ int main(int argc, char** argv) {
   for (auto& [k, v] : opts) lr::SetOption(k, v);
   // (read by the core's sceMsgDialogInit, our branch llamasoft-vita). The process environment, before the DLL loads:
   // the core has its own C runtime, which copies the environment when it starts (_putenv would only reach ours).
-  SetEnvironmentVariableA("VITA3K_AUTO_OK_DIALOG", settings::Str("auto_ok_dialog", "").c_str());
+  SetCoreEnv("VITA3K_AUTO_OK_DIALOG", settings::Str("auto_ok_dialog", ""));
   SyncBoards(udir);   // (and VITA3K_NP_ONLINE: our branch's NP service state says ONLINE when signed in)
 
   std::string err;
-  if (!lr::Load((base / "vita3k_libretro.dll").string(), game, system_dir.string(), udir.string(), &err)) {
+  if (!lr::Load((base / kCoreFile).string(), game, system_dir.string(), udir.string(), &err)) {
     std::fprintf(stderr, "load: %s\n", err.c_str());
     if (!headless) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "TxK", err.c_str(), nullptr);
     return 1;
@@ -1028,12 +1060,23 @@ int main(int argc, char** argv) {
   lr::SetCpuReadback(!direct);
   std::fprintf(stderr, "present: %s (%s renderer)\n", direct ? "direct" : "copy", SDL_GetRendererName(ren));
   if (settings::Num("fullscreen", 1) != 0) SDL_SetWindowFullscreen(win, true);
+#ifdef __APPLE__
+  // (MACOS.md, as t3k) started fullscreen by the launcher, the window got no keyboard / pad until a click
+  if (win) {
+    SDL_SyncWindow(win);
+    SDL_RaiseWindow(win);
+  }
+#endif
   // The game's ticks on an even 60 Hz clock, or on the screen's refreshes (vsync). On a 90 Hz screen (the Steam Deck OLED)
   // the refreshes give it 11 and 22 ms in turn: a busy level's 14 ms frame misses every short one, and the game fell to
   // 45 a second (the owner's Deck, 2026-12-25). Under Proton the compositor keeps the picture whole without our vsync,
   // so even is its default (setting pace = auto / even / vsync).
   const std::string pace = settings::Str("pace", "auto");
+#ifdef _WIN32
   const bool wine = GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr;
+#else
+  const bool wine = false;
+#endif
   const bool even = pace == "even" || (pace != "vsync" && wine);
   std::fprintf(stderr, "pace: %s\n", even ? "even (60 Hz clock)" : "vsync");
   SDL_SetRenderVSync(ren, settings::Num("vsync", 1) != 0 && !even && grid_hz <= 0 ? 1 : 0);
