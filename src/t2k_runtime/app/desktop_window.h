@@ -6,6 +6,7 @@
 #include "triangle_gpu.h"
 #else
 #include "sdl_gpu/triangle_sdl_gpu.h"   // (MACOS.md) Enhanced / Remaster on SDL GPU
+#include "sdl_gpu/feedback_sdl_gpu.h"
 #endif
 #include "gpu_timer.h"   // (GPU_TIME: nothing outside Windows)
 #include "file_eeprom.h"
@@ -84,13 +85,14 @@ struct Window : CartridgeOutput {
     // (MACOS.md) The window's renderer runs on our SDL GPU device, so a finished picture is shown without a copy.
     // T2KN_NO_GPU=1: SDL's default renderer and Original graphics only (as before the port).
     TriangleSdlGpu triangles;
+    FeedbackSdlGpu feedback;
     SDL_GPUDevice* gpu_device=nullptr;
     bool gpu_ready=false;
     SDL_Texture* displayed_view=nullptr;
     std::shared_ptr<const RasterPicture> displayed_frame;
     SDL_Texture* display_view(const FrameImage& frame){
         auto* picture=dynamic_cast<SdlGpuPicture*>(frame.gpu.get());
-        if(!gpu_ready || !picture)return nullptr;
+        if(!gpu_ready || !picture || picture->packed)return nullptr;
         if(picture->view)return picture->view;
         const auto props=SDL_CreateProperties();
         if(!props)return nullptr;
@@ -108,6 +110,35 @@ struct Window : CartridgeOutput {
     }
     bool gpu_frames() const override{return gpu_ready;}
     TriangleRasterizer* triangle_renderer() override{return gpu_ready?&triangles:nullptr;}
+    FeedbackShader* feedback_shader() override{return gpu_ready && feedback?&feedback:nullptr;}
+    FeedbackShader* menu_shader() override{return gpu_ready && feedback?&feedback:nullptr;}
+    // (the CRT, crt_sdl_gpu.h) the picture being shown as a texture of ours. SDL's renderer runs its own uploads only
+    // when it presents, after our work: the Original pictures it would upload are uploaded here instead.
+    GpuTexture raw_gpu,native_gpu;
+    std::vector<uint32_t> native_pixels;
+    bool raw_stale=true,native_stale=true;
+    GpuImage gpu_source(SDL_Texture* shown){
+        if(!gpu_ready || !shown)return {};
+        const auto own=[&](GpuTexture& t,bool& stale,const uint32_t* data,unsigned w,unsigned h)->GpuImage{
+            if(t.width!=w || t.height!=h){
+                if(!t.create(triangles.work(),w,h,SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM,SDL_GPU_TEXTUREUSAGE_SAMPLER))return {};
+                stale=true;
+            }
+            if(stale){triangles.work()->upload(t.texture,data,4,0,0,w,h);stale=false;}
+            return {t.texture,w,h};
+        };
+        if(shown==displayed_view && displayed_frame){
+            auto* p=dynamic_cast<const SdlGpuPicture*>(displayed_frame.get());
+            return p?GpuImage{p->texture.texture,p->width,p->height}:GpuImage{};
+        }
+        if(shown==texture && raw_columns && pixels.size()==size_t(raw_columns)*(pal?280:240))
+            return own(raw_gpu,raw_stale,pixels.data(),raw_columns,pal?280:240);
+        if(shown==native_texture && !native_pixels.empty()){
+            float w=0,h=0;SDL_GetTextureSize(native_texture,&w,&h);
+            if(native_pixels.size()==size_t(w)*size_t(h))return own(native_gpu,native_stale,native_pixels.data(),unsigned(w),unsigned(h));
+        }
+        return {};
+    }
 #endif
     SDL_Window* window=nullptr;
     SDL_Renderer* renderer=nullptr;
@@ -171,9 +202,16 @@ struct Window : CartridgeOutput {
                 std::vector<uint32_t> rgb;frame.gpu->download(rgb);
                 for(auto& pixel:rgb)pixel|=0xff000000u;
                 require(SDL_UpdateTexture(native_texture,nullptr,rgb.data(),int(frame.width*4)));
+#ifndef _WIN32
+                native_pixels=std::move(rgb);native_stale=true;
+#endif
             }
         }else
-        {profile::Timer timer(profile::upload);require(SDL_UpdateTexture(native_texture,nullptr,frame.rgb.data(),int(frame.width*4)));}
+        {profile::Timer timer(profile::upload);require(SDL_UpdateTexture(native_texture,nullptr,frame.rgb.data(),int(frame.width*4)));
+#ifndef _WIN32
+            if(gpu_ready){native_pixels=frame.rgb;native_stale=true;}
+#endif
+        }
         showing_native=true;present();
     }
     SDL_AudioStream* stream=nullptr;
@@ -196,6 +234,7 @@ struct Window : CartridgeOutput {
         if(!SDL_getenv("T2KN_NO_GPU") && (gpu_device=SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_MSL,false,nullptr))){
             renderer=SDL_CreateGPURenderer(gpu_device,window);
             if(renderer)gpu_ready=triangles.open(gpu_device);
+            if(gpu_ready)feedback.open(triangles.work());
             else{SDL_DestroyGPUDevice(gpu_device);gpu_device=nullptr;}
             if(!gpu_ready)SDL_Log("SDL GPU unavailable: Original graphics only.");
         }
@@ -229,7 +268,8 @@ struct Window : CartridgeOutput {
 #ifdef _WIN32
         for(auto& entry:display_textures)SDL_DestroyTexture(entry.view);
 #else
-        triangles.close();   // (its pictures' views first, then everything on the device)
+        raw_gpu.reset();native_gpu.reset();
+        feedback.close();triangles.close();   // (its pictures' views first, then everything on the device)
 #endif
         SDL_DestroyTexture(native_texture);audio_pace::Close();SDL_DestroyTexture(texture);
         SDL_DestroyRenderer(renderer);
@@ -304,6 +344,9 @@ struct Window : CartridgeOutput {
         for(size_t i=0;i<cry.size();++i)pixels[i]=0xff000000|colours[cry[i]];
         touch_up_picture(pixels.data(),picture_columns,pal?280:240);
         {profile::Timer timer(profile::upload);require(SDL_UpdateTexture(texture,nullptr,pixels.data(),int(picture_columns*4)));}
+#ifndef _WIN32
+        raw_stale=true;
+#endif
         present();
     }
     void video(std::span<const uint16_t> cry,ControllerMatrix&) override{

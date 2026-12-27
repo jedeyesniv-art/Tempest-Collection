@@ -15,11 +15,65 @@ alignas(4) static const unsigned char k_blade_frag_spv[] = {
 static const unsigned char k_blade_frag_msl[] = {
 #embed "blade.frag.msl"
 };
+alignas(4) static const unsigned char k_crt_vert_spv[] = {
+#embed "crt.vert.spv"
+};
+static const unsigned char k_crt_vert_msl[] = {
+#embed "crt.vert.msl"
+};
+alignas(4) static const unsigned char k_crt_blit_frag_spv[] = {
+#embed "crt_blit.frag.spv"
+};
+static const unsigned char k_crt_blit_frag_msl[] = {
+#embed "crt_blit.frag.msl"
+};
+alignas(4) static const unsigned char k_crt_compose_frag_spv[] = {
+#embed "crt_compose.frag.spv"
+};
+static const unsigned char k_crt_compose_frag_msl[] = {
+#embed "crt_compose.frag.msl"
+};
+alignas(4) static const unsigned char k_crt_down_frag_spv[] = {
+#embed "crt_down.frag.spv"
+};
+static const unsigned char k_crt_down_frag_msl[] = {
+#embed "crt_down.frag.msl"
+};
+alignas(4) static const unsigned char k_crt_extract_frag_spv[] = {
+#embed "crt_extract.frag.spv"
+};
+static const unsigned char k_crt_extract_frag_msl[] = {
+#embed "crt_extract.frag.msl"
+};
+alignas(4) static const unsigned char k_crt_feed_frag_spv[] = {
+#embed "crt_feed.frag.spv"
+};
+static const unsigned char k_crt_feed_frag_msl[] = {
+#embed "crt_feed.frag.msl"
+};
 alignas(4) static const unsigned char k_erase_frag_spv[] = {
 #embed "erase.frag.spv"
 };
 static const unsigned char k_erase_frag_msl[] = {
 #embed "erase.frag.msl"
+};
+alignas(4) static const unsigned char k_fb_history_comp_spv[] = {
+#embed "fb_history.comp.spv"
+};
+static const unsigned char k_fb_history_comp_msl[] = {
+#embed "fb_history.comp.msl"
+};
+alignas(4) static const unsigned char k_fb_logo_comp_spv[] = {
+#embed "fb_logo.comp.spv"
+};
+static const unsigned char k_fb_logo_comp_msl[] = {
+#embed "fb_logo.comp.msl"
+};
+alignas(4) static const unsigned char k_fb_menu_comp_spv[] = {
+#embed "fb_menu.comp.spv"
+};
+static const unsigned char k_fb_menu_comp_msl[] = {
+#embed "fb_menu.comp.msl"
 };
 alignas(4) static const unsigned char k_fullscreen_vert_spv[] = {
 #embed "fullscreen.vert.spv"
@@ -87,6 +141,12 @@ alignas(4) static const unsigned char k_solid_frag_spv[] = {
 static const unsigned char k_solid_frag_msl[] = {
 #embed "solid.frag.msl"
 };
+alignas(4) static const unsigned char k_store_frag_spv[] = {
+#embed "store.frag.spv"
+};
+static const unsigned char k_store_frag_msl[] = {
+#embed "store.frag.msl"
+};
 alignas(4) static const unsigned char k_text_frag_spv[] = {
 #embed "text.frag.spv"
 };
@@ -111,26 +171,85 @@ alignas(4) static const unsigned char k_vlm_frag_spv[] = {
 static const unsigned char k_vlm_frag_msl[] = {
 #embed "vlm.frag.msl"
 };
-struct Code {const char* name;bool fragment;const unsigned char* spv;unsigned spv_size;const unsigned char* msl;unsigned msl_size;unsigned samplers,uniforms;};
+alignas(4) static const unsigned char k_crt_frag_spv[] = {
+#embed "crt.frag.spv"
+};
+static const unsigned char k_crt_frag_msl[] = {
+#embed "crt.frag.msl"
+};
+alignas(4) static const unsigned char k_crt_fast_frag_spv[] = {
+#embed "crt_fast.frag.spv"
+};
+static const unsigned char k_crt_fast_frag_msl[] = {
+#embed "crt_fast.frag.msl"
+};
+alignas(4) static const unsigned char k_crt_rows_frag_spv[] = {
+#embed "crt_rows.frag.spv"
+};
+static const unsigned char k_crt_rows_frag_msl[] = {
+#embed "crt_rows.frag.msl"
+};
+alignas(4) static const unsigned char k_crt_halo_frag_spv[] = {
+#embed "crt_halo.frag.spv"
+};
+static const unsigned char k_crt_halo_frag_msl[] = {
+#embed "crt_halo.frag.msl"
+};
+alignas(4) static const unsigned char k_crt_glow_frag_spv[] = {
+#embed "crt_glow.frag.spv"
+};
+static const unsigned char k_crt_glow_frag_msl[] = {
+#embed "crt_glow.frag.msl"
+};
+alignas(4) static const unsigned char k_psy_trail_frag_spv[] = {
+#embed "psy_trail.frag.spv"
+};
+static const unsigned char k_psy_trail_frag_msl[] = {
+#embed "psy_trail.frag.msl"
+};
+alignas(4) static const unsigned char k_psy_mix_frag_spv[] = {
+#embed "psy_mix.frag.spv"
+};
+static const unsigned char k_psy_mix_frag_msl[] = {
+#embed "psy_mix.frag.msl"
+};
+struct Code {const char* name;bool fragment;const unsigned char* spv;unsigned spv_size;const unsigned char* msl;unsigned msl_size;unsigned samplers,uniforms;bool compute;unsigned storage;};
 static const Code kAll[] = {
-    {"black.frag",true,k_black_frag_spv,sizeof(k_black_frag_spv),k_black_frag_msl,sizeof(k_black_frag_msl),0,0},
-    {"blade.frag",true,k_blade_frag_spv,sizeof(k_blade_frag_spv),k_blade_frag_msl,sizeof(k_blade_frag_msl),0,1},
-    {"erase.frag",true,k_erase_frag_spv,sizeof(k_erase_frag_spv),k_erase_frag_msl,sizeof(k_erase_frag_msl),1,0},
-    {"fullscreen.vert",false,k_fullscreen_vert_spv,sizeof(k_fullscreen_vert_spv),k_fullscreen_vert_msl,sizeof(k_fullscreen_vert_msl),0,0},
-    {"glow.frag",true,k_glow_frag_spv,sizeof(k_glow_frag_spv),k_glow_frag_msl,sizeof(k_glow_frag_msl),1,0},
-    {"glow.vert",false,k_glow_vert_spv,sizeof(k_glow_vert_spv),k_glow_vert_msl,sizeof(k_glow_vert_msl),0,0},
-    {"ground.frag",true,k_ground_frag_spv,sizeof(k_ground_frag_spv),k_ground_frag_msl,sizeof(k_ground_frag_msl),1,1},
-    {"photon.vert",false,k_photon_vert_spv,sizeof(k_photon_vert_spv),k_photon_vert_msl,sizeof(k_photon_vert_msl),0,1},
-    {"polygon_copy.frag",true,k_polygon_copy_frag_spv,sizeof(k_polygon_copy_frag_spv),k_polygon_copy_frag_msl,sizeof(k_polygon_copy_frag_msl),1,1},
-    {"quad.vert",false,k_quad_vert_spv,sizeof(k_quad_vert_spv),k_quad_vert_msl,sizeof(k_quad_vert_msl),0,0},
-    {"scan.frag",true,k_scan_frag_spv,sizeof(k_scan_frag_spv),k_scan_frag_msl,sizeof(k_scan_frag_msl),7,0},
-    {"shot.frag",true,k_shot_frag_spv,sizeof(k_shot_frag_spv),k_shot_frag_msl,sizeof(k_shot_frag_msl),1,0},
-    {"shot.vert",false,k_shot_vert_spv,sizeof(k_shot_vert_spv),k_shot_vert_msl,sizeof(k_shot_vert_msl),0,1},
-    {"solid.frag",true,k_solid_frag_spv,sizeof(k_solid_frag_spv),k_solid_frag_msl,sizeof(k_solid_frag_msl),1,0},
-    {"text.frag",true,k_text_frag_spv,sizeof(k_text_frag_spv),k_text_frag_msl,sizeof(k_text_frag_msl),1,1},
-    {"triangle.frag",true,k_triangle_frag_spv,sizeof(k_triangle_frag_spv),k_triangle_frag_msl,sizeof(k_triangle_frag_msl),0,0},
-    {"triangle.vert",false,k_triangle_vert_spv,sizeof(k_triangle_vert_spv),k_triangle_vert_msl,sizeof(k_triangle_vert_msl),0,0},
-    {"vlm.frag",true,k_vlm_frag_spv,sizeof(k_vlm_frag_spv),k_vlm_frag_msl,sizeof(k_vlm_frag_msl),2,1},
+    {"black.frag",true,k_black_frag_spv,sizeof(k_black_frag_spv),k_black_frag_msl,sizeof(k_black_frag_msl),0,0,false,0},
+    {"blade.frag",true,k_blade_frag_spv,sizeof(k_blade_frag_spv),k_blade_frag_msl,sizeof(k_blade_frag_msl),0,1,false,0},
+    {"crt.vert",false,k_crt_vert_spv,sizeof(k_crt_vert_spv),k_crt_vert_msl,sizeof(k_crt_vert_msl),0,0,false,0},
+    {"crt_blit.frag",true,k_crt_blit_frag_spv,sizeof(k_crt_blit_frag_spv),k_crt_blit_frag_msl,sizeof(k_crt_blit_frag_msl),1,0,false,0},
+    {"crt_compose.frag",true,k_crt_compose_frag_spv,sizeof(k_crt_compose_frag_spv),k_crt_compose_frag_msl,sizeof(k_crt_compose_frag_msl),6,1,false,0},
+    {"crt_down.frag",true,k_crt_down_frag_spv,sizeof(k_crt_down_frag_spv),k_crt_down_frag_msl,sizeof(k_crt_down_frag_msl),1,1,false,0},
+    {"crt_extract.frag",true,k_crt_extract_frag_spv,sizeof(k_crt_extract_frag_spv),k_crt_extract_frag_msl,sizeof(k_crt_extract_frag_msl),2,0,false,0},
+    {"crt_feed.frag",true,k_crt_feed_frag_spv,sizeof(k_crt_feed_frag_spv),k_crt_feed_frag_msl,sizeof(k_crt_feed_frag_msl),4,1,false,0},
+    {"erase.frag",true,k_erase_frag_spv,sizeof(k_erase_frag_spv),k_erase_frag_msl,sizeof(k_erase_frag_msl),1,0,false,0},
+    {"fb_history.comp",false,k_fb_history_comp_spv,sizeof(k_fb_history_comp_spv),k_fb_history_comp_msl,sizeof(k_fb_history_comp_msl),2,1,true,1},
+    {"fb_logo.comp",false,k_fb_logo_comp_spv,sizeof(k_fb_logo_comp_spv),k_fb_logo_comp_msl,sizeof(k_fb_logo_comp_msl),1,1,true,1},
+    {"fb_menu.comp",false,k_fb_menu_comp_spv,sizeof(k_fb_menu_comp_spv),k_fb_menu_comp_msl,sizeof(k_fb_menu_comp_msl),2,1,true,1},
+    {"fullscreen.vert",false,k_fullscreen_vert_spv,sizeof(k_fullscreen_vert_spv),k_fullscreen_vert_msl,sizeof(k_fullscreen_vert_msl),0,0,false,0},
+    {"glow.frag",true,k_glow_frag_spv,sizeof(k_glow_frag_spv),k_glow_frag_msl,sizeof(k_glow_frag_msl),1,0,false,0},
+    {"glow.vert",false,k_glow_vert_spv,sizeof(k_glow_vert_spv),k_glow_vert_msl,sizeof(k_glow_vert_msl),0,0,false,0},
+    {"ground.frag",true,k_ground_frag_spv,sizeof(k_ground_frag_spv),k_ground_frag_msl,sizeof(k_ground_frag_msl),1,1,false,0},
+    {"photon.vert",false,k_photon_vert_spv,sizeof(k_photon_vert_spv),k_photon_vert_msl,sizeof(k_photon_vert_msl),0,1,false,0},
+    {"polygon_copy.frag",true,k_polygon_copy_frag_spv,sizeof(k_polygon_copy_frag_spv),k_polygon_copy_frag_msl,sizeof(k_polygon_copy_frag_msl),1,1,false,0},
+    {"quad.vert",false,k_quad_vert_spv,sizeof(k_quad_vert_spv),k_quad_vert_msl,sizeof(k_quad_vert_msl),0,0,false,0},
+    {"scan.frag",true,k_scan_frag_spv,sizeof(k_scan_frag_spv),k_scan_frag_msl,sizeof(k_scan_frag_msl),7,0,false,0},
+    {"shot.frag",true,k_shot_frag_spv,sizeof(k_shot_frag_spv),k_shot_frag_msl,sizeof(k_shot_frag_msl),1,0,false,0},
+    {"shot.vert",false,k_shot_vert_spv,sizeof(k_shot_vert_spv),k_shot_vert_msl,sizeof(k_shot_vert_msl),0,1,false,0},
+    {"solid.frag",true,k_solid_frag_spv,sizeof(k_solid_frag_spv),k_solid_frag_msl,sizeof(k_solid_frag_msl),1,0,false,0},
+    {"store.frag",true,k_store_frag_spv,sizeof(k_store_frag_spv),k_store_frag_msl,sizeof(k_store_frag_msl),1,1,false,0},
+    {"text.frag",true,k_text_frag_spv,sizeof(k_text_frag_spv),k_text_frag_msl,sizeof(k_text_frag_msl),1,1,false,0},
+    {"triangle.frag",true,k_triangle_frag_spv,sizeof(k_triangle_frag_spv),k_triangle_frag_msl,sizeof(k_triangle_frag_msl),0,0,false,0},
+    {"triangle.vert",false,k_triangle_vert_spv,sizeof(k_triangle_vert_spv),k_triangle_vert_msl,sizeof(k_triangle_vert_msl),0,0,false,0},
+    {"vlm.frag",true,k_vlm_frag_spv,sizeof(k_vlm_frag_spv),k_vlm_frag_msl,sizeof(k_vlm_frag_msl),2,1,false,0},
+    {"crt.frag",true,k_crt_frag_spv,sizeof(k_crt_frag_spv),k_crt_frag_msl,sizeof(k_crt_frag_msl),6,1,false,0},
+    {"crt_fast.frag",true,k_crt_fast_frag_spv,sizeof(k_crt_fast_frag_spv),k_crt_fast_frag_msl,sizeof(k_crt_fast_frag_msl),8,1,false,0},
+    {"crt_rows.frag",true,k_crt_rows_frag_spv,sizeof(k_crt_rows_frag_spv),k_crt_rows_frag_msl,sizeof(k_crt_rows_frag_msl),1,1,false,0},
+    {"crt_halo.frag",true,k_crt_halo_frag_spv,sizeof(k_crt_halo_frag_spv),k_crt_halo_frag_msl,sizeof(k_crt_halo_frag_msl),6,1,false,0},
+    {"crt_glow.frag",true,k_crt_glow_frag_spv,sizeof(k_crt_glow_frag_spv),k_crt_glow_frag_msl,sizeof(k_crt_glow_frag_msl),1,0,false,0},
+    {"psy_trail.frag",true,k_psy_trail_frag_spv,sizeof(k_psy_trail_frag_spv),k_psy_trail_frag_msl,sizeof(k_psy_trail_frag_msl),2,1,false,0},
+    {"psy_mix.frag",true,k_psy_mix_frag_spv,sizeof(k_psy_mix_frag_spv),k_psy_mix_frag_msl,sizeof(k_psy_mix_frag_msl),2,1,false,0},
 };
 }
 #pragma clang diagnostic pop

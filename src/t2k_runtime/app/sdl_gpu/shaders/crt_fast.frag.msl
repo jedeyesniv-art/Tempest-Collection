@@ -1,0 +1,300 @@
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+// Implementation of the GLSL mod() function, which is slightly different than Metal fmod()
+template<typename Tx, typename Ty>
+inline Tx mod(Tx x, Ty y)
+{
+    return x - y * floor(x / y);
+}
+
+struct Params
+{
+    float4 src;
+    float4 dst;
+    float4 beam;
+    float4 glow;
+    float4 shape;
+    float4 colour;
+};
+
+struct main0_out
+{
+    float4 _entryPointOutput_o_color [[color(0)]];
+};
+
+struct main0_in
+{
+    float4 input_v_color [[user(locn0)]];
+    float2 input_v_uv [[user(locn1)]];
+};
+
+fragment main0_out main0(main0_in in [[stage_in]], constant Params& _48 [[buffer(0)]], texture2d<float> u_texture [[texture(0)]], texture2d<float> u_rows [[texture(6)]], texture2d<float> u_halo [[texture(7)]], sampler u_sampler [[sampler(0)]])
+{
+    main0_out out = {};
+    float4 _1643;
+    do
+    {
+        float2 _760 = in.input_v_uv * _48.dst.xy;
+        float2 _800 = in.input_v_uv - float2(0.5);
+        float2 _811 = _800 * (1.0 + ((_48.shape.x * 2.0) * (dot(_800, _800) - 0.25)));
+        float2 _813 = float2(0.5) + _811;
+        float2 _759 = _813;
+        float2 _762 = fast::clamp(((float2(0.5) - abs(_811)) * _48.dst.xy) * 0.5, float2(0.0), float2(1.0));
+        if ((((_759.x < 0.0) || (_759.x > 1.0)) || (_759.y < 0.0)) || (_759.y > 1.0))
+        {
+            _1643 = float4(0.0, 0.0, 0.0, 1.0);
+            break;
+        }
+        float2 _764 = _813 * _48.src.xy;
+        int _856 = int(floor(_764.y - 0.5));
+        float _862 = _764.y - (float(_856) + 0.5);
+        float3 _1626;
+        do
+        {
+            float _1093 = 0.25 + (0.5 * _48.beam.w);
+            if (_48.colour.w > 0.0)
+            {
+                float _1100 = fast::max(0.119999997317790985107421875, _1093 * 0.60000002384185791015625);
+                float _1117 = exp((-0.28125) / (_1100 * _1100));
+                float3 _1216 = u_rows.sample(u_sampler, float2(fast::clamp(_764.x + (-0.75), 0.0, _48.src.x) * _48.src.z, (float(clamp(_856, 0, int(_48.src.y) - 1)) + 0.5) * _48.src.w), level(0.0)).xyz;
+                float _2170 = exp((-0.125) / (_1100 * _1100));
+                float3 _2193 = u_rows.sample(u_sampler, float2(fast::clamp(_764.x + (-0.5), 0.0, _48.src.x) * _48.src.z, (float(clamp(_856, 0, int(_48.src.y) - 1)) + 0.5) * _48.src.w), level(0.0)).xyz;
+                float _2217 = exp((-0.03125) / (_1100 * _1100));
+                float3 _2240 = u_rows.sample(u_sampler, float2(fast::clamp(_764.x + (-0.25), 0.0, _48.src.x) * _48.src.z, (float(clamp(_856, 0, int(_48.src.y) - 1)) + 0.5) * _48.src.w), level(0.0)).xyz;
+                float3 _2287 = u_rows.sample(u_sampler, float2(fast::clamp(_764.x, 0.0, _48.src.x) * _48.src.z, (float(clamp(_856, 0, int(_48.src.y) - 1)) + 0.5) * _48.src.w), level(0.0)).xyz;
+                float _2311 = exp((-0.03125) / (_1100 * _1100));
+                float3 _2334 = u_rows.sample(u_sampler, float2(fast::clamp(_764.x + 0.25, 0.0, _48.src.x) * _48.src.z, (float(clamp(_856, 0, int(_48.src.y) - 1)) + 0.5) * _48.src.w), level(0.0)).xyz;
+                float _2358 = exp((-0.125) / (_1100 * _1100));
+                float3 _2381 = u_rows.sample(u_sampler, float2(fast::clamp(_764.x + 0.5, 0.0, _48.src.x) * _48.src.z, (float(clamp(_856, 0, int(_48.src.y) - 1)) + 0.5) * _48.src.w), level(0.0)).xyz;
+                float _2405 = exp((-0.28125) / (_1100 * _1100));
+                float3 _2428 = u_rows.sample(u_sampler, float2(fast::clamp(_764.x + 0.75, 0.0, _48.src.x) * _48.src.z, (float(clamp(_856, 0, int(_48.src.y) - 1)) + 0.5) * _48.src.w), level(0.0)).xyz;
+                _1626 = (((((((((_1216 * _1216) * (float3(0.800000011920928955078125) + (_1216 * 0.20000000298023223876953125))) * _1117) + (((_2193 * _2193) * (float3(0.800000011920928955078125) + (_2193 * 0.20000000298023223876953125))) * _2170)) + (((_2240 * _2240) * (float3(0.800000011920928955078125) + (_2240 * 0.20000000298023223876953125))) * _2217)) + (((_2287 * _2287) * (float3(0.800000011920928955078125) + (_2287 * 0.20000000298023223876953125))) * 1.0)) + (((_2334 * _2334) * (float3(0.800000011920928955078125) + (_2334 * 0.20000000298023223876953125))) * _2311)) + (((_2381 * _2381) * (float3(0.800000011920928955078125) + (_2381 * 0.20000000298023223876953125))) * _2358)) + (((_2428 * _2428) * (float3(0.800000011920928955078125) + (_2428 * 0.20000000298023223876953125))) * _2405)) / float3((((((_1117 + _2170) + _2217) + 1.0) + _2311) + _2358) + _2405);
+                break;
+            }
+            int _1142 = int(floor(_764.x - 0.5));
+            float _1154 = (float(_1142 + (-1)) + 0.5) - _764.x;
+            float _1163 = exp((((-0.5) * _1154) * _1154) / (_1093 * _1093));
+            float3 _1619;
+            do
+            {
+                int _1237 = clamp(_1142 + (-1), 0, int(_48.src.x) - 1);
+                int _1243 = clamp(_856, 0, int(_48.src.y) - 1);
+                if (_48.colour.w > 0.0)
+                {
+                    float3 _1265 = u_texture.sample(u_sampler, float2((float(_1237) + 0.5) * _48.src.z, (float(_1243) + 0.5) * _48.src.w), level(0.0)).xyz;
+                    _1619 = (_1265 * _1265) * (float3(0.800000011920928955078125) + (_1265 * 0.20000000298023223876953125));
+                    break;
+                }
+                float3 _1285 = u_texture.read(uint2(int3(_1237, _1243, 0).xy), 0).xyz;
+                _1619 = (_1285 * _1285) * (float3(0.800000011920928955078125) + (_1285 * 0.20000000298023223876953125));
+                break;
+            } while(false);
+            float _2449 = (float(_1142) + 0.5) - _764.x;
+            float _2454 = exp((((-0.5) * _2449) * _2449) / (_1093 * _1093));
+            float3 _2506;
+            do
+            {
+                int _2461 = clamp(_1142, 0, int(_48.src.x) - 1);
+                int _2466 = clamp(_856, 0, int(_48.src.y) - 1);
+                if (_48.colour.w > 0.0)
+                {
+                    float3 _2486 = u_texture.sample(u_sampler, float2((float(_2461) + 0.5) * _48.src.z, (float(_2466) + 0.5) * _48.src.w), level(0.0)).xyz;
+                    _2506 = (_2486 * _2486) * (float3(0.800000011920928955078125) + (_2486 * 0.20000000298023223876953125));
+                    break;
+                }
+                float3 _2499 = u_texture.read(uint2(int3(_2461, _2466, 0).xy), 0).xyz;
+                _2506 = (_2499 * _2499) * (float3(0.800000011920928955078125) + (_2499 * 0.20000000298023223876953125));
+                break;
+            } while(false);
+            float _2522 = (float(_1142 + 1) + 0.5) - _764.x;
+            float _2527 = exp((((-0.5) * _2522) * _2522) / (_1093 * _1093));
+            float3 _2579;
+            do
+            {
+                int _2534 = clamp(_1142 + 1, 0, int(_48.src.x) - 1);
+                int _2539 = clamp(_856, 0, int(_48.src.y) - 1);
+                if (_48.colour.w > 0.0)
+                {
+                    float3 _2559 = u_texture.sample(u_sampler, float2((float(_2534) + 0.5) * _48.src.z, (float(_2539) + 0.5) * _48.src.w), level(0.0)).xyz;
+                    _2579 = (_2559 * _2559) * (float3(0.800000011920928955078125) + (_2559 * 0.20000000298023223876953125));
+                    break;
+                }
+                float3 _2572 = u_texture.read(uint2(int3(_2534, _2539, 0).xy), 0).xyz;
+                _2579 = (_2572 * _2572) * (float3(0.800000011920928955078125) + (_2572 * 0.20000000298023223876953125));
+                break;
+            } while(false);
+            float _2595 = (float(_1142 + 2) + 0.5) - _764.x;
+            float _2600 = exp((((-0.5) * _2595) * _2595) / (_1093 * _1093));
+            float3 _2652;
+            do
+            {
+                int _2607 = clamp(_1142 + 2, 0, int(_48.src.x) - 1);
+                int _2612 = clamp(_856, 0, int(_48.src.y) - 1);
+                if (_48.colour.w > 0.0)
+                {
+                    float3 _2632 = u_texture.sample(u_sampler, float2((float(_2607) + 0.5) * _48.src.z, (float(_2612) + 0.5) * _48.src.w), level(0.0)).xyz;
+                    _2652 = (_2632 * _2632) * (float3(0.800000011920928955078125) + (_2632 * 0.20000000298023223876953125));
+                    break;
+                }
+                float3 _2645 = u_texture.read(uint2(int3(_2607, _2612, 0).xy), 0).xyz;
+                _2652 = (_2645 * _2645) * (float3(0.800000011920928955078125) + (_2645 * 0.20000000298023223876953125));
+                break;
+            } while(false);
+            _1626 = ((((_1619 * _1163) + (_2506 * _2454)) + (_2579 * _2527)) + (_2652 * _2600)) / float3(((_1163 + _2454) + _2527) + _2600);
+            break;
+        } while(false);
+        int _868 = _856 + 1;
+        float3 _1637;
+        do
+        {
+            float _1321 = 0.25 + (0.5 * _48.beam.w);
+            if (_48.colour.w > 0.0)
+            {
+                float _1328 = fast::max(0.119999997317790985107421875, _1321 * 0.60000002384185791015625);
+                float _1345 = exp((-0.28125) / (_1328 * _1328));
+                float3 _1444 = u_rows.sample(u_sampler, float2(fast::clamp(_764.x + (-0.75), 0.0, _48.src.x) * _48.src.z, (float(clamp(_868, 0, int(_48.src.y) - 1)) + 0.5) * _48.src.w), level(0.0)).xyz;
+                float _1669 = exp((-0.125) / (_1328 * _1328));
+                float3 _1692 = u_rows.sample(u_sampler, float2(fast::clamp(_764.x + (-0.5), 0.0, _48.src.x) * _48.src.z, (float(clamp(_868, 0, int(_48.src.y) - 1)) + 0.5) * _48.src.w), level(0.0)).xyz;
+                float _1716 = exp((-0.03125) / (_1328 * _1328));
+                float3 _1739 = u_rows.sample(u_sampler, float2(fast::clamp(_764.x + (-0.25), 0.0, _48.src.x) * _48.src.z, (float(clamp(_868, 0, int(_48.src.y) - 1)) + 0.5) * _48.src.w), level(0.0)).xyz;
+                float3 _1786 = u_rows.sample(u_sampler, float2(fast::clamp(_764.x, 0.0, _48.src.x) * _48.src.z, (float(clamp(_868, 0, int(_48.src.y) - 1)) + 0.5) * _48.src.w), level(0.0)).xyz;
+                float _1810 = exp((-0.03125) / (_1328 * _1328));
+                float3 _1833 = u_rows.sample(u_sampler, float2(fast::clamp(_764.x + 0.25, 0.0, _48.src.x) * _48.src.z, (float(clamp(_868, 0, int(_48.src.y) - 1)) + 0.5) * _48.src.w), level(0.0)).xyz;
+                float _1857 = exp((-0.125) / (_1328 * _1328));
+                float3 _1880 = u_rows.sample(u_sampler, float2(fast::clamp(_764.x + 0.5, 0.0, _48.src.x) * _48.src.z, (float(clamp(_868, 0, int(_48.src.y) - 1)) + 0.5) * _48.src.w), level(0.0)).xyz;
+                float _1904 = exp((-0.28125) / (_1328 * _1328));
+                float3 _1927 = u_rows.sample(u_sampler, float2(fast::clamp(_764.x + 0.75, 0.0, _48.src.x) * _48.src.z, (float(clamp(_868, 0, int(_48.src.y) - 1)) + 0.5) * _48.src.w), level(0.0)).xyz;
+                _1637 = (((((((((_1444 * _1444) * (float3(0.800000011920928955078125) + (_1444 * 0.20000000298023223876953125))) * _1345) + (((_1692 * _1692) * (float3(0.800000011920928955078125) + (_1692 * 0.20000000298023223876953125))) * _1669)) + (((_1739 * _1739) * (float3(0.800000011920928955078125) + (_1739 * 0.20000000298023223876953125))) * _1716)) + (((_1786 * _1786) * (float3(0.800000011920928955078125) + (_1786 * 0.20000000298023223876953125))) * 1.0)) + (((_1833 * _1833) * (float3(0.800000011920928955078125) + (_1833 * 0.20000000298023223876953125))) * _1810)) + (((_1880 * _1880) * (float3(0.800000011920928955078125) + (_1880 * 0.20000000298023223876953125))) * _1857)) + (((_1927 * _1927) * (float3(0.800000011920928955078125) + (_1927 * 0.20000000298023223876953125))) * _1904)) / float3((((((_1345 + _1669) + _1716) + 1.0) + _1810) + _1857) + _1904);
+                break;
+            }
+            int _1370 = int(floor(_764.x - 0.5));
+            float _1382 = (float(_1370 + (-1)) + 0.5) - _764.x;
+            float _1391 = exp((((-0.5) * _1382) * _1382) / (_1321 * _1321));
+            float3 _1630;
+            do
+            {
+                int _1465 = clamp(_1370 + (-1), 0, int(_48.src.x) - 1);
+                int _1471 = clamp(_868, 0, int(_48.src.y) - 1);
+                if (_48.colour.w > 0.0)
+                {
+                    float3 _1493 = u_texture.sample(u_sampler, float2((float(_1465) + 0.5) * _48.src.z, (float(_1471) + 0.5) * _48.src.w), level(0.0)).xyz;
+                    _1630 = (_1493 * _1493) * (float3(0.800000011920928955078125) + (_1493 * 0.20000000298023223876953125));
+                    break;
+                }
+                float3 _1513 = u_texture.read(uint2(int3(_1465, _1471, 0).xy), 0).xyz;
+                _1630 = (_1513 * _1513) * (float3(0.800000011920928955078125) + (_1513 * 0.20000000298023223876953125));
+                break;
+            } while(false);
+            float _1948 = (float(_1370) + 0.5) - _764.x;
+            float _1953 = exp((((-0.5) * _1948) * _1948) / (_1321 * _1321));
+            float3 _2005;
+            do
+            {
+                int _1960 = clamp(_1370, 0, int(_48.src.x) - 1);
+                int _1965 = clamp(_868, 0, int(_48.src.y) - 1);
+                if (_48.colour.w > 0.0)
+                {
+                    float3 _1985 = u_texture.sample(u_sampler, float2((float(_1960) + 0.5) * _48.src.z, (float(_1965) + 0.5) * _48.src.w), level(0.0)).xyz;
+                    _2005 = (_1985 * _1985) * (float3(0.800000011920928955078125) + (_1985 * 0.20000000298023223876953125));
+                    break;
+                }
+                float3 _1998 = u_texture.read(uint2(int3(_1960, _1965, 0).xy), 0).xyz;
+                _2005 = (_1998 * _1998) * (float3(0.800000011920928955078125) + (_1998 * 0.20000000298023223876953125));
+                break;
+            } while(false);
+            float _2021 = (float(_1370 + 1) + 0.5) - _764.x;
+            float _2026 = exp((((-0.5) * _2021) * _2021) / (_1321 * _1321));
+            float3 _2078;
+            do
+            {
+                int _2033 = clamp(_1370 + 1, 0, int(_48.src.x) - 1);
+                int _2038 = clamp(_868, 0, int(_48.src.y) - 1);
+                if (_48.colour.w > 0.0)
+                {
+                    float3 _2058 = u_texture.sample(u_sampler, float2((float(_2033) + 0.5) * _48.src.z, (float(_2038) + 0.5) * _48.src.w), level(0.0)).xyz;
+                    _2078 = (_2058 * _2058) * (float3(0.800000011920928955078125) + (_2058 * 0.20000000298023223876953125));
+                    break;
+                }
+                float3 _2071 = u_texture.read(uint2(int3(_2033, _2038, 0).xy), 0).xyz;
+                _2078 = (_2071 * _2071) * (float3(0.800000011920928955078125) + (_2071 * 0.20000000298023223876953125));
+                break;
+            } while(false);
+            float _2094 = (float(_1370 + 2) + 0.5) - _764.x;
+            float _2099 = exp((((-0.5) * _2094) * _2094) / (_1321 * _1321));
+            float3 _2151;
+            do
+            {
+                int _2106 = clamp(_1370 + 2, 0, int(_48.src.x) - 1);
+                int _2111 = clamp(_868, 0, int(_48.src.y) - 1);
+                if (_48.colour.w > 0.0)
+                {
+                    float3 _2131 = u_texture.sample(u_sampler, float2((float(_2106) + 0.5) * _48.src.z, (float(_2111) + 0.5) * _48.src.w), level(0.0)).xyz;
+                    _2151 = (_2131 * _2131) * (float3(0.800000011920928955078125) + (_2131 * 0.20000000298023223876953125));
+                    break;
+                }
+                float3 _2144 = u_texture.read(uint2(int3(_2106, _2111, 0).xy), 0).xyz;
+                _2151 = (_2144 * _2144) * (float3(0.800000011920928955078125) + (_2144 * 0.20000000298023223876953125));
+                break;
+            } while(false);
+            _1637 = ((((_1630 * _1391) + (_2005 * _1953)) + (_2078 * _2026)) + (_2151 * _2099)) / float3(((_1391 + _1953) + _2026) + _2099);
+            break;
+        } while(false);
+        float3 _1541 = mix(float3(_48.beam.y), float3(_48.beam.z), sqrt(fast::clamp(_1626, float3(0.0), float3(1.0)))) * 0.5;
+        float _876 = 1.0 - _862;
+        float3 _1574 = mix(float3(_48.beam.y), float3(_48.beam.z), sqrt(fast::clamp(_1637, float3(0.0), float3(1.0)))) * 0.5;
+        float3 _891 = mix(mix(_1626, _1637, float3(smoothstep(0.0, 1.0, _862))), ((_1626 * exp(float3(((-0.5) * _862) * _862) / (_1541 * _1541))) / (_1541 * 2.506599903106689453125)) + ((_1637 * exp(float3(((-0.5) * _876) * _876) / (_1574 * _1574))) / (_1574 * 2.506599903106689453125)), float3(_48.beam.x));
+        float3 _1639;
+        if (_48.glow.x > 0.0)
+        {
+            int _900 = int(mod(floor(_760.x), 3.0));
+            float3 _908 = select(select(float3(0.0, 0.0, 1.0), float3(0.0, 1.0, 0.0), bool3(_900 == 1)), float3(1.0, 0.0, 0.0), bool3(_900 == 0));
+            _1639 = _891 * mix(float3(1.0), mix(_908, float3(0.3333333432674407958984375) + (_908 * 0.666666686534881591796875), float3(_48.glow.y)) * 3.0, float3(_48.glow.x * 0.5));
+        }
+        else
+        {
+            _1639 = _891;
+        }
+        float3 _1640;
+        if (_48.glow.z > 0.0)
+        {
+            _1640 = u_halo.sample(u_sampler, _813, level(0.0)).xyz * (float3(1.0 + (0.07999999821186065673828125 * _48.colour.z), 1.0, 1.0 - (0.119999997317790985107421875 * _48.colour.z)) * (_48.glow.z * 2.0));
+        }
+        else
+        {
+            _1640 = float3(0.0);
+        }
+        float3 _957 = fast::max(_1639 - float3(1.0), float3(0.0));
+        float3 _784 = _957;
+        float3 _985 = (_1639 + (((float3((_784.x + _784.y) + _784.z) - _957) * 0.5) * _48.shape.z)) * float3(1.0 + (0.07999999821186065673828125 * _48.colour.z), 1.0, 1.0 - (0.119999997317790985107421875 * _48.colour.z));
+        float3 _1004 = fast::clamp(powr(fast::clamp(mix(float3(dot(_985, float3(0.2125999927520751953125, 0.715200006961822509765625, 0.072200000286102294921875))), _985, float3(_48.colour.x)), float3(0.0), float3(1.0)), float3(0.4545454680919647216796875)), float3(0.0), float3(1.0));
+        float3 _1022 = mix(_1004, (_1004 * _1004) * (float3(3.0) - (_1004 * 2.0)), float3(fast::clamp(_48.colour.y, 0.0, 1.0))) * (1.0 + _48.shape.w);
+        float3 _1641;
+        if (_48.glow.z > 0.0)
+        {
+            _1641 = powr(powr(fast::clamp(_1022, float3(0.0), float3(1.0)), float3(2.2000000476837158203125)) + _1640, float3(0.4545454680919647216796875));
+        }
+        else
+        {
+            _1641 = _1022;
+        }
+        float3 _1642;
+        if (_48.shape.x > 0.0)
+        {
+            _1642 = _1641 * (_762.x * _762.y);
+        }
+        else
+        {
+            _1642 = _1641;
+        }
+        _1643 = float4(fast::clamp(_1642, float3(0.0), float3(1.0)), 1.0) * float4(in.input_v_color.xyz, 1.0);
+        break;
+    } while(false);
+    out._entryPointOutput_o_color = _1643;
+    return out;
+}
+

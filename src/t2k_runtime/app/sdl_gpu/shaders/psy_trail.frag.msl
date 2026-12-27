@@ -1,0 +1,49 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct Params
+{
+    float4 move;
+    float4 tint;
+    float4 hue;
+    float4 weigh;
+};
+
+struct main0_out
+{
+    float4 _entryPointOutput_o_color [[color(0)]];
+};
+
+struct main0_in
+{
+    float2 input_v_uv [[user(locn1)]];
+};
+
+fragment main0_out main0(main0_in in [[stage_in]], constant Params& _56 [[buffer(0)]], texture2d<float> u_texture [[texture(0)]], texture2d<float> u_picture [[texture(1)]], sampler u_sampler [[sampler(0)]], sampler u_picture_sampler [[sampler(1)]])
+{
+    main0_out out = {};
+    float2 _243 = in.input_v_uv - float2(0.5);
+    _243.x *= _56.hue.z;
+    float _270 = cos(_56.move.y);
+    float _273 = sin(_56.move.y);
+    _243 = float2((_243.x * _270) + (_243.y * _273), ((-_243.x) * _273) + (_243.y * _270)) * _56.move.x;
+    _243.x /= _56.hue.z;
+    float2 _305 = _243 + float2(0.5);
+    float3 _415;
+    if (all(_305 >= float2(0.0)) && all(_305 <= float2(1.0)))
+    {
+        _415 = u_texture.sample(u_sampler, _305, level(0.0)).xyz;
+    }
+    else
+    {
+        _415 = float3(0.0);
+    }
+    float3 _330 = fast::max(((_415 * _56.hue.x) + (cross(float3(0.57735002040863037109375), _415) * _56.hue.y)) + ((float3(0.57735002040863037109375) * dot(float3(0.57735002040863037109375), _415)) * (1.0 - _56.hue.x)), float3(0.0)) * _56.move.z;
+    float3 _354 = u_picture.sample(u_picture_sampler, in.input_v_uv, level(0.0)).xyz;
+    float3 _252 = _354;
+    out._entryPointOutput_o_color = float4(fast::min(fast::max((_354 * _56.hue.w) * smoothstep(_56.move.w, _56.move.w + 0.100000001490116119384765625, fast::max(_252.x, fast::max(_252.y, _252.z))), mix(_330, (_56.tint.xyz * fast::max(dot(_330, _56.weigh.xyz), 0.0)) * 2.2000000476837158203125, float3(_56.tint.w))), float3(4.0)), 1.0);
+    return out;
+}
+

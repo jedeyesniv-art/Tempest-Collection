@@ -3,8 +3,8 @@
 Started 2026-12-20. Native T2K (Frogacuda's reconstruction, `src/t2k_runtime`, with the collection front end: menu,
 bindings, save states, TEMPEST 2500) and native T3K build and play on the Mac (PR 1). Next: the launcher (PR 2, the
 Mac list = native T2K + T3K), then arcade Tempest (t81: the MAME libretro core built as a .dylib). Not the emulated
-T2K, TxK, Space Giraffe or T4K. T2K's Enhanced / Remaster draw on SDL_GPU (Metal on the Mac) since stage 1 below, without
-the CRT and the feedback shaders yet. Lands upstream as small PRs. The Mac build is
+T2K, TxK, Space Giraffe or T4K. T2K's Enhanced / Remaster, the CRT and the feedback shaders draw on SDL_GPU (Metal on the
+Mac): stages 1 and 2 below. Lands upstream as small PRs. The Mac build is
 a personal, unsigned `.app`; no signing or notarization.
 
 ## Where it stands (probed 2026-12-20 on an M-series Mac, Apple clang, Homebrew SDL 3.4.22)
@@ -83,10 +83,26 @@ desktop_window.h (non-Windows): one SDL GPU device; the window's renderer is SDL
 finished picture is shown by wrapping its texture (SDL_PROP_TEXTURE_CREATE_GPU_TEXTURE_POINTER), no copy.
 `T2KN_NO_GPU=1` = the old SDL renderer, Original only. collection_window.h: the CRT feeds (enhanced_crt, light
 trails) off on the Mac and polygon AA kept, as there is no CRT here yet.
-Not yet (each falls back as the game already allows): store_page (the game reads the page back instead), the
-feedback / menu warp compute shaders (feedback_gpu.h: Original title and Melt-O-Vision), the CRT filter.
+Stage 1 left out (stage 2 below has them): store_page, the feedback / menu warp compute shaders, the CRT filter.
 Checked: Remaster and Enhanced in play, live switches Remaster -> Enhanced -> Original -> Remaster, a state save and
 load, the title, a death zoom, TEMPEST 2500 (light synth under the web); pools steady (T2KN_POOL_LOG); ctest 6/6.
+
+## Stage 2: the feedback shaders and the CRT (2026-12-27, branch njm/macos-t2k-crt, stacked on stage 1)
+
+- `app/sdl_gpu/feedback_sdl_gpu.h` (FeedbackSdlGpu): feedback_gpu.h's compute programs (title / Melt-O-Vision history,
+  menu warp, logo) as SDL GPU compute passes; results are R32_UINT pictures that TriangleSdlGpu::store_page writes into
+  the pages (no read-back). Sources fb_*.comp.hlsl: inputs as sampler slots, then the read-write texture (SDL's Metal
+  order, so their SPIR-V is not SDL's Vulkan layout - MSL only).
+- `app/sdl_gpu/crt_sdl_gpu.h` (CrtSdlGpu): collection_crt.cpp's passes (CRT+, CRT++ trails, Enhanced's layered CRT++)
+  with the same shaders - app/collection/shaders compiled as they are (crt.hlsl's variants by define, EXTRA in
+  build_t2k_gpu_shaders.py) plus its inline programs as crt_*.frag.hlsl. Every pipeline is made when the CRT first
+  shows (each Metal pipeline costs 0.1-0.5 s the first time). scan_pages makes the CRT's feeds (light, raster, web,
+  star pictures), so collection_window.h's materials are the Windows ones again.
+- SDL's GPU renderer runs its own texture uploads only when it presents, after our work, so the window's gpu_source
+  uploads Original pictures into textures of ours for the CRT (desktop_window.h).
+Checked: Remaster CRT++ / CRT+ / off, Enhanced off / layered CRT++, Original CRT+ / CRT++, switched live in one run
+(no picture over 50 ms, T2KN_FRAMETIMES=50); the title and zoom pictures 56/s with 0 read-backs; the menu warp;
+Enhanced's title Hi-Res vs Original; TEMPEST 2500 under CRT++; ctest 6/6.
 
 ## Phases
 
