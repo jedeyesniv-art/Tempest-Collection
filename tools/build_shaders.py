@@ -53,7 +53,7 @@ def write_msl(name, spv):
     """<name>.msl + .msl.h from a SPIR-V file (spirv-cross)."""
     tool = shutil.which('spirv-cross')
     if not tool:
-        sys.exit('spirv-cross not found (brew install spirv-cross)')
+        sys.exit('spirv-cross not found (brew install spirv-cross)')   # (the full build checks first: MSL_NOTE)
     data = subprocess.run([tool, '--msl', '--msl-version', '20100', '--msl-decoration-binding', spv],
                           capture_output=True, check=True).stdout
     write_header(name, 'msl', data, name)
@@ -62,6 +62,10 @@ def write_msl(name, spv):
 
 # Texture2D x : register(tN, space2) / SamplerState y : register(sN, space2), also several on one line.
 DECL = re.compile(r'\b(Texture2D|SamplerState)(\s+\w+\s*:\s*register\(\s*[ts](\d+)\s*,\s*space2\s*\))')
+
+
+MSL_NOTE = ('MSL skipped: spirv-cross not on the PATH. The committed .msl (macOS) now lag any changed shader: '
+            'run build_shaders.py --msl-only where spirv-cross is installed (brew install spirv-cross).')
 
 
 def vulkan_source(text):
@@ -82,6 +86,7 @@ def main():
     dxc = None if spirv_only else find_dxc(args)
     if not os.path.exists(SPIRV_DXC):
         sys.exit('%s not found: unpack the DXC release there (it has the SPIR-V output)' % SPIRV_DXC)
+    msl = shutil.which('spirv-cross') is not None
     tmp = tempfile.mkdtemp(prefix='shaders_')
     for hlsl in sorted(glob.glob(os.path.join(ROOT, 'src', 'shaders', '*.frag.hlsl'))):
         name = os.path.basename(hlsl)[:-len('.frag.hlsl')]
@@ -101,7 +106,10 @@ def main():
         data = open(out, 'rb').read()
         write_header(name, 'spirv', data, name)
         print(name, 'SPIR-V', len(data), 'bytes')
-        write_msl(name, out)
+        if msl:
+            write_msl(name, out)
+    if not msl:
+        print(MSL_NOTE)
 
 
 if __name__ == '__main__':

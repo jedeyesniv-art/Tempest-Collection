@@ -7,6 +7,6 @@ set "SRC=%~dp0..\src\t4k"
 set "OUT=%~dp0..\build\t4k"
 if not exist "%OUT%" mkdir "%OUT%"
 for %%N in (xinput1_4 xinput1_3) do (
-  cl /nologo /O2 /MT /LD /EHsc /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS "%SRC%\xinput_proxy.cpp" ^
+  cl /nologo /O2 /MT /LD /EHsc /std:c++17 /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS "%SRC%\xinput_proxy.cpp" ^
      /Fo"%OUT%\%%N.obj" /Fe"%OUT%\%%N.dll" /link /DEF:"%SRC%\xinput_proxy.def" user32.lib || exit /b 1
 )

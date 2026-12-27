@@ -142,6 +142,12 @@ def main():
             results.append(r)
             print(f'{"PASS" if r[1] else "FAIL"}  {r[0]:16s} {r[2]}', flush=True)
 
+    if 't2kn' in want:   # its Direct3D shaders are built in: the made file must match the sources
+        r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tools', 't2kn_shaders.py'), '--check'],
+                           capture_output=True, text=True)
+        results.append(('t2kn shaders', r.returncode == 0, (r.stdout + r.stderr).strip(), []))
+        print(f'{"PASS" if results[-1][1] else "FAIL"}  {results[-1][0]:16s} {results[-1][2]}', flush=True)
+
     if 'menus' in want:   # windows, one at a time (each takes the screen for a moment)
         menus = [('t2k menu', [os.path.join(B, 't2k.exe'), jag]), ('t3k menu', [os.path.join(B, 't3k.exe')]),
                  ('t81 menu', [os.path.join(B, 't81.exe')]), ('txk menu', [os.path.join(B, 'txk.exe')])]

@@ -13,7 +13,7 @@
 //   flavour = acid | nuxx | ask      (ask: the game's own dialog)
 //   borderless = 1                   (window without a frame covering the monitor)
 //   vsync = 1                        (present once per display refresh; 0 = as fast as possible; -1 = the game's)
-//   max_fps = 0                      (frame cap, 0 = none; e.g. 60 on a 120 Hz screen)
+//   max_fps = 60                     (frame cap, 0 = none: the game steps once a frame - faster than 60 it runs too fast)
 //   stick_deadzone = 20              (percent; the game sets none, so the slightest touch moves its menus)
 //   input_log = 0                    (1: log the pad / mouse states the game reads)
 // Hold Shift while the game starts to get the game's own dialogs.
@@ -40,7 +40,7 @@ std::string g_flavour = "acid";
 int g_borderless = 1;
 int g_vsync = 1;
 int g_dpi_aware = 1;
-int g_max_fps = 0;
+int g_max_fps = 60;   // (the game steps once a frame and has no clock: at 120 it ran at double speed - measured 2026-12-23)
 int g_deadzone = 20;   // stick deadzone, percent (DirectInput DIPROP_DEADZONE; the game sets none)
 int g_input_log = 0;
 
@@ -48,6 +48,8 @@ HWND g_window = nullptr;
 
 void Log(const char* fmt, ...) {
   if (!g_log) return;
+  static const ULONGLONG since = GetTickCount64();
+  std::fprintf(g_log, "%7.2f ", double(GetTickCount64() - since) / 1000.0);
   va_list ap;
   va_start(ap, fmt);
   std::vfprintf(g_log, fmt, ap);

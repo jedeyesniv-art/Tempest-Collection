@@ -1812,6 +1812,19 @@ aarch64 + DXVK 2.7.1, v1.6.5)
 - The first launch of a freshly built exe sits ~25 s before its first frame (scanner?) - not a bug of ours.
 - "Effects cut each other off": not settled - the Imagitec synth's voice priorities (sfx_pri, fox / PLAYFX2) are the
   original game's; compare with a BigPEmu recording of the same moment before blaming the emulation.
+- CROSSOVER FUZZ (2026-12-12, a Mac player; PR #36, built + smoke-tested on Windows by the owner): both T2Ks play with an intermittent fuzz on the
+  high notes under CrossOver (any output: AirPods, wired). Clean when played on the Mac: the headless --wav, the same
+  with our gain + limiter, and with simulated frame drops; and clean through Wine's winmm (Python's winsound in the
+  bottle). So it comes from SDL's device as opened by SDL_OpenAudioDeviceStream in our format (48044 Hz s16): Wine
+  converts it. Fix: audio_pace opens the device in its own format (SDL_GetAudioDeviceFormat, SDL converts);
+  SOUND_DEVICE=stream = the old way. Also seen there: the device's clock ~1-2% off ours (asks 97-101 a second), the
+  0.5% nudge pinned and a frame dropped about every second (measured with Wine converting: to re-measure with the
+  own-format device). A learnt drift (the queue error integrated) was tried and TAKEN OUT (owner review): it learnt
+  from stalls too (one 437 ms stall -> drift past +1.2% and climbing; a 50 ms hiccup -> -0.63% and swinging). If a
+  real clock gap remains, learn it from rates (frames put vs consumed over ~10 s windows, skipping gaps / priming /
+  drops). Also: a backlog over 60 ms above the cushion is trimmed (was 200 ms), and no cushion raise in the first 2 s
+  (start-up stalls had raised it to 40-50 ms for a whole session). Native T2K now uses audio_pace too (it had no
+  cushion at all; ~0.32% fast on the owner's PC, within the 0.5% nudge). T3K shares audio_pace.
 - Sample table for later native sound: mwenge's book "Tempest vs Tempest" pp. 302-305 (samtab $9AC800: 40-byte
   entries, name / priority / period / start / length / loop).
 
@@ -2322,6 +2335,59 @@ classifier (downloaded code) - ask the owner before trying again.
   the main thread's stack 3 times a second apart (sampler.h's copy-then-unwind), "pictures again after N s" if it
   recovers. T2KN_HANG_TEST=S fakes one (checked: stack ends in SDL_main = main.cpp's test line). No false report on a
   normal start; smoke t2kn + ctest t2kn_state pass. The exe + pdb given out for this: logs\deck_watchdog.
+
+## Fixes brought over from the Llamasoft Museum (2026-12-25; UNRELEASED)
+The Llamasoft Museum has a copy of these programs; what was fixed there since v2.0.8, without its museum code:
+- TxK (PS VITA) SLOW IN BUSY LEVELS ON THE DECK: at 90 Hz our 60 ticks a second fell on the screen's refreshes, 11 and 22
+  ms apart in turn; a busy level's 12-14 ms frame missed every short gap and the game fell to 45 a second. Under Proton
+  the ticks now come from an even 60 Hz clock, without our own vsync. Setting pace = auto / even / vsync
+  (txk_settings.txt). Owner's Deck: 55.8 -> 59.7 frames a second on average, "definitely felt smoother" (that build was
+  the museum's; this one is untried on a Deck). PC: unchanged (vsync).
+- TxK TIMINGS in userdata\logs\txk.log every 10 s (txk_timing.*: game frames, CPU per thread, GPU, worst ticks);
+  txk_timing = 0 turns them off. --grid=<hz> (tests): a screen of that rate.
+- TxK IN A DEEP FOLDER: the core crashed unpacking the firmware when system\ passed Windows' 260 characters. Over 100
+  characters it now goes to %LOCALAPPDATA%\TempestCollection\txk - unless system\ is up to 120 long and unpacked already
+  (SystemDir; that exception is only here).
+- TxK PC BETA, A SAVE STATE REFUSED ("start-up laid the heap out differently"): arena.h - a block only one session's
+  start-up has needs the same place and class, not the same size or used / free flag. The refused state (level 12) loaded with this
+  same code in the museum's copy (2026-12-19); that file is gone, so it was not tried again with this build.
+- NATIVE T2K, HITCHES AT START-UP AND THE FIRST TIME AN EFFECT IS DRAWN: each Direct3D program was compiled in play. All
+  36 are now made beforehand: AFTER CHANGING A SHADER in src/t2k_runtime/app run `python -I tools/t2kn_shaders.py`
+  (-> res/t2kn_shaders.bin, embedded; --check: up to date?, also in the smoke test). A program not in the file is
+  compiled as before, with "shaders: NOT BUILT IN" in the log. T2KN_COMPILE_SHADERS=1 = the old way.
+- TEMPEST 4000 ON THE DECK: the Win10 build, whose music Proton can't play, starts the Win7-8 build beside it by itself
+  (xinput_proxy.cpp RanOtherBuild), so the launch option's folder swap is no longer needed - its WINEDLLOVERRIDES part
+  is. Untried on a Deck with the real game. The log has times, crashes (where, registers, callers) and an orderly end;
+  the last one is kept as t4k_autostart.old.log.
+- SPACE GIRAFFE TWICE AS FAST ON A 120 HZ SCREEN: it steps once a frame; the helper's max_fps is 60 by default.
+Tested here: ctest 6/6, smoke 8/8 (no menu windows), two other states loaded in the PC beta (one from the Deck), a deep folder, both Steam helpers
+with stand-in programs (not the real games). logs\port1225.
+
+### T4K's ending could not be left (2026-12-26, from the Museum; owner: "on completing level 100, you get stuck in the ending screen") - FIXED, UNRELEASED
+- Known among Tempest players (few get there): after level 100 the only way on was to close the game. Both builds
+  (the ending's code is the same bytes at the same addresses in Win10 and Win7-8).
+- WHY: finishing level index 99 sets [game + 0x20e8] (0x43b928); the next update (0x43ce1e) makes the ending: screen
+  flags [game + 0x212c] = 0x42, the mode's achievement (0x43b400), the lives bonus. Its two pages ([game + 0x20e4]: the
+  bonus; the thanks + "PRESS START TO RETURN TO TITLE PAGE") come from 0x4443f0, whose input code (0x444ca0) only turns
+  the page (A / Enter, or by itself every 1000 ticks). The routine that leaves a finished game (0x444ea0, the game over
+  screen's: title music, score sent - 0x403520 -, title - 0x445580, flags 0x22) runs only under flag 0x10 (draw
+  0x442568, update 0x440b74); 0x42 has not got it. Pause (0x43d3fe) and quit (0x43c690) are refused under 0x40 / 0x72.
+  And the pad's Start is read nowhere (input merge 0x406510: A 1, B 2, X 4, Y 8, LB 0x10 = pause, RB 0x20, d-pad
+  0x80 / 0x400 / 0x100 / 0x200, triggers 0x4000 / 0x2000; the game's "Start" is A).
+- FIX (src/t4k/xinput_proxy.cpp PatchEnding / EndingStub / EndingLeaveC): the draw's call of 0x4443f0 (found by
+  pattern) goes through a stub; A / Enter on the page that says so - on the page turn's own conditions: not held over
+  from play, [0x53e5b4] (Steam state) = 1 - or the pad's real Start on either page jumps into 0x444ea0's tail
+  (0x444f19, by pattern: only the music field differs between the builds, 0x5e08 / 0x5e04), so it leaves exactly as a
+  game over does. Log: "the ending: can be left ...", "left for the title by ...".
+- TEST SWITCHES: T4K_TEST_ENDING=T sets the finished flag in play at T seconds. SUCH A RUN KEEPS STEAM OUT (TestNoSteam:
+  SteamAPI_Init fails, the game's "Steam must be running" box answered; the run ends itself if it can't) - the ending
+  would give the real achievement and send a score. T4K_TEST_NO_ENDING_FIX=1 = the game's own ending (no way out).
+- TESTED in the Museum (both builds: A -> page 2, A -> title, a new game plays; Start on page 1 -> title; without the
+  fix nothing leaves). HERE, this source (logs\t4k_ending_run.ps1: a copy of Win10, saves backed up to
+  logs\t4k_savebackup5 and restored identical; log logs\t4k_ending\fix_a_here.log): ending at 30 s, A -> page 2, A ->
+  title (flags 0x22) at 34 s. Win7-8 and pad Start not re-run here (same code as the Museum's).
+- NOT TESTED: a real level 100 finish with Steam in (the achievement, the score upload on the way out - the game over
+  screen's own code), survival / normal mode's pages, the keyboard's Enter.
 
 ## Recipes and lessons
 

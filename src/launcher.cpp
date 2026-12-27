@@ -1134,7 +1134,8 @@ std::vector<std::string> CardFor(const std::string& id, const std::string& varia
             "controls (set up in this launcher's settings, BACK) and keeps the launcher's pad when you come back.",
             "# CONTROLS",
             "|PAD: the game's own: left stick moves the claw; A fires; B is the Superzapper; RT jumps.",
-            "|KEYBOARD: the game's own keys (its Options show them).",
+            "|KEYBOARD: the game's own keys. To change them, hold SHIFT while the game starts: its start-up "
+            "window comes back, with Configure Keyboard.",
             "|SPINNER / MOUSE: turns the claw; left click fires, right click jumps, middle click is the "
             "Superzapper (set in the launcher's settings)."};
   }

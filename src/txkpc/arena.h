@@ -1250,8 +1250,12 @@ bool LoadFile(const char* path) {
       const bool in_both = o + 4 <= common;
       const uint32_t* other = in_both ? (ours_longer ? BA.data() : NB.data()) + o
                                       : (o + 4 <= later_n ? later + o : nullptr);
-      if (!other || cls != other[0] || size != other[1] || magic != other[2] ||
-          (magic != kMagicUsed && magic != kMagicFree) || cls >= kClasses) {
+      // (A block only the longer start-up has is met in the other session's LATER heap: play may have freed it or
+      // used it again since - 2026-12-19, the Deck: the sixth of those objects was free in the state. Its place and
+      // class are the layout; its size and used / free are not.)
+      if (!other || cls != other[0] || (in_both && (size != other[1] || magic != other[2])) ||
+          (magic != kMagicUsed && magic != kMagicFree) || (other[2] != kMagicUsed && other[2] != kMagicFree) ||
+          cls >= kClasses) {
         same = false;
         bad_at = o * 4;
         break;

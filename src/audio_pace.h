@@ -7,7 +7,8 @@
 //    (SDL_SetAudioStreamFrequencyRatio; inaudible) instead of dropping whole frames;
 //  - priming: the device waits until the cushion is filled (at start, and after sound stopped - menu, pause);
 //  - an underrun during play raises the cushion by 10 ms (up to 120 ms): a fast PC stays at low latency, a jittery
-//    one finds its own level in a few seconds.
+//    one finds its own level in a few seconds (not in the first 2 s: start-up stalls);
+//  - a backlog over 60 ms above the cushion (a catch-up after a stall) is trimmed by dropping frames.
 // Test switches: SOUND_LOG=1 (once a second: underruns, cushion, queue range, speed), SOUND_TARGET_MS=n (start
 // cushion), SOUND_PACE=0 (the old behaviour: no cushion, a frame dropped past 100 ms).
 #pragma once
@@ -19,8 +20,8 @@
 
 namespace audio_pace {
 
-// Opens the default playback device for interleaved 16-bit stereo at rate (the core's, e.g. 48043.6 Hz). nullptr if
-// there is no device.
+// Opens the default playback device (in its own format, SDL converting) for interleaved 16-bit stereo at rate (the
+// core's, e.g. 48043.6 Hz). nullptr if there is no device. Also used by the native T2K (t2k_native).
 SDL_AudioStream* Open(double rate);
 
 // Queues one emulated frame's sound (n interleaved samples) through volume::Put.

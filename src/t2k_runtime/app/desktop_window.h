@@ -7,6 +7,7 @@
 #endif
 #include "gpu_timer.h"   // (GPU_TIME: nothing outside Windows)
 #include "file_eeprom.h"
+#include "audio_pace.h"   // (collection) src/audio_pace.h: a steady cushion, the device opened in its own format
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <array>
@@ -33,6 +34,7 @@ struct Window : CartridgeOutput {
     std::unique_ptr<TriangleGpu> private_renderer;
     void open_windows_renderer(ID3D11Device* display){
         gpu_timer::Init(display);   // (collection) T2KN_GPU_TIMES
+        t2k_shaders::Prepare(display);   // (collection) every shader ready before the first picture (shader_compiler.h)
         shared_renderer=triangles.use_display_device(display);
         if(shared_renderer){feedback.use_display_device(display);return;}
         // A display backend can present frames without lending us its D3D context.
@@ -181,16 +183,15 @@ struct Window : CartridgeOutput {
         SDL_AudioSpec device_spec{};
         if(SDL_GetAudioDeviceFormat(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,&device_spec,nullptr) && device_spec.freq==44100)
             mix_rate=44100;
-        SDL_AudioSpec spec{SDL_AUDIO_S16,2,int(mix_rate)};
-        stream=SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,&spec,nullptr,nullptr);
-        require(stream!=nullptr);require(SDL_ResumeAudioStreamDevice(stream));
+        stream=audio_pace::Open(mix_rate);   // (collection) primes and plays once a cushion is queued
+        require(stream!=nullptr);
         start=Clock::now();
     }
     ~Window(){
 #ifdef _WIN32
         for(auto& entry:display_textures)SDL_DestroyTexture(entry.view);
 #endif
-        SDL_DestroyTexture(native_texture);SDL_DestroyAudioStream(stream);SDL_DestroyTexture(texture);
+        SDL_DestroyTexture(native_texture);audio_pace::Close();SDL_DestroyTexture(texture);
         SDL_DestroyRenderer(renderer);SDL_DestroyWindow(window);SDL_Quit();
     }
     void audio(StereoSample sample) override{samples.push_back(sample);}
