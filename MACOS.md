@@ -2,7 +2,7 @@
 
 Started 2026-12-20. Native T2K (Frogacuda's reconstruction, `src/t2k_runtime`, with the collection front end: menu,
 bindings, save states, TEMPEST 2500) and native T3K build and play on the Mac (PR 1). Next: the launcher (PR 2, the
-Mac list = native T2K + T3K), then arcade Tempest (t81: the MAME libretro core built as a .dylib). Not the emulated
+Mac list = native T2K + T3K), then arcade Tempest (t81: the MAME libretro core built as a .dylib; done, below). Not the emulated
 T2K, TxK, Space Giraffe or T4K. T2K's Enhanced / Remaster are to move onto SDL_GPU (Metal on the Mac), as T3K's
 renderer already is; until then the Mac draws T2K's Original graphics. Lands upstream as small PRs. The Mac build is
 a personal, unsigned `.app`; no signing or notarization.
@@ -70,6 +70,18 @@ Checked: `--shot` (the list), `LAUNCHER_DRY_URL=1 --autostart=0/1` (would run t2
 real start of T2K that was then ended (the launcher stayed, back in front).
 Next for the launcher: the .app bundle (Tempest Collection.app with all three programs; userdata and game/ moving to
 ~/Library/Application Support/Tempest Collection/).
+
+## Arcade Tempest on the Mac (2026-12-27, branch njm/macos-t81)
+
+`build-mac/t81`: the same program, on SDL's GPU renderer (Metal) with the shared CRT. The MAME core:
+`sh tools/build_mame.sh` clones libretro/mame at the pinned commit when third_party/mame-libretro is missing, applies
+third_party/patches/mame-libretro, and builds `tempest_libretro.dylib` for arm64 (Makefile.libretro builds arm64 only
+as a "cross" build: CROSS_COMPILE=1 + an arm64 target; ~100 s on an M3 Max); CMake's t81_runtime copies it beside t81.
+Patch 0003 makes the llama_mame_* exports portable (they were __declspec only). lr_host.cpp loads cores with dlopen
+and turns down GL cores on the Mac (macOS stops at GL 4.1; MAME draws in software). The launcher lists Tempest.
+ROMs as on Windows: a MAME 0.289 `tempest.zip` in `game/` (old sets without the PROMs 136002-125..132 are refused).
+Checked: headless play to level 3 (--autoplay); windowed with CRT off / CRT+ / CRT++; the settings menu; sound
+(--wav: 48 kHz stereo, not silent); the launcher's start (LAUNCHER_DRY_URL=1).
 
 ## Phases
 
