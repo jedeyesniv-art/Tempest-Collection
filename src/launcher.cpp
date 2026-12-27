@@ -573,7 +573,7 @@ const SteamSetup kSetups[] = {
     {kSteamAppSG, "Space Giraffe", "WINEDLLOVERRIDES=\"d3d9=n,b\" %command%", "d3d9", "Space Giraffe helper\\d3d9.dll",
      "sg\\d3d9.dll"},
 };
-#else   // ---- macOS (MACOS.md): no Steam games, Wine or TxK here; what the shared code below still asks ----
+#else   // ---- macOS (MACOS.md): no Steam games, Wine or TxK PC beta here; what the shared code below still asks ----
 fs::path Utf8Path(const std::string& s) { return fs::path(reinterpret_cast<const char8_t*>(s.c_str())); }
 std::string PathUtf8(const fs::path& p) {
   const std::u8string u = p.u8string();
@@ -616,6 +616,9 @@ T3kDisc FindT3kDisc(const fs::path& base) {
 // "TxK VR Demo", run by Frogacuda's TxKLauncher.exe in that folder (github.com/Frogacuda/TxK-VR-Demo-OpenXR-and-2D-Mod):
 // it makes a patched copy (2D on the monitor, the full campaign, any frame rate) in its data folder and starts that.
 fs::path FindTxkPc(const fs::path& base) {
+#ifndef _WIN32
+  return {};   // (MACOS.md) the 2015 PC beta is a Windows program: the Mac has TxK's PS Vita version only
+#endif
   for (const fs::path& d : {base, base / "game", base.parent_path().parent_path()}) {
     std::error_code ec;
     if (fs::exists(d / "TxK VR Demo" / "TxK-DK2.exe", ec)) return d / "TxK VR Demo";
@@ -623,6 +626,9 @@ fs::path FindTxkPc(const fs::path& base) {
   return {};
 }
 std::string TxkVersion() {   // vita, pc or vr
+#ifndef _WIN32
+  return "vita";
+#endif
   const std::string v = settings::Str("txk_version", "vita");
   return v == "pc" || v == "vr" ? v : "vita";
 }
@@ -794,10 +800,15 @@ std::vector<std::string> MissingGameFiles(const std::string& id, const fs::path&
     const bool firmware = fs::exists(base / "system" / "vita3k" / "vs0") ||
                           fs::exists(base / "vita_firmware" / "PSVUPDAT.PUP");
     std::vector<std::string> help;
-    if (!game) help.push_back("Needs the TxK game folder (e.g. PCSB00494, with eboot.bin) or its .pkg in game\\");
+#ifdef _WIN32
+    const std::string sep = "\\";
+#else
+    const std::string sep = "/";
+#endif
+    if (!game) help.push_back("Needs the TxK game folder (e.g. PCSB00494, with eboot.bin) or its .pkg in game" + sep);
     if (!firmware) {
       help.push_back(std::string(game ? "Needs" : "and") + " the Vita firmware PSVUPDAT.PUP + font PSP2UPDAT.PUP");
-      help.push_back("(both free from Sony's site) in vita_firmware\\");
+      help.push_back("(both free from Sony's site) in vita_firmware" + sep);
     }
     if (!help.empty()) help.push_back("    in " + base.string());
     return help;
@@ -814,10 +825,11 @@ std::vector<Game> MakeGames(const fs::path& base) {
       {"sg", "SPACE GIRAFFE", "2008 - PC - STEAM", "LLAMASOFT", Kind::Steam, kSteamAppSG, ""},
       {"txk", "TxK", "2014 - PS VITA", "LLAMASOFT", Kind::Program, "txk.exe", ""},
       {"t4k", "TEMPEST 4000", "2018 - PC - STEAM", "LLAMASOFT", Kind::Steam, kSteamAppT4K, ""},
-#else   // macOS (MACOS.md): the native games and arcade Tempest
+#else   // macOS (MACOS.md): the native games, arcade Tempest and TxK (PS Vita)
       {"t81", "TEMPEST", "1981 - ARCADE", "ATARI - DAVE THEURER", Kind::Program, "t81", ""},
       {"t2k", "TEMPEST 2000", "1994 - ATARI JAGUAR", "LLAMASOFT", Kind::Program, "t2k_native", ""},
       {"t3k", "TEMPEST 3000", "2000 - NUON", "LLAMASOFT", Kind::Program, "t3k", ""},
+      {"txk", "TxK", "2014 - PS VITA", "LLAMASOFT", Kind::Program, "txk", ""},
 #endif
       {"more", "MORE LLAMASOFT", "JEFF MINTER'S GAMES ON STEAM", "AND OUR OTHER REMASTERED COLLECTIONS", Kind::Promo, "",
        ""},
