@@ -1122,6 +1122,15 @@ status" (end of the T3K section); per-type details in the PLAN sections above it
   Not tested yet: playing with a pad (XInput slot 1 only), VR (no headset here), the Deck / Proton, the demo's needs (legacy DirectX
   runtime, VC++ x86 + x64) on a clean PC. Screen captures need a DPI-aware process (else a 1920x1080 corner of 4K).
 
+### TxK (PS Vita): "Trance One" turned to noise (2026-12-28, issue #50; core patch 0008)
+- TranceOne.at9 (levels 73-80) has one frame LibAtrac9 (and ffmpeg) refuses: superframe 6148 = 131.16 s, frame 3. A real
+  Vita goes silent there (the player). The core kept its position at the failed frame and tried it for ever, handing out
+  the same 21 ms each time. Now: the rest of that superframe silent, on from the next. The other 20 songs have none.
+- Test: a game folder of hard links whose youlikeitFinal.at9 (the title's music) is TranceOne from superframe 5492 on;
+  --headless --wav: before ~900 "Decode failure" lines and each 1024 samples = the ones before, after 1 a play.
+  ONE RUN AT A TIME, or a build folder of its own each: the core links the game into system\vita3k\ux0\app, and a second
+  run takes the first one's away ("Missing file", silence).
+
 ### TxK performance: surface sync off, picture on the GPU (2026-12-03; a player: too slow from level 54 "Lucky")
 - Measured with `txk.exe --perf=f.csv` (per frame: retro_run, GPU wait (glFinish), readback copy, upload + present,
   new picture by hash; process CPU time at the end). Summary: python -I tools/txk_perfsum.py f.csv [...] (per 600 frames).
