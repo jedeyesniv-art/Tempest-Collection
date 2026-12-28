@@ -80,15 +80,18 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
 ## Where we are (2026-12-11)
+- Released: **v2.0.10 (2026-12-28)** = TxK Vita's mouse between levels and at an open web's ends (from the Museum's GitHub
+  #5 / #6) + everything merged since 2.0.9 (macOS PRs #46 / #47, T4K's Shift tip). Smoke 13/13, ctest 6/6. Play folder:
+  only txk.exe refreshed (the one before: logs\before_txkfix). Not tried with a real mouse / spinner.
 - Released: **v2.0.9 (2026-12-26)** = the 12-25 Museum fixes (TxK Deck pace, TxK in a deep folder, TxK PC states,
   native T2K's built-in shaders, T4K Win7-8 start on the Deck + crash log, SG at 60) + T4K's ending + PR #36's sound
   (zip TempestCollection-v2.0.9.zip). Play folder = the release build (6 exes, SG + T4K helpers); all its .bak files deleted (owner).
   Not tried on a Deck by the owner: this build's TxK pace, T4K's start of the Win7-8 build.
-- 2026-12-27, UNRELEASED: PRs #46 / #47 (macOS: native T2K + T3K, launcher; MACOS.md) MERGED, both review changes done.
+- 2026-12-27 (in 2.0.10): PRs #46 / #47 (macOS: native T2K + T3K, launcher; MACOS.md) MERGED, both review changes done.
   Windows build of the merge: smoke 13/13, ctest 6/6, picture hash = the Mac's. build\ = this code; play folder not
   refreshed. After a T3K shader change here the committed .msl lag until --msl-only is run where spirv-cross is.
   Next from the contributor: a Mac .app reading the Windows settings / saves; maybe an SDL_GPU native T2K renderer.
-- 2026-12-26 (after 2.0.9, UNRELEASED): a player missed T4K's Configure Keyboard (in the start-up window our helper
+- 2026-12-26 (in 2.0.10): a player missed T4K's Configure Keyboard (in the start-up window our helper
   answers; HOLD SHIFT at start shows it) - now on the launcher's T4K info card, README.md, the release README.txt
   (df383d2). Play folder: launcher + README.txt refreshed (.2026-12-26.bak). Shift OWNER-VERIFIED.
 - 2026-12-26: T4K's ENDING CAN BE LEFT (from the Museum:
