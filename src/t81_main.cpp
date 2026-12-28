@@ -276,7 +276,12 @@ std::string SlotInfo(const fs::path& dir) {
   auto p = StatePath(dir);
   std::string slot = "slot " + std::to_string(int(settings::Num("state_slot", 1)));
   if (!fs::exists(p, ec)) return slot + ": empty";
+#ifdef _LIBCPP_VERSION   // (macOS: libc++ has no clock_cast)
+  auto t = std::chrono::system_clock::now() + std::chrono::duration_cast<std::chrono::system_clock::duration>(
+                                                  fs::last_write_time(p, ec) - fs::file_time_type::clock::now());
+#else
   auto t = std::chrono::clock_cast<std::chrono::system_clock>(fs::last_write_time(p, ec));
+#endif
   std::time_t tt = std::chrono::system_clock::to_time_t(t);
   char buf[64];
   std::strftime(buf, sizeof buf, "%d %b %H:%M", std::localtime(&tt));
@@ -418,7 +423,11 @@ int main(int argc, char** argv) {
   std::string err;
   const fs::path system_dir = base / "system";
   fs::create_directories(system_dir);
+#ifdef _WIN32
   const std::string core_dll = (base / "tempest_libretro.dll").string();
+#else
+  const std::string core_dll = (base / "tempest_libretro.dylib").string();   // (MACOS.md)
+#endif
   std::string version_note;   // a toast for the window: a version whose ROMs are missing
   g_set = romset_given ? fs::path(romset).stem().string() : VersionSetting();
   if (!romset_given && g_set != "tempest" && !VersionPresent(romset, g_set)) {   // its ROMs aren't there
@@ -510,6 +519,15 @@ int main(int argc, char** argv) {
   if (!crt::Init(ren)) std::fprintf(stderr, "crt: unavailable on renderer %s\n", SDL_GetRendererName(ren));
   SDL_Texture* crt_scene = nullptr;   // the picture before the CRT shader (window-sized)
   if (settings::Num("fullscreen", 1) != 0 && win_w <= 0) SDL_SetWindowFullscreen(win, true);
+#ifdef __APPLE__
+  // (MACOS.md, as t3k) Started by the launcher straight into fullscreen, the app came to the front but its window never
+  // got the keyboard / pad (no focus until a click): let the move to the fullscreen space finish, then make it the key
+  // window.
+  if (win) {
+    SDL_SyncWindow(win);
+    SDL_RaiseWindow(win);
+  }
+#endif
   SDL_SetRenderVSync(ren, settings::Num("vsync", 1) != 0 ? 1 : 0);
   SDL_HideCursor();
   SDL_Texture* tex = nullptr;
