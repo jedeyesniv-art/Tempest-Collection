@@ -1514,7 +1514,8 @@ option like 4k; customisable buttons for the mouse; mix mouse and pad")
   eboot (claw update 0x8102b8f8, called via 0x8102d6b4): G = 0x810E4890 (a fixed global; the camera's caller passes
   it), claw = [G+0x1fc0] (0x810E6850), [claw+0x18] = G, position double claw+0x20 from 0.25 (lane = int(pos -
   0.25)), velocity +0x38, state +0xfc (0 / 1 on the web; 6 seen after a death); lanes [[G+0x208c]]; closed
-  [G+0x208c]+0xc0 & G+0x2f73 (wrap 0.25 .. lanes + 0.25); open top = float G+0x2f9c - 0.5 (bounces there). Stick
+  [G+0x208c]+0xc0 & G+0x2f73 (wrap 0.25 .. lanes + 0.25); an open web runs from 0 to
+  float G+0x2f9c - 1 (- 0.5 until 2026-12-28: the mouse put the claw past the last lane, out of sight). Stick
   right lowers the position (peeked: 8 -> 1.4 -> wraps to 22.3); the Vita adds inertia and settles the claw on the
   lane centre (8.0). G+0x1d38 (float) advances every play frame, frozen in pause (memseq diff): moves only then, else
   counts dropped. G+0x7eb4 (incremented in the update) did NOT tick in the dumps - not used. Writes: high word then
@@ -1526,7 +1527,10 @@ option like 4k; customisable buttons for the mouse; mix mouse and pad")
   Headless from logs\txv\ud (scratch runner: the PowerShell array form put the userdata path as the game - use a
   list in Python). Checked: 192 counts = 3 lanes (8 -> 5, 0.75 a frame), -640 = capped 3 lanes (8 -> 11), during
   pause "ticking 0" dropped, after a death state 6 dropped, window run the same, menu shot, smoke "txk title" pass.
-  Not tried: open webs on the Vita, Unlocked on the Vita, a real mouse / spinner by hand, the Deck.
+  2026-12-28 (reported on Llamasoft Museum's GitHub, #5 / #6; the same fix there): claw states 2 (flying in) and 3
+  (leaving) take the mouse too, as the stick does. Checked: level 3 (open), 13.990 and 0.000 at the ends, reached while
+  flying in; a mouse-only level moves on through state 3.
+  Not tried: Unlocked on the Vita, a real mouse / spinner by hand, the Deck.
 - SHOTS FROM ONE SIDE (2026-12-13, as T4K's "SHOTS FROM ONE SIDE"): facing = float claw+0x49c (set from the stick's
   sign), blend claw+0x498. ClawMove sets the facing from the mouse's movement; the claw log shows "facing / lean".
   Checked (logs\txm, TXKPC_TEST): stick right (factor -1) -> position down, facing -1; mouse +64 -> down 1 lane, facing

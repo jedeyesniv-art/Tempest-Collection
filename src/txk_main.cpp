@@ -576,8 +576,11 @@ void ClosePerf(FILE* out) {
 // MouseAction), with the pad's. The emulated game can't be patched (the core's JIT), so the host moves the claw in
 // guest memory after each frame (eboot traced 2026-12-12, claw update 0x8102b8f8): game object G = 0x810E4890 (a
 // fixed global), claw = [G+0x1fc0] (0x810E6850), [claw+0x18] = G; position in lanes = double claw+0x20, from 0.25
-// (lane = int(pos - 0.25)); state claw+0xfc (0 / 1 on the web); lanes = [[G+0x208c]] (the level record); closed =
-// [G+0x208c]+0xc0 & G+0x2f73 (wraps at lanes: 0.25 .. lanes + 0.25); an open web ends at float G+0x2f9c - 0.5.
+// (lane = int(pos - 0.25)); state claw+0xfc (0 / 1 on the web, 2 flying in to it, 3 leaving it - the stick moves the claw
+// in all four; 5 the warp, 6 / 7 dying); lanes = [[G+0x208c]] (the level record); closed =
+// [G+0x208c]+0xc0 & G+0x2f73 (wraps at lanes: 0.25 .. lanes + 0.25); an open web runs from 0 to float G+0x2f9c - 1
+// (the stick's own ends, measured: 0.000 and 13.990 of 14.99; - 0.5 here put the claw past the last lane, out of sight:
+// GitHub #6).
 // Stick right lowers the position (measured, as the PC beta): mouse right does too. G+0x1d38 (a float) advances every
 // play frame and stops in the pause: the claw moves only then. The position is written high word first, then low (the
 // core's write is a memcpy: an 8-byte store could tear; half-written it is ~1e-5 lane off). The game runs on its own
@@ -616,7 +619,7 @@ void MouseClaw(double counts, int frames) {
   if (log && counts != 0)
     std::fprintf(stderr, "mouse: counts %.0f, claw %08X, state %u, ticking %d\n", counts, claw,
                  claw ? u32(claw + 0xfc) : 0u, int(ticking));
-  if (rate <= 0 || !claw || u32(claw + 0x18) != kG || u32(claw + 0xfc) >= 2 || !ticking) {
+  if (rate <= 0 || !claw || u32(claw + 0x18) != kG || u32(claw + 0xfc) > 3 || !ticking) {
     g_mouse_travel = 0;   // (menus, the title, pause, warps, death: counts dropped)
     return;
   }
@@ -648,8 +651,8 @@ void MouseClaw(double counts, int frames) {
       while (p < 0.25) p += lanes;
       while (p >= lanes + 0.25) p -= lanes;
     } else {
-      const double end = double(f32(kG + 0x2f9c)) - 0.5;
-      const double q = std::clamp(p, 0.25, std::max(0.25, end));
+      const double end = double(f32(kG + 0x2f9c)) - 1.0;
+      const double q = std::clamp(p, 0.0, std::max(0.0, end));
       if (q != p) g_mouse_travel = 0; else g_mouse_travel -= add;
       p = q;
     }
