@@ -1,0 +1,96 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct Material
+{
+    float4 points[6];
+    float4 hues[2];
+    float4 heat;
+};
+
+struct main0_out
+{
+    float4 _entryPointOutput [[color(0)]];
+};
+
+fragment main0_out main0(constant Material& _78 [[buffer(0)]], float4 gl_FragCoord [[position]])
+{
+    main0_out out = {};
+    float4 _797;
+    do
+    {
+        float2 _443 = (gl_FragCoord.xy / float2(_78.heat.w)) - float2(0.5);
+        float _794;
+        float _795;
+        float3 _796;
+        _796 = float3(0.0);
+        _795 = 0.0;
+        _794 = 0.0;
+        float _804;
+        float _805;
+        float3 _806;
+        for (int _793 = 0; _793 < 2; _796 = _806, _795 = _805, _794 = _804, _793++)
+        {
+            int _450 = _793 * 3;
+            float4 _399 = _78.points[_450];
+            int _455 = (_793 * 3) + 1;
+            float4 _400 = _78.points[_455];
+            int _460 = (_793 * 3) + 2;
+            float4 _401 = _78.points[_460];
+            float2 _403 = _78.points[_455].xy - _78.points[_450].xy;
+            float2 _404 = _78.points[_460].xy - _78.points[_450].xy;
+            float _684 = (_403.x * _404.y) - (_403.y * _404.x);
+            if (abs(_684) < 9.9999999747524270787835121154785e-07)
+            {
+                _806 = _796;
+                _805 = _795;
+                _804 = _794;
+                continue;
+            }
+            float2 _406 = _78.points[_455].xy - _443;
+            float2 _407 = _78.points[_460].xy - _443;
+            float2 _408 = _78.points[_460].xy - _443;
+            float2 _409 = _78.points[_450].xy - _443;
+            float2 _410 = _78.points[_450].xy - _443;
+            float2 _411 = _78.points[_455].xy - _443;
+            float3 _509 = float3((_406.x * _407.y) - (_406.y * _407.x), (_408.x * _409.y) - (_408.y * _409.x), (_410.x * _411.y) - (_410.y * _411.x)) / float3(_684);
+            float3 _405 = _509;
+            float2 _729 = _78.points[_455].xy - _78.points[_450].xy;
+            float2 _746 = (_443 - _78.points[_450].xy) - (_729 * fast::clamp(dot(_443 - _78.points[_450].xy, _729) / fast::max(dot(_729, _729), 9.9999999392252902907785028219223e-09), 0.0, 1.0));
+            float2 _752 = _78.points[_460].xy - _78.points[_455].xy;
+            float2 _769 = (_443 - _78.points[_455].xy) - (_752 * fast::clamp(dot(_443 - _78.points[_455].xy, _752) / fast::max(dot(_752, _752), 9.9999999392252902907785028219223e-09), 0.0, 1.0));
+            float2 _775 = _78.points[_450].xy - _78.points[_460].xy;
+            float2 _792 = (_443 - _78.points[_460].xy) - (_775 * fast::clamp(dot(_443 - _78.points[_460].xy, _775) / fast::max(dot(_775, _775), 9.9999999392252902907785028219223e-09), 0.0, 1.0));
+            float2 _538 = select(_769, _746, bool2(dot(_746, _746) < dot(_769, _769)));
+            float2 _798;
+            if (dot(_792, _792) < dot(_538, _538))
+            {
+                _798 = _792;
+            }
+            else
+            {
+                _798 = _538;
+            }
+            float _568 = fast::clamp(0.5 + ((float((fast::min(_405.x, fast::min(_405.y, _405.z)) >= 0.0) ? 1 : (-1)) * length(_798)) * _78.heat.w), 0.0, 1.0);
+            float _601 = length(_78.heat.xy);
+            float2 _608 = _78.heat.xy / float2(fast::max(_601, 9.9999997473787516355514526367188e-05));
+            float2 _624 = _798 - ((_608 * fast::max(0.0, dot(_798, _608))) * (_601 / (_601 + _78.heat.z)));
+            _806 = mix(_796, _78.hues[_793].xyz * fast::clamp(dot(_509, float3(_399.z, _400.z, _401.z)), 0.0, 1.0), float3(_568 / fast::max(_795 + _568, 9.9999999747524270787835121154785e-07)));
+            _805 = fast::clamp(_795 + _568, 0.0, 1.0);
+            _804 = fast::max(_794, exp2((-dot(_624, _624)) / (_78.heat.z * _78.heat.z)));
+        }
+        float3 _649 = ((float3(0.550000011920928955078125, 0.14499999582767486572265625, 0.01400000043213367462158203125) * _794) * (1.0 - _795)) * _78.hues[0].w;
+        if (_78.hues[1].w > 0.0)
+        {
+            _797 = float4(_649, 0.0);
+            break;
+        }
+        _797 = float4((_796 * _795) + _649, _795);
+        break;
+    } while(false);
+    out._entryPointOutput = _797;
+    return out;
+}
+

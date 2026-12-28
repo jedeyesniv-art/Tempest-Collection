@@ -1,0 +1,95 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct Rows
+{
+    int4 lines[128];
+    uint scale;
+    uint height;
+    uint top;
+    uint smoothGround;
+    uint4 hues[64];
+    int origin;
+};
+
+struct main0_out
+{
+    float4 _entryPointOutput [[color(0)]];
+};
+
+fragment main0_out main0(constant Rows& _64 [[buffer(0)]], texture2d<uint> art [[texture(0)]], float4 gl_FragCoord [[position]])
+{
+    main0_out out = {};
+    float4 _1005;
+    do
+    {
+        float _463 = ((gl_FragCoord.x / float(_64.scale)) - 0.5) + float(_64.origin);
+        float _485 = (_64.top != 0u) ? ((gl_FragCoord.y / float(_64.scale)) - 0.5) : ((float(_64.height) - 0.5) - (gl_FragCoord.y / float(_64.scale)));
+        int _490 = clamp(int(floor(_485 + 0.5)), 0, 127);
+        uint _491 = uint(_490);
+        int4 _425 = _64.lines[_491];
+        if (_425.w == 256)
+        {
+            discard_fragment();
+        }
+        float2 _613;
+        int _502 = _425.z & 16777215;
+        float2 _436;
+        if (_64.scale == 1u)
+        {
+            int _520 = int(uint(_425.x) + (uint(int(_463)) * uint(_425.y))) >> 16;
+            if ((_520 < 0) || (_520 >= 320))
+            {
+                discard_fragment();
+            }
+            uint2 _686 = uint2(art.read(uint2(int3(clamp(int2(_520, abs(_502 - 8388607) >> 16), int2(0), int2(319, 127)), 0).xy), 0).xy);
+            uint _711 = _686.x / 4u;
+            uint _714 = _686.x % 4u;
+            _1005 = float4(float3((uint3(_64.hues[_711][_714] >> uint(16), (_64.hues[_711][_714] >> uint(8)) & 255u, _64.hues[_711][_714] & 255u) * uint3(uint(clamp(int(_686.y) + _425.w, 0, 255)))) / uint3(255u)) * float3(0.0039215688593685626983642578125), 1.0);
+            break;
+        }
+        else
+        {
+            uint _551 = uint(clamp(_490 + ((_485 < float(_491)) ? (-1) : 1), 0, 127));
+            int4 _432 = _64.lines[_551];
+            float _570 = (_432.w == 256) ? 0.0 : ((abs(_485 - float(_491)) * (128.0 - float(_551))) / (128.0 - _485));
+            _613 = float2(mix(float(_425.x), float(_432.x), _570) + (_463 * mix(float(_425.y), float(_432.y), _570)), abs((fract((float(_502) + (_570 * float(int(uint(_432.z) - uint(_425.z))))) * 5.9604644775390625e-08) * 16777216.0) - 8388607.0)) * float2(1.52587890625e-05);
+            _436 = _613;
+        }
+        if ((_436.x < 0.0) || (_436.x >= 320.0))
+        {
+            discard_fragment();
+        }
+        if (_64.smoothGround == 0u)
+        {
+            uint2 _740 = uint2(art.read(uint2(int3(clamp(int2(_613), int2(0), int2(319, 127)), 0).xy), 0).xy);
+            uint _764 = _740.x / 4u;
+            uint _767 = _740.x % 4u;
+            _1005 = float4(float3((uint3(_64.hues[_764][_767] >> uint(16), (_64.hues[_764][_767] >> uint(8)) & 255u, _64.hues[_764][_767] & 255u) * uint3(uint(clamp(int(_740.y) + _425.w, 0, 255)))) / uint3(255u)) * float3(0.0039215688593685626983642578125), 1.0);
+            break;
+        }
+        float2 _641 = _613 - float2(0.5);
+        int2 _644 = int2(floor(_641));
+        float2 _441 = fract(_641);
+        uint2 _793 = uint2(art.read(uint2(int3(clamp(_644, int2(0), int2(319, 127)), 0).xy), 0).xy);
+        uint _817 = _793.x / 4u;
+        uint _820 = _793.x % 4u;
+        uint2 _846 = uint2(art.read(uint2(int3(clamp(_644 + int2(1, 0), int2(0), int2(319, 127)), 0).xy), 0).xy);
+        uint _870 = _846.x / 4u;
+        uint _873 = _846.x % 4u;
+        uint2 _899 = uint2(art.read(uint2(int3(clamp(_644 + int2(0, 1), int2(0), int2(319, 127)), 0).xy), 0).xy);
+        uint _923 = _899.x / 4u;
+        uint _926 = _899.x % 4u;
+        uint2 _952 = uint2(art.read(uint2(int3(clamp(_644 + int2(1), int2(0), int2(319, 127)), 0).xy), 0).xy);
+        uint _976 = _952.x / 4u;
+        uint _979 = _952.x % 4u;
+        float3 _678 = mix(mix(float3((uint3(_64.hues[_817][_820] >> uint(16), (_64.hues[_817][_820] >> uint(8)) & 255u, _64.hues[_817][_820] & 255u) * uint3(uint(clamp(int(_793.y) + _425.w, 0, 255)))) / uint3(255u)) * float3(0.0039215688593685626983642578125), float3((uint3(_64.hues[_870][_873] >> uint(16), (_64.hues[_870][_873] >> uint(8)) & 255u, _64.hues[_870][_873] & 255u) * uint3(uint(clamp(int(_846.y) + _425.w, 0, 255)))) / uint3(255u)) * float3(0.0039215688593685626983642578125), float3(_441.x)), mix(float3((uint3(_64.hues[_923][_926] >> uint(16), (_64.hues[_923][_926] >> uint(8)) & 255u, _64.hues[_923][_926] & 255u) * uint3(uint(clamp(int(_899.y) + _425.w, 0, 255)))) / uint3(255u)) * float3(0.0039215688593685626983642578125), float3((uint3(_64.hues[_976][_979] >> uint(16), (_64.hues[_976][_979] >> uint(8)) & 255u, _64.hues[_976][_979] & 255u) * uint3(uint(clamp(int(_952.y) + _425.w, 0, 255)))) / uint3(255u)) * float3(0.0039215688593685626983642578125), float3(_441.x)), float3(_441.y));
+        _1005 = float4(_678, 1.0);
+        break;
+    } while(false);
+    out._entryPointOutput = _1005;
+    return out;
+}
+

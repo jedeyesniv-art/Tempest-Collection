@@ -1,0 +1,233 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+constant float4 _1454 = {};
+
+struct main0_out
+{
+    float4 _entryPointOutput [[color(0)]];
+};
+
+fragment main0_out main0(texture2d<uint> mapping [[texture(0)]], texture2d<float> a [[texture(1)]], texture2d<float> b [[texture(2)]], texture2d<float> c [[texture(3)]], texture2d<float> inkA [[texture(4)]], texture2d<float> inkB [[texture(5)]], texture2d<float> inkC [[texture(6)]], float4 gl_FragCoord [[position]])
+{
+    main0_out out = {};
+    float4 _1451;
+    do
+    {
+        uint2 _563 = uint2(mapping.get_width(), mapping.get_height());
+        uint2 _566 = uint2(mapping.read(uint2(int3(0, int(_563.y - 1u), 0).xy), 0).xy);
+        uint2 _613 = uint2(gl_FragCoord.xy);
+        uint2 _618 = _613 % uint2(_566.x);
+        uint2 _569 = uint2(mapping.read(uint2(int3(int2(_613 / uint2(_566.x)), 0).xy), 0).xy);
+        uint _1418;
+        _1418 = 0u;
+        bool _1434;
+        float4 _1452;
+        for (;;)
+        {
+            bool _647 = _1418 < 4u;
+            uint _650 = _569.y & 536870912u;
+            bool _651 = _650 != 0u;
+            if (_647 && _651)
+            {
+                uint _656 = _569.y & 536870911u;
+                uint _658 = _656 + 1u;
+                uint2 _575 = uint2(mapping.read(uint2(int3(int(_658 % _563.x), int(_658 / _563.x), 0).xy), 0).xy);
+                uint2 _576 = _618;
+                float4 _1427;
+                do
+                {
+                    bool _748 = (_566.y & 2147483648u) != 0u;
+                    bool _756 = ((_575.y & 33554432u) != 0u) && ((_566.y & 1073741824u) != 0u);
+                    float3 _765 = select(float3(float(_575.x >> uint(16)), float((_575.x >> uint(8)) & 255u), float(_575.x & 255u)) * float3(0.0039215688593685626983642578125), float3(0.0), bool3(_748 && (!_756)));
+                    if ((_575.y & 1073741824u) != 0u)
+                    {
+                        _576.x = (_566.x - 1u) - _576.x;
+                    }
+                    float3 _1424;
+                    if ((_575.y & 402653184u) != 0u)
+                    {
+                        uint _789 = (_576.y * _566.x) + _576.x;
+                        uint _803 = (((_575.y & 134217728u) != 0u) ? _575.x : (_575.y & 268435455u)) + (_789 >> uint(1));
+                        uint2 _729 = uint2(mapping.read(uint2(int3(int(_803 % _563.x), int(_803 / _563.x), 0).xy), 0).xy);
+                        float3 _1426;
+                        if ((!_748) || _756)
+                        {
+                            uint _818 = ((_789 & 1u) != 0u) ? _729.y : _729.x;
+                            _1426 = float3(float(_818 >> uint(16)), float((_818 >> uint(8)) & 255u), float(_818 & 255u)) * float3(0.0039215688593685626983642578125);
+                        }
+                        else
+                        {
+                            _1426 = _765;
+                        }
+                        if ((_575.y & 268435456u) != 0u)
+                        {
+                            _1427 = float4(_1426, 1.0);
+                            break;
+                        }
+                        _1424 = _1426;
+                    }
+                    else
+                    {
+                        _1424 = _765;
+                    }
+                    uint _839 = _575.y & 1048575u;
+                    int _842 = int(_839 % 384u);
+                    uint _1419;
+                    int _1420;
+                    if ((_575.y & 67108864u) != 0u)
+                    {
+                        uint _849 = (_575.y >> uint(20)) & 7u;
+                        _1420 = _842 + (((_849 % 2u) != 0u) ? 192 : (-192));
+                        _1419 = 1u + (_849 / 2u);
+                    }
+                    else
+                    {
+                        _1420 = _842;
+                        _1419 = (_575.y >> uint(20)) & 3u;
+                    }
+                    if (_1419 == 0u)
+                    {
+                        _1427 = float4(_1424, 1.0);
+                        break;
+                    }
+                    int _876 = int((_566.y >> (4u + (8u * (_1419 - 1u)))) & 255u);
+                    if ((_1420 < (-_876)) || (_1420 >= (384 + _876)))
+                    {
+                        _1427 = float4(_1424, 1.0);
+                        break;
+                    }
+                    int3 _899 = int3(_1420 + _876, int(_839 / 384u), 0);
+                    int3 _739 = _899;
+                    if ((_566.y & (1u << _1419)) != 0u)
+                    {
+                        float4 _931 = select(select(inkC.read(uint2(_899.xy), _739.z), inkB.read(uint2(_899.xy), _739.z), bool4(_1419 == 2u)), inkA.read(uint2(_899.xy), _739.z), bool4(_1419 == 1u));
+                        float4 _740 = _931;
+                        if (_740.w > 0.0)
+                        {
+                            _1427 = select(_931, float4(0.0, 0.0, 0.0, 1.0), bool4(_748 && ((_566.y & 1073741824u) == 0u)));
+                            break;
+                        }
+                    }
+                    int3 _958 = int3(int2((uint2(_899.xy) * uint2(_566.x)) + _576), 0);
+                    int3 _741 = _958;
+                    float4 _984 = select(select(c.read(uint2(_958.xy), _741.z), b.read(uint2(_958.xy), _741.z), bool4(_1419 == 2u)), a.read(uint2(_958.xy), _741.z), bool4(_1419 == 1u));
+                    float4 _742 = _984;
+                    _1427 = float4(_984.xyz + (_1424 * (1.0 - _742.w)), 1.0);
+                    break;
+                } while(false);
+                if (any(_1427.xyz > float3(0.0)))
+                {
+                    _1452 = _1427;
+                    _1434 = true;
+                    break;
+                }
+                _569 = uint2(mapping.read(uint2(int3(int(_656 % _563.x), int(_656 / _563.x), 0).xy), 0).xy);
+                _1418++;
+                continue;
+            }
+            else
+            {
+                _1452 = _1454;
+                _1434 = false;
+                break;
+            }
+        }
+        if (_1434)
+        {
+            _1451 = _1452;
+            break;
+        }
+        uint2 _582 = _569;
+        uint2 _583 = _618;
+        float4 _1450;
+        do
+        {
+            bool _1110 = (_566.y & 2147483648u) != 0u;
+            bool _1118 = ((_582.y & 33554432u) != 0u) && ((_566.y & 1073741824u) != 0u);
+            float3 _1127 = select(float3(float(_582.x >> uint(16)), float((_582.x >> uint(8)) & 255u), float(_582.x & 255u)) * float3(0.0039215688593685626983642578125), float3(0.0), bool3(_1110 && (!_1118)));
+            if ((_582.y & 1073741824u) != 0u)
+            {
+                _583.x = (_566.x - 1u) - _583.x;
+            }
+            float3 _1447;
+            if ((_582.y & 402653184u) != 0u)
+            {
+                uint _1151 = (_583.y * _566.x) + _583.x;
+                uint _1165 = (((_582.y & 134217728u) != 0u) ? _582.x : (_582.y & 268435455u)) + (_1151 >> uint(1));
+                uint2 _1091 = uint2(mapping.read(uint2(int3(int(_1165 % _563.x), int(_1165 / _563.x), 0).xy), 0).xy);
+                float3 _1449;
+                if ((!_1110) || _1118)
+                {
+                    uint _1180 = ((_1151 & 1u) != 0u) ? _1091.y : _1091.x;
+                    _1449 = float3(float(_1180 >> uint(16)), float((_1180 >> uint(8)) & 255u), float(_1180 & 255u)) * float3(0.0039215688593685626983642578125);
+                }
+                else
+                {
+                    _1449 = _1127;
+                }
+                if ((_582.y & 268435456u) != 0u)
+                {
+                    _1450 = float4(_1449, 1.0);
+                    break;
+                }
+                _1447 = _1449;
+            }
+            else
+            {
+                _1447 = _1127;
+            }
+            uint _1201 = _582.y & 1048575u;
+            int _1204 = int(_1201 % 384u);
+            uint _1442;
+            int _1443;
+            if ((_582.y & 67108864u) != 0u)
+            {
+                uint _1211 = (_582.y >> uint(20)) & 7u;
+                _1443 = _1204 + (((_1211 % 2u) != 0u) ? 192 : (-192));
+                _1442 = 1u + (_1211 / 2u);
+            }
+            else
+            {
+                _1443 = _1204;
+                _1442 = (_582.y >> uint(20)) & 3u;
+            }
+            if (_1442 == 0u)
+            {
+                _1450 = float4(_1447, 1.0);
+                break;
+            }
+            int _1238 = int((_566.y >> (4u + (8u * (_1442 - 1u)))) & 255u);
+            if ((_1443 < (-_1238)) || (_1443 >= (384 + _1238)))
+            {
+                _1450 = float4(_1447, 1.0);
+                break;
+            }
+            int3 _1261 = int3(_1443 + _1238, int(_1201 / 384u), 0);
+            int3 _1101 = _1261;
+            if ((_566.y & (1u << _1442)) != 0u)
+            {
+                float4 _1293 = select(select(inkC.read(uint2(_1261.xy), _1101.z), inkB.read(uint2(_1261.xy), _1101.z), bool4(_1442 == 2u)), inkA.read(uint2(_1261.xy), _1101.z), bool4(_1442 == 1u));
+                float4 _1102 = _1293;
+                if (_1102.w > 0.0)
+                {
+                    _1450 = select(_1293, float4(0.0, 0.0, 0.0, 1.0), bool4(_1110 && ((_566.y & 1073741824u) == 0u)));
+                    break;
+                }
+            }
+            int3 _1320 = int3(int2((uint2(_1261.xy) * uint2(_566.x)) + _583), 0);
+            int3 _1103 = _1320;
+            float4 _1346 = select(select(c.read(uint2(_1320.xy), _1103.z), b.read(uint2(_1320.xy), _1103.z), bool4(_1442 == 2u)), a.read(uint2(_1320.xy), _1103.z), bool4(_1442 == 1u));
+            float4 _1104 = _1346;
+            _1450 = float4(_1346.xyz + (_1447 * (1.0 - _1104.w)), 1.0);
+            break;
+        } while(false);
+        _1451 = _1450;
+        break;
+    } while(false);
+    out._entryPointOutput = _1451;
+    return out;
+}
+

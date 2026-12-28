@@ -4,8 +4,8 @@ Started 2026-12-20. Native T2K (Frogacuda's reconstruction, `src/t2k_runtime`, w
 bindings, save states, TEMPEST 2500) and native T3K build and play on the Mac (PR 1). Next: the launcher (PR 2, the
 Mac list = native T2K + T3K), then arcade Tempest (t81: the MAME libretro core built as a .dylib; done, below) and TxK's PS Vita
 version (the Vita3K core on Vulkan through MoltenVK; done, below). Not the emulated T2K, the TxK PC beta, Space
-Giraffe or T4K. T2K's Enhanced / Remaster are to move onto SDL_GPU (Metal on the Mac), as T3K's
-renderer already is; until then the Mac draws T2K's Original graphics. Lands upstream as small PRs. The Mac build is
+Giraffe or T4K. T2K's Enhanced / Remaster draw on SDL_GPU (Metal on the Mac) since stage 1 below, without
+the CRT and the feedback shaders yet. Lands upstream as small PRs. The Mac build is
 a personal, unsigned `.app`; no signing or notarization.
 
 ## Where it stands (probed 2026-12-20 on an M-series Mac, Apple clang, Homebrew SDL 3.4.22)
@@ -105,6 +105,23 @@ Game files as on Windows: the base game folder (e.g. PCSE00397, a NoNpDrm dump f
 .pkg in `game/`, and the firmware in `vita_firmware/`. An update-only folder (category gp, from ux0:patch) is refused.
 Checked: headless to level 1 (pictures, --wav); played by hand in a window (8BitDo Pro 3, tilt); the launcher's
 card and start (LAUNCHER_DRY_URL=1).
+
+## Enhanced / Remaster on SDL_GPU, stage 1 (2026-12-27, branch njm/macos-t2k-gpu, stacked on #47)
+
+`app/sdl_gpu/triangle_sdl_gpu.h` (TriangleSdlGpu): triangle_gpu.h ported method for method onto SDL GPU - pages,
+layers, text, erase, faces (MSAA resolved by the render pass), beams, photons, shots, blades, the ground plane, the
+scan and the TEMPEST 2500 light synth. Its HLSL is in `app/sdl_gpu/shaders` (copied from triangle_gpu.h's strings,
+bindings moved to SDL GPU's spaces); `python3 tools/build_t2k_gpu_shaders.py` (glslang + spirv-cross, both from
+Homebrew) writes the .spv, .msl and `shaders.h` (#embed). Work is recorded into one command buffer, submitted before
+the window's renderer shows a picture, after each scan and before a read-back.
+desktop_window.h (non-Windows): one SDL GPU device; the window's renderer is SDL_CreateGPURenderer on it, and a
+finished picture is shown by wrapping its texture (SDL_PROP_TEXTURE_CREATE_GPU_TEXTURE_POINTER), no copy.
+`T2KN_NO_GPU=1` = the old SDL renderer, Original only. collection_window.h: the CRT feeds (enhanced_crt, light
+trails) off on the Mac and polygon AA kept, as there is no CRT here yet.
+Not yet (each falls back as the game already allows): store_page (the game reads the page back instead), the
+feedback / menu warp compute shaders (feedback_gpu.h: Original title and Melt-O-Vision), the CRT filter.
+Checked: Remaster and Enhanced in play, live switches Remaster -> Enhanced -> Original -> Remaster, a state save and
+load, the title, a death zoom, TEMPEST 2500 (light synth under the web); pools steady (T2KN_POOL_LOG); ctest 6/6.
 
 ## Phases
 

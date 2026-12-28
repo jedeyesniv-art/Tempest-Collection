@@ -1,0 +1,40 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct PhotonTransform
+{
+    float2 extent;
+    float2 origin;
+    float horizontal;
+    float reach;
+};
+
+struct main0_out
+{
+    float2 _entryPointOutput_uv [[user(locn0)]];
+    float4 _entryPointOutput_colour [[user(locn1)]];
+    uint _entryPointOutput_region [[user(locn2)]];
+    float4 gl_Position [[position]];
+};
+
+struct main0_in
+{
+    float2 instance_centre [[attribute(0)]];
+    float instance_weight [[attribute(1)]];
+    uint instance_tint [[attribute(2)]];
+};
+
+vertex main0_out main0(main0_in in [[stage_in]], constant PhotonTransform& _41 [[buffer(0)]], uint gl_VertexIndex [[vertex_id]])
+{
+    main0_out out = {};
+    float2 _186 = float2(float(gl_VertexIndex & 1u), float(gl_VertexIndex >> uint(1)));
+    float _192 = (in.instance_weight < 0.0) ? 1.0 : _41.reach;
+    out.gl_Position = float4(((in.instance_centre + (((_186 * 2.0) - float2(1.0)) * (float2(_41.horizontal, 1.0) * ((4.0 * abs(in.instance_weight)) * _192)))) * _41.extent) + _41.origin, 0.0, 1.0);
+    out._entryPointOutput_uv = (float2(127.9994964599609375) + ((((_186 * 2.0) - float2(1.0)) * 127.9994964599609375) * _192)) + float2(0.0, float((in.instance_weight < 0.0) ? 256 : 0));
+    out._entryPointOutput_colour = float4(float(in.instance_tint >> uint(24)), float((in.instance_tint >> uint(16)) & 255u), float((in.instance_tint >> uint(8)) & 255u), float(in.instance_tint & 255u));
+    out._entryPointOutput_region = uint((in.instance_weight < 0.0) ? 3 : 0);
+    return out;
+}
+
