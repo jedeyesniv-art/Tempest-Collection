@@ -28,6 +28,9 @@ struct Job {
 void Start(Job* job, const std::filesystem::path& iso, const std::filesystem::path& nuz,
            const std::filesystem::path& sndfile_dll);
 
+// Whether libsndfile loads (the Mac app has none: Homebrew's, when installed).
+bool Available(const std::filesystem::path& sndfile_dll);
+
 // Hard links to the file (1 = only this name: deleting it frees its space).
 int LinkCount(const std::filesystem::path& file);
 

@@ -52,7 +52,11 @@ if(APPLE)
       src/lr_vulkan.cpp src/settings.cpp src/runlog.cpp src/menu.cpp src/pixfont.cpp src/controls.cpp src/pads.cpp)
     target_link_libraries(txk PRIVATE SDL3::SDL3-static)
     target_compile_definitions(txk PRIVATE _USE_MATH_DEFINES LR_VULKAN)
-    target_include_directories(txk PRIVATE "${VITA3K_SRC}/external/VulkanMemoryAllocator-Hpp/Vulkan-Headers/include")
+    # Vulkan's headers: the core's submodule, else Homebrew's vulkan-headers (the release job, with a cached core)
+    find_path(TXK_VULKAN_INCLUDE vulkan/vulkan.h
+      PATHS "${VITA3K_SRC}/external/VulkanMemoryAllocator-Hpp/Vulkan-Headers/include" /opt/homebrew/include /usr/local/include
+      NO_DEFAULT_PATH)
+    target_include_directories(txk PRIVATE "${TXK_VULKAN_INCLUDE}")
     set(TXK_CORE "${CMAKE_SOURCE_DIR}/build_vita3k/lib/vita3k_libretro.dylib")
     find_file(MOLTENVK_LIB libMoltenVK.dylib PATHS /opt/homebrew/lib /usr/local/lib NO_DEFAULT_PATH)
     add_custom_target(txk_runtime ALL

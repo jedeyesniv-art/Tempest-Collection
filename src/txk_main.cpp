@@ -61,6 +61,7 @@
 #include <string>
 #include <vector>
 
+#include "app_paths.h"
 #include "controls.h"
 #include "pads.h"
 #include "menu.h"
@@ -482,7 +483,7 @@ bool WriteWav(const std::string& path, const std::vector<int16_t>& s, uint32_t r
 // region: the core runs it with its licence, vita_pkg.h).
 std::string FindGame(const std::string& given) {
   if (!given.empty()) return given;
-  const fs::path base(SDL_GetBasePath());
+  const fs::path base = apppaths::Data();
   const std::vector<fs::path> dirs = {base, base / "game", base.parent_path().parent_path()};
   for (const fs::path& d : dirs) {
     std::error_code ec;
@@ -525,7 +526,7 @@ fs::path SystemDir(const fs::path& base) {
 
 // The firmware .pup files into system\vita3k\ under the names the core reads them by (hard links: no second copy).
 void PlaceFirmware(const fs::path& vita_dir) {
-  const fs::path base(SDL_GetBasePath());
+  const fs::path base = apppaths::Data();
   fs::path src;
   for (const fs::path& d : {base / "vita_firmware", base.parent_path().parent_path() / "vita_firmware"})
     if (fs::exists(d / "PSVUPDAT.PUP")) { src = d; break; }
@@ -851,7 +852,7 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
     return 1;
   }
-  const fs::path base(SDL_GetBasePath());
+  const fs::path base = apppaths::Data();   // userdata, system (app_paths.h)
   const fs::path udir = userdata.empty() ? base / "userdata" : fs::absolute(userdata);
   fs::create_directories(udir);
   if (from_launcher) runlog::Start(udir, "txk");   // no console: userdata\logs\txk.log
@@ -913,7 +914,7 @@ int main(int argc, char** argv) {
   SyncBoards(udir);   // (and VITA3K_NP_ONLINE: our branch's NP service state says ONLINE when signed in)
 
   std::string err;
-  if (!lr::Load((base / kCoreFile).string(), game, system_dir.string(), udir.string(), &err)) {
+  if (!lr::Load((apppaths::Programs() / kCoreFile).string(), game, system_dir.string(), udir.string(), &err)) {
     std::fprintf(stderr, "load: %s\n", err.c_str());
     if (!headless) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "TxK", err.c_str(), nullptr);
     return 1;

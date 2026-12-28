@@ -19,6 +19,7 @@
 #include "t3k_runtime/game/TempestControllerCalibration.h"
 #include "t3k_runtime/game/TempestRotaryCalibration.h"
 #include "t3k_runtime/native_collection_config.h"
+#include "app_paths.h"
 #include "pixfont.h"
 #include <cstdio>
 #include <cstring>
@@ -27,7 +28,7 @@ using namespace tempest_native;
 namespace fs=std::filesystem;
 std::string FindDisc(const std::string& given) {
   if (!given.empty()) return given;
-  fs::path base(SDL_GetBasePath());
+  fs::path base = apppaths::Data();
   std::vector<fs::path> dirs = {base, base / "game", fs::current_path(), fs::current_path() / "Nuance_067",
                                 base.parent_path().parent_path() / "Nuance_067"};
   // the compressed image (tools/t3k_compress.py) wins over an .iso / .mdf in the same folder
@@ -302,7 +303,7 @@ int run(const char* image,const std::string& scenario){bool check=!scenario.empt
 int main(int argc,char** argv){
     std::setvbuf(stdout,nullptr,_IONBF,0);
     if(!SDL_Init(SDL_INIT_VIDEO|SDL_INIT_AUDIO|SDL_INIT_GAMEPAD)){std::fprintf(stderr,"SDL: %s\n",SDL_GetError());return 1;}
-    collection.userdata=fs::path(SDL_GetBasePath())/"userdata";
+    collection.userdata=apppaths::Data()/"userdata";
     std::string disc,scenario;std::vector<std::pair<std::string,std::string>> overrides;
     for(int i=1;i<argc;++i){std::string arg=argv[i];
         if(arg=="--from-launcher")collection.fromLauncher=true;

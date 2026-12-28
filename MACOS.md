@@ -170,10 +170,21 @@ Enhanced's title Hi-Res vs Original; TEMPEST 2500 under CRT++; ctest 6/6.
   Jaguar keypad); MFi / DualSense / Xbox pads through SDL as on Windows.
 - Crash and hang reports: done (stage 2 below).
 
-### 3. The .app (PR 3)
-- `MACOSX_BUNDLE` target "Tempest 2000.app": Info.plist, an .icns built from the existing launcher art
-  (`iconutil`), minimum macOS 13. arm64 first; universal (x86_64 too) is a CMake switch if wanted.
-- Unsigned (ad-hoc `codesign -s -` so Apple Silicon runs it): Gatekeeper asks once, right-click Open.
+### 3. The .app (done 2026-12-28, branch njm/macos-app; issue #52)
+- `tools/package_macos.sh [version]` -> `dist/macos/TempestCollection-<version>-macOS.zip`: "Tempest Collection.app"
+  (launcher, t2k_native, t3k, t81, txk, both cores and Homebrew's MoltenVK in Contents/MacOS; art, sounds, icon and
+  licences/ in Contents/Resources) plus a README.txt. arm64, macOS 13.3+ (CMAKE_OSX_DEPLOYMENT_TARGET; the Vita3K
+  core's floor). Ad-hoc signed (`codesign -s -`), not notarized. Refuses game files, firmware, saves and settings,
+  and any program or core linking a library outside macOS. ~1 min with the cores built.
+- `src/app_paths.h`: Programs() / Resources() / Data(). In the .app the player's files (game/, userdata/, system/,
+  vita_firmware/) live in `~/Library/Application Support/Tempest Collection/` (made on first start), so replacing
+  the app keeps them; beside the programs everywhere else, as before. `TEMPEST_DATA=<folder>` moves them (tests).
+- `.github/workflows/macos-release.yml`: on `release: published`, runs the script with the tag on macos-15 and
+  `gh release upload --clobber` the zip (nothing else in the release changes). The cores are cached (keys: their
+  build scripts + patches; the cached files are the dylibs, licence texts and the Vita3K libretro headers txk
+  compiles against; Vulkan's headers then come from Homebrew's vulkan-headers).
+- Not in the .app: libsndfile (the launcher's T3K .iso -> .nuz compression, Homebrew's dylib pulls in five more):
+  T3K reads the .iso as it is.
 
 ### 4. Enhanced / Remaster on SDL_GPU (PRs 4+, the bulk of the work)
 - What moves: app/triangle_gpu.h (1463 lines, 12 inline HLSL programs: web triangles, glow, photons, shots,

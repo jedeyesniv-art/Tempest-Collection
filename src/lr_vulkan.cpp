@@ -1,5 +1,6 @@
 // lr_vulkan.cpp - see lr_vulkan.h.
 #include "lr_vulkan.h"
+#include "app_paths.h"
 
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h>
@@ -100,8 +101,7 @@ bool OpenLibrary(std::string* err) {
   if (gipa) return true;
   // Beside the program first (what a release ships), then the Vulkan loader / MoltenVK where the system or Homebrew
   // has them (development).
-  const char* base = SDL_GetBasePath();
-  const std::string here = std::string(base ? base : "") + "libMoltenVK.dylib";
+  const std::string here = (apppaths::Programs() / "libMoltenVK.dylib").string();
   for (const std::string& name : {here, std::string("libvulkan.1.dylib"), std::string("libMoltenVK.dylib"),
                                   std::string("/opt/homebrew/lib/libMoltenVK.dylib"),
                                   std::string("/usr/local/lib/libMoltenVK.dylib")}) {

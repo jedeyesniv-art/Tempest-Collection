@@ -150,7 +150,9 @@ VR when a VR headset's OpenXR runtime is set up).
   their own keyboard settings; Tempest 4000's are in its start-up window: hold Shift while it starts).
 - Steam Deck: runs through Proton (see below). Other Linux machines, including ARM handhelds (FEX), may work through
   Proton too, using Vulkan where Direct3D 12 isn't available (untested by us - reports welcome).
-- Mac: runs in CodeWeavers CrossOver 24 or later (see below).
+- Mac (Apple Silicon, macOS 13.3 or later): a native app with Tempest, Tempest 2000 / 2500, Tempest 3000 and TxK
+  (PS Vita), `TempestCollection-<version>-macOS.zip` on each release (see below). Space Giraffe, Tempest 4000 and the
+  TxK PC beta run in CodeWeavers CrossOver 24 or later with the Windows release.
 
 ### Installing
 
@@ -163,6 +165,12 @@ VR when a VR headset's OpenXR runtime is set up).
 `TempestCollection.exe` to Steam as a non-Steam game and force Proton (Properties > Compatibility). In the launcher, Y
 puts the library art in place. Space Giraffe and Tempest 4000 need a one-time Steam launch option each; the launcher
 shows the exact line to paste when it is missing.
+
+**Mac (native app):** unzip `TempestCollection-<version>-macOS.zip` and drag `Tempest Collection.app` to
+Applications. The app is not signed by Apple, so macOS stops it the first time: open System Settings > Privacy &
+Security and click "Open Anyway" (on older macOS, right-click the app and choose Open). Game files go in
+`~/Library/Application Support/Tempest Collection/game/` (the app makes the folder on its first start; the TxK
+firmware in `vita_firmware/` beside it), and settings and saves stay there when you replace the app.
 
 **Mac (CrossOver):** unzip, put your game files in `game`, then double-click `Install in CrossOver.tie` (CrossOver
 shows it as "Untrusted" because it is not from CodeWeavers' own list) and choose the unzipped `TempestCollection`

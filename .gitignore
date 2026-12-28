@@ -13,6 +13,7 @@ third_party/SDL/
 reference/
 build/
 build-mac/
+build-mac-release/
 dist/
 logs/
 userdata/

@@ -49,6 +49,7 @@ extern char** environ;   // (posix_spawn passes ours on)
 #include <vector>
 
 #include "launcher_sound.h"
+#include "app_paths.h"
 #include "launcher_view.h"
 #include "menu.h"
 #include "steam_shortcut.h"
@@ -836,7 +837,7 @@ std::vector<Game> MakeGames(const fs::path& base) {
   };
   const bool txk_pc_there = !FindTxkPc(base).empty();
   for (auto& x : g) {
-    if (std::strcmp(x.id, "t2k") == 0 && fs::exists(base / ("t2k_native" EXE))) {   // (without it: the Jaguar version)
+    if (std::strcmp(x.id, "t2k") == 0 && fs::exists(apppaths::Programs() / ("t2k_native" EXE))) {   // (without it: the Jaguar version)
       const std::string v = T2kVersion();
       x.variant = v == "t2500" ? "TEMPEST 2500" : v == "native" ? "NATIVE" : "JAGUAR";
       if (v != "jaguar") {
@@ -890,7 +891,7 @@ std::vector<Game> MakeGames(const fs::path& base) {
       }
     }
     if (x.kind == Kind::NotYet) x.status = "coming later";
-    else if (x.kind == Kind::Program && !fs::exists(base / x.target)) x.status = std::string(x.target) + " not found";
+    else if (x.kind == Kind::Program && !fs::exists(apppaths::Programs() / x.target)) x.status = std::string(x.target) + " not found";
     else if (x.kind == Kind::Program) {
       std::string status = "game files needed";
       // (keeps help set above, e.g. TEMPEST 2500's VirtualLightMachine.jag, when the game's own files are all there)
@@ -1306,7 +1307,7 @@ int main(int argc, char** argv) {
     t3kc::Job job;
     const uint64_t t0 = SDL_GetTicks();
     t3kc::Start(&job, iso, fs::path(iso).replace_extension(".nuz"),
-                fs::path(SDL_GetBasePath()) / "libsndfile_x64.dll");
+                apppaths::Programs() / "libsndfile_x64.dll");
     while (job.phase != 3) SDL_Delay(100);
     job.worker.join();
     std::fprintf(stderr, "compress test: %s in %.1f s %s\n", job.ok ? "ok" : "FAILED", (SDL_GetTicks() - t0) / 1000.0,
@@ -1322,7 +1323,8 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
     return 1;
   }
-  const fs::path base(SDL_GetBasePath());
+  const fs::path base = apppaths::Data();   // game files, userdata (app_paths.h; the programs' own folder on Windows)
+  const fs::path progs = apppaths::Programs(), res = apppaths::Resources();
   const fs::path udir = base / "userdata";
   fs::create_directories(udir);
   settings::SetDefaultText(kDefaults);
@@ -1339,7 +1341,7 @@ int main(int argc, char** argv) {
   if (settings::Num("fullscreen", 1) != 0) SDL_SetWindowFullscreen(win, true);
 
   // the art: art\ next to the program (the play folder), else the repo's art\panels (build\tempest.exe)
-  const fs::path art = fs::exists(base / "art") ? base / "art" : base / ".." / "art" / "panels";
+  const fs::path art = fs::exists(res / "art") ? res / "art" : res / ".." / "art" / "panels";
   lview::Init(ren, art);
   std::vector<Game> games;
   int sel = 0;
@@ -1359,7 +1361,7 @@ int main(int argc, char** argv) {
   reload_games();
   // the stings: each game's lane click on selecting it, its death on starting it (sounds\ or the repo's art\sounds)
   {
-    const fs::path snd = fs::exists(base / "sounds") ? base / "sounds" : base / ".." / "art" / "sounds";
+    const fs::path snd = fs::exists(res / "sounds") ? res / "sounds" : res / ".." / "art" / "sounds";
     std::vector<std::string> ids;
     for (const Game& g : MakeGames(base)) ids.push_back(g.id);   // (every game: hidden ones may come back)
     const int n = lsound::Init(snd, ids);
@@ -1587,13 +1589,13 @@ int main(int argc, char** argv) {
     }
 #endif
     if (std::getenv("LAUNCHER_DRY_URL")) {   // tests: don't really start it (2026-12-08: one started t2k_native.exe)
-      std::fprintf(stderr, "launcher: would run %s --from-launcher%ls\n", PathUtf8(base / g.target).c_str(), g.args.c_str());
+      std::fprintf(stderr, "launcher: would run %s --from-launcher%ls\n", PathUtf8(progs / g.target).c_str(), g.args.c_str());
       return;
     }
     // The launcher stays underneath the game: draw "Starting ..." first (a black screen while the game loads).
     starting = std::string("STARTING ") + g.title + "...";
     draw_starting();
-    child = StartProgram(base / g.target, g.args);
+    child = StartProgram(progs / g.target, g.args);
     if (!child) {
       starting.clear();
       message = std::string("could not start ") + g.target;
@@ -1608,7 +1610,7 @@ int main(int argc, char** argv) {
   GetModuleFileNameW(nullptr, self_buf, MAX_PATH);
   const fs::path self_exe(self_buf);
 #else
-  const fs::path self_exe = base / "tempest";   // (no Steam shortcut on macOS: SteamRoots() is empty)
+  const fs::path self_exe = progs / "tempest";   // (no Steam shortcut on macOS: SteamRoots() is empty)
 #endif
   // ---- MORE LLAMASOFT: the list (A on its panel), A on a row opens the page ----
   bool more_open = false;
@@ -1633,7 +1635,7 @@ int main(int argc, char** argv) {
     else if (!SDL_OpenURL(url.c_str())) { more_msg = "could not open " + url; return; }
     more_msg = m.app ? "opening the Steam page..." : "opening the project page...";
   };
-  const fs::path steam_art = fs::exists(base / "steam_art") ? base / "steam_art" : base / ".." / "art" / "steam";
+  const fs::path steam_art = fs::exists(res / "steam_art") ? res / "steam_art" : res / ".." / "art" / "steam";
   steamsc::Shortcut shortcut;
   uint64_t steam_confirm_until = 0;   // "press Y again" (Steam is running and has to close)
   auto refresh_steam = [&] {
@@ -1744,7 +1746,9 @@ int main(int argc, char** argv) {
   auto disc_question = [&](int i) {   // true: a question is up (the game starts after it)
     if (std::strcmp(games[i].id, "t3k") != 0) return false;
     look_at_disc();
-    if (disc_iso && !disc_nuz && settings::Num("t3k_offer_compress", 1) != 0) ask = Ask::Compress;
+    if (disc_iso && !disc_nuz && settings::Num("t3k_offer_compress", 1) != 0 &&
+        t3kc::Available(progs / "libsndfile_x64.dll"))
+      ask = Ask::Compress;
     else if (disc_iso && disc_nuz && settings::Num("t3k_offer_delete", 1) != 0) ask = Ask::Delete;
     else return false;
     ask_game = i;
@@ -1761,7 +1765,7 @@ int main(int argc, char** argv) {
     if (ask == Ask::Compress) {
       if (yes) {
         job = std::make_unique<t3kc::Job>();
-        t3kc::Start(job.get(), disc.iso, disc.nuz, base / "libsndfile_x64.dll");
+        t3kc::Start(job.get(), disc.iso, disc.nuz, progs / "libsndfile_x64.dll");
         ask = Ask::Compressing;
       } else {
         ask = Ask::None;
