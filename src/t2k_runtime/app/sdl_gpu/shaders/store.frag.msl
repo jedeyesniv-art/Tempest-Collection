@@ -1,0 +1,24 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct Window
+{
+    int4 offset;
+};
+
+struct main0_out
+{
+    float4 _entryPointOutput [[color(0)]];
+};
+
+fragment main0_out main0(constant Window& _29 [[buffer(0)]], texture2d<uint> tex [[texture(0)]], float4 gl_FragCoord [[position]])
+{
+    main0_out out = {};
+    uint4 _116 = tex.read(uint2(int3(int2(gl_FragCoord.xy) + _29.offset.xy, 0).xy), 0);
+    uint _117 = _116.x;
+    out._entryPointOutput = float4(float3(float(_117 >> uint(16)), float((_117 >> uint(8)) & 255u), float(_117 & 255u)) * float3(0.0039215688593685626983642578125), 1.0);
+    return out;
+}
+

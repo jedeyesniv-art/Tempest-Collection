@@ -1,0 +1,51 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct Control
+{
+    float gain;
+    float curvature;
+};
+
+struct main0_out
+{
+    float4 _entryPointOutput [[color(0)]];
+};
+
+struct main0_in
+{
+    float2 uv [[user(locn1)]];
+};
+
+fragment main0_out main0(main0_in in [[stage_in]], constant Control& _42 [[buffer(0)]], texture2d<float> tube [[texture(0)]], texture2d<float> light [[texture(1)]], texture2d<float> history [[texture(2)]], texture2d<float> ink [[texture(3)]], texture2d<float> webHistory [[texture(4)]], texture2d<float> starHistory [[texture(5)]], sampler s [[sampler(0)]])
+{
+    main0_out out = {};
+    float4 _303;
+    do
+    {
+        float4 _204 = tube.sample(s, in.uv);
+        float3 _205 = _204.xyz;
+        float2 _208 = in.uv - float2(0.5);
+        float2 _221 = float2(0.5) + (_208 * (1.0 + ((_42.curvature * 2.0) * (dot(_208, _208) - 0.25))));
+        if (any(_221 < float2(0.0)) || any(_221 > float2(1.0)))
+        {
+            _303 = float4(_204.xyz, 1.0);
+            break;
+        }
+        float3 _241 = light.sample(s, _221).xyz;
+        float3 _277 = _241 + (fast::max(float3(0.0), ((history.sample(s, _221).xyz + webHistory.sample(s, _221).xyz) + starHistory.sample(s, _221).xyz) - fast::max(_241, ink.sample(s, _221).xyz)) * _42.gain);
+        float3 _196 = _277;
+        float _279 = _196.x;
+        float _281 = _196.y;
+        float _283 = _196.z;
+        float3 _289 = _277 / float3(fast::max(1.0, fast::max(_279, fast::max(_281, _283))));
+        _196 = _289;
+        _303 = float4(_205 + (_289 * (float3(1.0) - _205)), 1.0);
+        break;
+    } while(false);
+    out._entryPointOutput = _303;
+    return out;
+}
+

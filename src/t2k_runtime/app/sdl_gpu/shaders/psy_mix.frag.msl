@@ -1,0 +1,34 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct Params
+{
+    float4 _mix;
+};
+
+struct main0_out
+{
+    float4 _entryPointOutput_o_color [[color(0)]];
+};
+
+struct main0_in
+{
+    float2 input_v_uv [[user(locn1)]];
+};
+
+fragment main0_out main0(main0_in in [[stage_in]], constant Params& _57 [[buffer(0)]], texture2d<float> u_texture [[texture(0)]], texture2d<float> u_picture [[texture(1)]], sampler u_sampler [[sampler(0)]], sampler u_picture_sampler [[sampler(1)]])
+{
+    main0_out out = {};
+    float3 _218 = u_picture.sample(u_picture_sampler, in.input_v_uv, level(0.0)).xyz;
+    float3 _201 = _218;
+    float _231 = _57._mix.y * 0.25;
+    float _353 = _57._mix.y * 0.5;
+    float _383 = _57._mix.y * 0.75;
+    float3 _430 = ((((_218 * 0.20000000298023223876953125) + ((u_picture.sample(u_picture_sampler, (in.input_v_uv + float2(_231, 0.0)), level(0.0)).xyz + u_picture.sample(u_picture_sampler, (in.input_v_uv - float2(_231, 0.0)), level(0.0)).xyz) * 0.100000001490116119384765625)) + ((u_picture.sample(u_picture_sampler, (in.input_v_uv + float2(_353, 0.0)), level(0.0)).xyz + u_picture.sample(u_picture_sampler, (in.input_v_uv - float2(_353, 0.0)), level(0.0)).xyz) * 0.100000001490116119384765625)) + ((u_picture.sample(u_picture_sampler, (in.input_v_uv + float2(_383, 0.0)), level(0.0)).xyz + u_picture.sample(u_picture_sampler, (in.input_v_uv - float2(_383, 0.0)), level(0.0)).xyz) * 0.100000001490116119384765625)) + ((u_picture.sample(u_picture_sampler, (in.input_v_uv + float2(_57._mix.y, 0.0)), level(0.0)).xyz + u_picture.sample(u_picture_sampler, (in.input_v_uv - float2(_57._mix.y, 0.0)), level(0.0)).xyz) * 0.100000001490116119384765625);
+    float3 _296 = (u_texture.sample(u_sampler, in.input_v_uv, level(0.0)).xyz * _57._mix.x) * (1.0 - (smoothstep(0.039999999105930328369140625, 0.300000011920928955078125, fast::max(_201.x, fast::max(_201.y, _201.z))) * _57._mix.z));
+    out._entryPointOutput_o_color = float4((float3(1.0) - ((float3(1.0) - fast::clamp(fast::max(_218, float3(dot(_218, float3(0.300000011920928955078125, 0.589999973773956298828125, 0.10999999940395355224609375))) + ((_430 - float3(dot(_430, float3(0.300000011920928955078125, 0.589999973773956298828125, 0.10999999940395355224609375)))) * 1.5)), float3(0.0), float3(1.0))) * (float3(1.0) - fast::clamp(_296, float3(0.0), float3(1.0))))) + (fast::max(_296 - float3(1.0), float3(0.0)) * 0.5), 1.0);
+    return out;
+}
+

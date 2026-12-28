@@ -1,0 +1,23 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct main0_out
+{
+    float4 _entryPointOutput_o_color [[color(0)]];
+};
+
+struct main0_in
+{
+    float2 input_v_uv [[user(locn1)]];
+};
+
+fragment main0_out main0(main0_in in [[stage_in]], texture2d<float> u_texture [[texture(0)]], sampler u_sampler [[sampler(0)]])
+{
+    main0_out out = {};
+    float3 _88 = u_texture.sample(u_sampler, in.input_v_uv).xyz;
+    out._entryPointOutput_o_color = float4((_88 * _88) * (float3(0.800000011920928955078125) + (_88 * 0.20000000298023223876953125)), 1.0);
+    return out;
+}
+

@@ -1,0 +1,22 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct main0_out
+{
+    float4 _entryPointOutput [[color(0)]];
+};
+
+struct main0_in
+{
+    float2 uv [[user(locn1)]];
+};
+
+fragment main0_out main0(main0_in in [[stage_in]], texture2d<float> full [[texture(0)]], texture2d<float> base [[texture(1)]], sampler s [[sampler(0)]])
+{
+    main0_out out = {};
+    out._entryPointOutput = float4(fast::max(float3(0.0), full.sample(s, in.uv).xyz - base.sample(s, in.uv).xyz), 1.0);
+    return out;
+}
+

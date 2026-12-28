@@ -1,0 +1,30 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct Params
+{
+    float4 src;
+    float4 dst;
+    float4 beam;
+    float4 glow;
+    float4 shape;
+    float4 colour;
+};
+
+struct main0_out
+{
+    float4 _entryPointOutput [[color(0)]];
+};
+
+fragment main0_out main0(constant Params& _61 [[buffer(0)]], texture2d<float> u_texture [[texture(0)]], sampler u_sampler [[sampler(0)]], float4 gl_FragCoord [[position]])
+{
+    main0_out out = {};
+    uint2 _128 = uint2(u_texture.get_width(), u_texture.get_height());
+    float _146 = gl_FragCoord.x / float(_128.x);
+    float _149 = floor(gl_FragCoord.y);
+    out._entryPointOutput = float4((u_texture.sample(u_sampler, float2(_146, (_149 + 0.25) * _61.src.w), level(0.0)).xyz + u_texture.sample(u_sampler, float2(_146, (_149 + 0.75) * _61.src.w), level(0.0)).xyz) * 0.5, 1.0);
+    return out;
+}
+

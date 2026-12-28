@@ -7,8 +7,7 @@
 // - Multisampled faces are resolved by the render pass (SDL GPU can't read a multisampled texture in a shader); the
 //   resolve averages the samples as triangle_gpu.h's copy shader did.
 // - Areas are wiped by drawing black into them (triangle_gpu.h's erase_by_drawing) where Direct3D used ClearView.
-// Not here yet: pictures stored back from the feedback shader (store_page: the game reads them back instead) and the
-// layered CRT feeds (Enhanced CRT++ / Remaster light trails), which wait for the CRT on SDL GPU.
+// The feedback shaders (feedback_sdl_gpu.h) and the CRT (crt_sdl_gpu.h) share this file's work queue.
 #ifndef _WIN32
 #include "photon_field.h"
 #include "render_profile.h"
@@ -31,6 +30,33 @@
 #include <vector>
 
 namespace t2k_desktop {
+// The shaders built by tools/build_t2k_gpu_shaders.py, by name ("scan.frag", "crt.vert", "fb_menu.comp").
+inline const t2k_gpu_shaders::Code& gpu_code(const char* name){
+    for(const auto& code:t2k_gpu_shaders::kAll)if(std::strcmp(code.name,name)==0)return code;
+    throw std::logic_error(std::string("no shader ")+name);
+}
+inline SDL_GPUShader* create_gpu_shader(SDL_GPUDevice* device,const char* name){
+    const auto& code=gpu_code(name);
+    SDL_GPUShaderCreateInfo info{};
+    info.code=code.msl;info.code_size=code.msl_size;info.entrypoint="main0";
+    info.format=SDL_GPU_SHADERFORMAT_MSL;
+    info.stage=code.fragment?SDL_GPU_SHADERSTAGE_FRAGMENT:SDL_GPU_SHADERSTAGE_VERTEX;
+    info.num_samplers=code.samplers;info.num_uniform_buffers=code.uniforms;
+    auto* made=SDL_CreateGPUShader(device,&info);
+    if(!made)throw std::runtime_error(std::string("shader ")+name+": "+SDL_GetError());
+    return made;
+}
+// A compute program: its inputs as sampler slots, its result as a read-write storage texture (8 x 8 threads).
+inline SDL_GPUComputePipeline* create_gpu_compute(SDL_GPUDevice* device,const char* name){
+    const auto& code=gpu_code(name);
+    SDL_GPUComputePipelineCreateInfo info{};
+    info.code=code.msl;info.code_size=code.msl_size;info.entrypoint="main0";info.format=SDL_GPU_SHADERFORMAT_MSL;
+    info.num_samplers=code.samplers;info.num_readwrite_storage_textures=code.storage;info.num_uniform_buffers=code.uniforms;
+    info.threadcount_x=info.threadcount_y=8;info.threadcount_z=1;
+    auto* made=SDL_CreateGPUComputePipeline(device,&info);
+    if(!made)throw std::runtime_error(std::string("compute ")+name+": "+SDL_GetError());
+    return made;
+}
 // The command buffer being recorded, and its open pass.
 class GpuWork {
 public:
@@ -65,6 +91,14 @@ public:
         return render_;
     }
     void end(){end_render();end_copy();}
+    // A compute pass writing `target` (kept as it is: the program may read it too); the caller ends it.
+    SDL_GPUComputePass* compute(SDL_GPUTexture* target){
+        end();
+        SDL_GPUStorageTextureReadWriteBinding binding{};binding.texture=target;
+        auto* pass=SDL_BeginGPUComputePass(command(),&binding,1,nullptr,0);
+        if(!pass)throw std::runtime_error(SDL_GetError());
+        return pass;
+    }
     // Out to the GPU (the screen's own work, submitted after, runs after it).
     void submit(){
         end();
@@ -180,11 +214,20 @@ struct GpuTexture {
     }
 };
 
+// A texture and its size, as the CRT reads it (crt_sdl_gpu.h, desktop_window.h gpu_source).
+struct GpuImage {SDL_GPUTexture* texture=nullptr;unsigned width=0,height=0;};
+
 // A finished picture (scan_pages): shown by the window without a copy (desktop_window.h), read back for the CPU paths.
 struct SdlGpuPicture final:tempest2000::RasterPicture {
     std::shared_ptr<GpuWork> work;
     GpuTexture texture,vlm_under;
     unsigned width=0,height=0;
+    bool packed=false;   // a feedback result: R32_UINT 0x00RRGGBB (store_page), not a picture to show
+    // (the CRT's feeds, triangle_gpu.h's D3dPicture) the light pages' picture at their scale; Enhanced's layered CRT++:
+    // the raster, web and star layers
+    GpuTexture light,raster,web,star;
+    unsigned light_width=0,light_height=0;
+    bool has_light_feed=false,has_raster=false;
     SDL_Texture* view=nullptr;   // the window's renderer's texture on `texture` (desktop_window.h display_view)
     void drop_view(){if(view)SDL_DestroyTexture(view);view=nullptr;}
     void download(std::vector<uint32_t>& rgb)const override{
@@ -217,18 +260,7 @@ private:
     std::map<std::string,SDL_GPUShader*> shaders_;
     SDL_GPUShader* shader(const char* name){
         if(auto found=shaders_.find(name);found!=shaders_.end())return found->second;
-        for(const auto& code:t2k_gpu_shaders::kAll){
-            if(std::strcmp(code.name,name)!=0)continue;
-            SDL_GPUShaderCreateInfo info{};
-            info.code=code.msl;info.code_size=code.msl_size;info.entrypoint="main0";
-            info.format=SDL_GPU_SHADERFORMAT_MSL;
-            info.stage=code.fragment?SDL_GPU_SHADERSTAGE_FRAGMENT:SDL_GPU_SHADERSTAGE_VERTEX;
-            info.num_samplers=code.samplers;info.num_uniform_buffers=code.uniforms;
-            auto* made=SDL_CreateGPUShader(device_,&info);
-            if(!made)throw std::runtime_error(std::string("shader ")+name+": "+SDL_GetError());
-            return shaders_[name]=made;
-        }
-        throw std::logic_error(std::string("no shader ")+name);
+        return shaders_[name]=create_gpu_shader(device_,name);
     }
     enum class Blend {none,additive,emissive};
     enum class Layout {none,triangle,glow,photon};
@@ -584,7 +616,8 @@ public:
             if(!blank_.create(work_,1,1,kPageFormat,SDL_GPU_TEXTUREUSAGE_SAMPLER))return false;
             const uint32_t zero=0;work_->upload(blank_.texture,&zero,4,0,0,1,1);
             ready_=init_glow();
-            for(const auto& code:t2k_gpu_shaders::kAll)shader(code.name);   // every shader ready before the first picture
+            for(const auto& code:t2k_gpu_shaders::kAll)   // every shader of ours ready before the first picture
+                if(!code.compute && std::strncmp(code.name,"crt",3)!=0 && std::strncmp(code.name,"psy",3)!=0)shader(code.name);
             work_->submit();
         }catch(const std::exception& e){
             SDL_Log("SDL GPU renderer unavailable (%s). Using Original graphics.",e.what());ready_=false;
@@ -610,6 +643,37 @@ public:
     }
     // Recorded work out to the GPU before the window's renderer draws with its pictures.
     void submit(){if(device_)work_->submit();}
+    const std::shared_ptr<GpuWork>& work()const{return work_;}
+    // (store_page) a feedback result (packed 0x00RRGGBB) into a page, as triangle_gpu.h
+    bool store_page(tempest2000::RasterPage& raw,const tempest2000::RasterPicture& source,unsigned w,unsigned h,unsigned source_x=0)override{
+        GPU_TIME(special);
+        const auto* image=dynamic_cast<const SdlGpuPicture*>(&source);
+        if(!image || !image->packed)return false;
+        auto& page=static_cast<Page&>(raw);page.flatten_text();
+        if(materials.enhanced_crt && page.raster && !store_page(*page.raster,source,w,h,source_x))return false;
+        const unsigned inset=page.padding*page.scale;
+        page.wide_ink=inset && source_x>=inset;
+        w+=2*inset;
+        {
+            auto* pass=work_->pass(page.target.texture.texture);
+            view(pass,0,0,float(w),float(h),page.target.width,page.target.height);
+            SDL_BindGPUGraphicsPipeline(pass,pipeline("fullscreen.vert","store.frag",Blend::none));
+            const int offset[4]={int(source_x)-int(inset)};
+            SDL_PushGPUFragmentUniformData(work_->command(),0,offset,sizeof(offset));
+            bind(pass,{image->texture.texture});
+            SDL_DrawGPUPrimitives(pass,3,1,0,0);
+        }
+        // Copied framebuffer history replaces these pixels without emitting new light.
+        const Rect replaced{0,0,int(w),int(h)};
+        if(page.web)erase_by_drawing(page.web->target,std::span(&replaced,1));
+        if(page.starfield)erase_by_drawing(page.starfield->target,std::span(&replaced,1));
+        if(page.lights){
+            const unsigned ls=page.lights->scale,s=page.scale;   // (collection) its own scale
+            const Rect light{0,0,int((w*ls+s-1)/s),int((h*ls+s-1)/s)};
+            erase_by_drawing(page.lights->target,std::span(&light,1));
+        }
+        page.bottom=std::max(page.bottom,h);return true;
+    }
     std::shared_ptr<tempest2000::RasterPage> create_page(unsigned scale)override{
         return create_viewport_page(scale,0);
     }
@@ -656,7 +720,7 @@ public:
         if(picture->width!=width || picture->height!=height){
             picture->drop_view();
             if(!picture->texture.create(work_,width,height,kPageFormat,kTargetUsage))return {};
-            picture->vlm_under.reset();
+            for(auto* t:{&picture->vlm_under,&picture->light,&picture->raster,&picture->web,&picture->star})t->reset();
             picture->width=width;picture->height=height;
         }
         std::array<SDL_GPUTexture*,7> slots{map_texture_.texture};
@@ -664,14 +728,53 @@ public:
             auto* page=static_cast<Page*>(layers[i]);slots[i+1]=page->target.texture.texture;
             if(page->ink)slots[i+4]=page->ink->texture.texture;
         }
-        {
-            auto* pass=work_->pass(picture->texture.texture);
-            view(pass,0,0,float(width),float(height),width,height);
+        const auto scan_into=[&](SDL_GPUTexture* target,unsigned tw,unsigned th){
+            auto* pass=work_->pass(target);
+            view(pass,0,0,float(tw),float(th),tw,th);
             SDL_BindGPUGraphicsPipeline(pass,pipeline("fullscreen.vert","scan.frag",Blend::none));
             bind(pass,{slots[0],slots[1],slots[2],slots[3],slots[4],slots[5],slots[6]});
             SDL_DrawGPUPrimitives(pass,3,1,0,0);
-        }
+        };
+        scan_into(picture->texture.texture,width,height);
         if(!draw_vlm(*picture))return {};
+        // (triangle_gpu.h) the CRT's feeds: the same scan over the pages' layers
+        const auto meta=[&](unsigned a,unsigned b){const unsigned m[2]={a,b};work_->upload(map_texture_.texture,m,8,0,map_h_-1,1,1);};
+        picture->has_raster=materials.enhanced_crt;
+        if(materials.enhanced_crt){
+            if(!picture->raster && !picture->raster.create(work_,width,height,kPageFormat,kTargetUsage))return {};
+            for(unsigned i=0;i<3;++i){
+                auto* page=static_cast<Page*>(layers[i]);
+                if(page && page->raster)slots[i+1]=page->raster->target.texture.texture;
+            }
+            scan_into(picture->raster.texture,width,height);
+        }
+        picture->has_light_feed=materials.light_trails || materials.enhanced_crt;
+        if(picture->has_light_feed){
+            // (collection) the light picture at the light pages' scale (light_scale)
+            const unsigned ls=light_scale(scale),lw=w*ls,lh=h*ls;
+            if(picture->light_width!=lw || picture->light_height!=lh)picture->light.reset();
+            if(!picture->light && !picture->light.create(work_,lw,lh,kPageFormat,kTargetUsage))return {};
+            picture->light_width=lw;picture->light_height=lh;
+            for(unsigned i=0;i<3;++i){
+                auto* page=static_cast<Page*>(layers[i]);
+                slots[i+1]=page && page->lights?page->lights->target.texture.texture:nullptr;
+            }
+            meta(ls,ink_pages|(materials.enhanced_crt?0xc0000000u:0x80000000u));
+            scan_into(picture->light.texture,lw,lh);
+        }
+        if(materials.enhanced_crt){
+            const auto scan_feed=[&](std::shared_ptr<Page> Page::*member,GpuTexture& texture){
+                if(!texture && !texture.create(work_,width,height,kPageFormat,kTargetUsage))return false;
+                for(unsigned i=0;i<3;++i){
+                    auto* page=static_cast<Page*>(layers[i]);
+                    slots[i+1]=page && (page->*member)?(page->*member)->target.texture.texture:nullptr;
+                }
+                meta(scale,ink_pages|0x80000000u);
+                scan_into(texture.texture,width,height);
+                return true;
+            };
+            if(!scan_feed(&Page::web,picture->web) || !scan_feed(&Page::starfield,picture->star))return {};
+        }
         work_->submit();
         return picture;
     }

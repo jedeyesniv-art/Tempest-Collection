@@ -1,0 +1,74 @@
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+template <typename ImageT>
+void spvImageFence(ImageT img) { img.fence(); }
+
+struct Params
+{
+    int2 origin;
+    uint2 end;
+    float2 topLeft;
+    float2 spacing;
+    uint2 logoSize;
+};
+
+kernel void main0(constant Params& _45 [[buffer(0)]], texture2d<uint> logo [[texture(0)]], texture2d<uint, access::read_write> image [[texture(1)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]])
+{
+    do
+    {
+        uint2 _266 = uint2(_45.origin) + gl_GlobalInvocationID.xy;
+        if (any(_266 >= _45.end))
+        {
+            break;
+        }
+        float2 _285 = (((float2(_266) + float2(0.5)) - _45.topLeft) / _45.spacing) - float2(0.5);
+        int2 _288 = int2(floor(_285));
+        float2 _247 = fract(_285);
+        float3 _427;
+        float _428;
+        _428 = 0.0;
+        _427 = float3(0.0);
+        float3 _431;
+        float _432;
+        for (int _426 = 0; _426 < 2; _428 = _432, _427 = _431, _426++)
+        {
+            _432 = _428;
+            _431 = _427;
+            float3 _435;
+            float _436;
+            for (int _429 = 0; _429 < 2; _432 = _436, _431 = _435, _429++)
+            {
+                int2 _305 = _288 + int2(_429, _426);
+                if (any(_305 < int2(0)) || any(_305 >= int2(_45.logoSize)))
+                {
+                    _436 = _432;
+                    _435 = _431;
+                    continue;
+                }
+                uint4 _329 = logo.read(uint2(int3(_305, 0).xy), 0);
+                uint _330 = _329.x;
+                if (_330 == 0u)
+                {
+                    _436 = _432;
+                    _435 = _431;
+                    continue;
+                }
+                float _352 = ((_429 != int(0u)) ? _247.x : (1.0 - _247.x)) * ((_426 != int(0u)) ? _247.y : (1.0 - _247.y));
+                _436 = _432 + _352;
+                _435 = _431 + (float3(float((_330 >> uint(16)) & 255u), float((_330 >> uint(8)) & 255u), float(_330 & 255u)) * _352);
+            }
+        }
+        spvImageFence(image);
+        uint4 _375 = image.read(uint2(_266));
+        uint _376 = _375.x;
+        uint3 _256 = uint3(floor((_427 + (float3(float((_376 >> uint(16)) & 255u), float((_376 >> uint(8)) & 255u), float(_376 & 255u)) * (1.0 - _428))) + float3(0.5)));
+        image.write(uint4(((_256.x << uint(16)) | (_256.y << uint(8))) | _256.z), uint2(_266));
+        break;
+    } while(false);
+}
+

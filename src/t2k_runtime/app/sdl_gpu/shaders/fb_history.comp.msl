@@ -1,0 +1,399 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct Transform
+{
+    float2 rotationScale;
+    float2 shift;
+    uint2 size;
+    float fade;
+    uint cellScale;
+    int2 origin16;
+    int2 column16;
+    int2 row16;
+    float phase;
+    float unused;
+};
+
+kernel void main0(constant Transform& _191 [[buffer(0)]], texture2d<float> historyTexture [[texture(0)]], texture2d<float> priorTexture [[texture(1)]], texture2d<uint, access::write> result [[texture(2)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]])
+{
+    do
+    {
+        if (any(gl_GlobalInvocationID.xy >= _191.size))
+        {
+            break;
+        }
+        float2 _811 = float2(gl_GlobalInvocationID.xy) + float2(0.5);
+        float2 _754 = _811;
+        float2 _755 = float2((_191.rotationScale.x * _754.x) - (_191.rotationScale.y * _754.y), (_191.rotationScale.y * _754.x) + (_191.rotationScale.x * _754.y)) + _191.shift;
+        if ((_191.cellScale != 0u) && (_191.phase >= 1.0))
+        {
+            int2 _756 = int2(gl_GlobalInvocationID.xy / uint2(_191.cellScale));
+            int2 _884 = ((((_191.origin16 + (int2(_756.x) * _191.column16)) + (int2(_756.y) * _191.row16)) >> int2(16)) * int2(int(_191.cellScale))) + int2(gl_GlobalInvocationID.xy % uint2(_191.cellScale));
+            if (any(_884 < int2(0)) || any(_884 >= int2(_191.size)))
+            {
+                uint3 _1198 = uint3(rint(priorTexture.read(uint2(int3(int2(gl_GlobalInvocationID.xy), 0).xy), 0).xyz * 255.0));
+                result.write(uint4(((_1198.x << uint(16)) | (_1198.y << uint(8))) | _1198.z), uint2(gl_GlobalInvocationID.xy));
+                break;
+            }
+            uint3 _1232 = uint3(rint(historyTexture.read(uint2(int3(_884, 0).xy), 0).xyz * 255.0));
+            uint _1249 = ((_1232.x << uint(16)) | (_1232.y << uint(8))) | _1232.z;
+            float3 _1263 = float3(float((_1249 >> uint(16)) & 255u), float((_1249 >> uint(8)) & 255u), float(_1249 & 255u));
+            float3 _764 = _1263;
+            float _1275 = fast::max(_764.x, fast::max(_764.y, _764.z));
+            uint3 _1265 = uint3(rint((_1263 * fast::clamp(_1275 + _191.fade, 0.0, 255.0)) / float3(fast::max(_1275, 9.9999997473787516355514526367188e-05))));
+            result.write(uint4(((_1265.x << uint(16)) | (_1265.y << uint(8))) | _1265.z), uint2(gl_GlobalInvocationID.xy));
+            break;
+        }
+        if (_191.cellScale != 0u)
+        {
+            float2 _923 = _811 / float2(float(_191.cellScale));
+            float2 _768 = mix(float2(_191.column16) * float2(1.52587890625e-05), float2(1.0, 0.0), float2(_191.phase));
+            float2 _769 = mix(float2(_191.row16) * float2(1.52587890625e-05), float2(0.0, 1.0), float2(_191.phase));
+            float2 _770 = _923 - ((float2(_191.origin16) * (1.0 - _191.phase)) * float2(1.52587890625e-05));
+            float _965 = (_768.x * _769.y) - (_769.x * _768.y);
+            float2 _991 = float2((_769.y * _770.x) - (_769.x * _770.y), (_768.x * _770.y) - (_768.y * _770.x)) / float2(_965);
+            int2 _1311 = int2(floor(_991 - float2(0.5)));
+            float2 _1300 = fract(_991 - float2(0.5));
+            int2 _1301 = _1311;
+            int2 _1302 = _1311 + int2(1, 0);
+            int2 _1303 = _1311 + int2(0, 1);
+            int2 _1304 = _1311 + int2(1);
+            float2 _1345 = float2(0.5) + mix(mix(float2(((_191.origin16 + (int2(_1301.x) * _191.column16)) + (int2(_1301.y) * _191.row16)) >> int2(16)), float2(((_191.origin16 + (int2(_1302.x) * _191.column16)) + (int2(_1302.y) * _191.row16)) >> int2(16)), float2(_1300.x)), mix(float2(((_191.origin16 + (int2(_1303.x) * _191.column16)) + (int2(_1303.y) * _191.row16)) >> int2(16)), float2(((_191.origin16 + (int2(_1304.x) * _191.column16)) + (int2(_1304.y) * _191.row16)) >> int2(16)), float2(_1300.x)), float2(_1300.y));
+            float2 _774 = _923 - mix(_1345, _991, float2(_191.phase));
+            float _1009 = _774.x;
+            float _1014 = _774.y;
+            float _1020 = _774.y;
+            float _1025 = _774.x;
+            float2 _1033 = _991 + (float2((_769.y * _1009) - (_769.x * _1014), (_768.x * _1020) - (_768.y * _1025)) / float2(_965));
+            int2 _2730 = int2(floor(_1033 - float2(0.5)));
+            _1300 = fract(_1033 - float2(0.5));
+            _1301 = _2730;
+            _1302 = _2730 + int2(1, 0);
+            _1303 = _2730 + int2(0, 1);
+            _1304 = _2730 + int2(1);
+            float2 _2827 = float2(0.5) + mix(mix(float2(((_191.origin16 + (int2(_1301.x) * _191.column16)) + (int2(_1301.y) * _191.row16)) >> int2(16)), float2(((_191.origin16 + (int2(_1302.x) * _191.column16)) + (int2(_1302.y) * _191.row16)) >> int2(16)), float2(_1300.x)), mix(float2(((_191.origin16 + (int2(_1303.x) * _191.column16)) + (int2(_1303.y) * _191.row16)) >> int2(16)), float2(((_191.origin16 + (int2(_1304.x) * _191.column16)) + (int2(_1304.y) * _191.row16)) >> int2(16)), float2(_1300.x)), float2(_1300.y));
+            _774 = _923 - mix(_2827, _1033, float2(_191.phase));
+            float _2836 = _774.x;
+            float _2841 = _774.y;
+            float _2847 = _774.y;
+            float _2852 = _774.x;
+            float2 _2858 = _1033 + (float2((_769.y * _2836) - (_769.x * _2841), (_768.x * _2847) - (_768.y * _2852)) / float2(_965));
+            int2 _2870 = int2(floor(_2858 - float2(0.5)));
+            _1300 = fract(_2858 - float2(0.5));
+            _1301 = _2870;
+            _1302 = _2870 + int2(1, 0);
+            _1303 = _2870 + int2(0, 1);
+            _1304 = _2870 + int2(1);
+            float2 _2967 = float2(0.5) + mix(mix(float2(((_191.origin16 + (int2(_1301.x) * _191.column16)) + (int2(_1301.y) * _191.row16)) >> int2(16)), float2(((_191.origin16 + (int2(_1302.x) * _191.column16)) + (int2(_1302.y) * _191.row16)) >> int2(16)), float2(_1300.x)), mix(float2(((_191.origin16 + (int2(_1303.x) * _191.column16)) + (int2(_1303.y) * _191.row16)) >> int2(16)), float2(((_191.origin16 + (int2(_1304.x) * _191.column16)) + (int2(_1304.y) * _191.row16)) >> int2(16)), float2(_1300.x)), float2(_1300.y));
+            _774 = _923 - mix(_2967, _2858, float2(_191.phase));
+            int2 _1040 = int2(floor(_2858 + (float2((_769.y * _774.x) - (_769.x * _774.y), (_768.x * _774.y) - (_768.y * _774.x)) / float2(_965))));
+            int2 _776 = _1040;
+            _755 = _811 + (float2((((_191.origin16 + (int2(_776.x) * _191.column16)) + (int2(_776.y) * _191.row16)) >> int2(16)) - _1040) * (_191.phase * float(_191.cellScale)));
+        }
+        if (any(_755 < float2(0.0)) || any(_755 >= float2(_191.size)))
+        {
+            uint3 _1442 = uint3(rint(priorTexture.read(uint2(int3(int2(gl_GlobalInvocationID.xy), 0).xy), 0).xyz * 255.0));
+            result.write(uint4(((_1442.x << uint(16)) | (_1442.y << uint(8))) | _1442.z), uint2(gl_GlobalInvocationID.xy));
+            break;
+        }
+        float2 _1093 = _755;
+        float2 _1095 = _1093 - float2(0.5);
+        _755 = _1095;
+        int2 _1098 = int2(floor(_1095));
+        float _1101 = fract(_755.x);
+        float _1466 = _1101 * _1101;
+        float _1469 = _1466 * _1101;
+        float4 _781 = float4((((-0.5) * _1101) + _1466) - (0.5 * _1469), (1.0 - (2.5 * _1466)) + (1.5 * _1469), ((0.5 * _1101) + (2.0 * _1466)) - (1.5 * _1469), ((-0.5) * _1466) + (0.5 * _1469));
+        float _1105 = fract(_755.y);
+        float _1503 = _1105 * _1105;
+        float _1506 = _1503 * _1105;
+        float4 _783 = float4((((-0.5) * _1105) + _1503) - (0.5 * _1506), (1.0 - (2.5 * _1503)) + (1.5 * _1506), ((0.5 * _1105) + (2.0 * _1503)) - (1.5 * _1506), ((-0.5) * _1503) + (0.5 * _1506));
+        uint3 _1550 = uint3(rint(historyTexture.read(uint2(int3(clamp(_1098 + int2(-1), int2(0), int2(_191.size) - int2(1)), 0).xy), 0).xyz * 255.0));
+        uint _1559 = _1550.x;
+        uint _1562 = _1550.y;
+        uint _1566 = _1550.z;
+        uint _1567 = ((_1559 << uint(16)) | (_1562 << uint(8))) | _1566;
+        float3 _1581 = float3(float((_1567 >> uint(16)) & 255u), float((_1567 >> uint(8)) & 255u), float(_1567 & 255u));
+        float3 _1631;
+        float3 _1632;
+        if (false)
+        {
+            _1632 = fast::max(float3(0.0), _1581);
+            _1631 = fast::min(float3(255.0), _1581);
+        }
+        else
+        {
+            _1632 = float3(0.0);
+            _1631 = float3(255.0);
+        }
+        _1550 = uint3(rint(historyTexture.read(uint2(int3(clamp(_1098 + int2(0, -1), int2(0), int2(_191.size) - int2(1)), 0).xy), 0).xyz * 255.0));
+        uint _1674 = _1550.x;
+        uint _1677 = _1550.y;
+        uint _1681 = _1550.z;
+        uint _1682 = ((_1674 << uint(16)) | (_1677 << uint(8))) | _1681;
+        float3 _1691 = float3(float((_1682 >> uint(16)) & 255u), float((_1682 >> uint(8)) & 255u), float(_1682 & 255u));
+        float3 _1710;
+        float3 _1711;
+        if (false)
+        {
+            _1710 = fast::max(_1632, _1691);
+            _1711 = fast::min(_1631, _1691);
+        }
+        else
+        {
+            _1710 = _1632;
+            _1711 = _1631;
+        }
+        _1550 = uint3(rint(historyTexture.read(uint2(int3(clamp(_1098 + int2(1, -1), int2(0), int2(_191.size) - int2(1)), 0).xy), 0).xyz * 255.0));
+        uint _1747 = _1550.x;
+        uint _1750 = _1550.y;
+        uint _1754 = _1550.z;
+        uint _1755 = ((_1747 << uint(16)) | (_1750 << uint(8))) | _1754;
+        float3 _1764 = float3(float((_1755 >> uint(16)) & 255u), float((_1755 >> uint(8)) & 255u), float(_1755 & 255u));
+        float3 _1783;
+        float3 _1784;
+        if (false)
+        {
+            _1783 = fast::max(_1710, _1764);
+            _1784 = fast::min(_1711, _1764);
+        }
+        else
+        {
+            _1783 = _1710;
+            _1784 = _1711;
+        }
+        _1550 = uint3(rint(historyTexture.read(uint2(int3(clamp(_1098 + int2(2, -1), int2(0), int2(_191.size) - int2(1)), 0).xy), 0).xyz * 255.0));
+        uint _1828 = ((_1550.x << uint(16)) | (_1550.y << uint(8))) | _1550.z;
+        float3 _1837 = float3(float((_1828 >> uint(16)) & 255u), float((_1828 >> uint(8)) & 255u), float(_1828 & 255u));
+        float3 _1856;
+        float3 _1857;
+        if (false)
+        {
+            _1856 = fast::max(_1783, _1837);
+            _1857 = fast::min(_1784, _1837);
+        }
+        else
+        {
+            _1856 = _1783;
+            _1857 = _1784;
+        }
+        _1550 = uint3(rint(historyTexture.read(uint2(int3(clamp(_1098 + int2(-1, 0), int2(0), int2(_191.size) - int2(1)), 0).xy), 0).xyz * 255.0));
+        uint _1897 = _1550.x;
+        uint _1900 = _1550.y;
+        uint _1904 = _1550.z;
+        uint _1905 = ((_1897 << uint(16)) | (_1900 << uint(8))) | _1904;
+        float3 _1914 = float3(float((_1905 >> uint(16)) & 255u), float((_1905 >> uint(8)) & 255u), float(_1905 & 255u));
+        float3 _1933;
+        float3 _1934;
+        if (false)
+        {
+            _1933 = fast::max(_1856, _1914);
+            _1934 = fast::min(_1857, _1914);
+        }
+        else
+        {
+            _1933 = _1856;
+            _1934 = _1857;
+        }
+        _1550 = uint3(rint(historyTexture.read(uint2(int3(clamp(_1098, int2(0), int2(_191.size) - int2(1)), 0).xy), 0).xyz * 255.0));
+        uint _1966 = _1550.x;
+        uint _1969 = _1550.y;
+        uint _1973 = _1550.z;
+        uint _1974 = ((_1966 << uint(16)) | (_1969 << uint(8))) | _1973;
+        float3 _1983 = float3(float((_1974 >> uint(16)) & 255u), float((_1974 >> uint(8)) & 255u), float(_1974 & 255u));
+        float3 _2002;
+        float3 _2003;
+        if (true)
+        {
+            _2002 = fast::max(_1933, _1983);
+            _2003 = fast::min(_1934, _1983);
+        }
+        else
+        {
+            _2002 = _1933;
+            _2003 = _1934;
+        }
+        _1550 = uint3(rint(historyTexture.read(uint2(int3(clamp(_1098 + int2(1, 0), int2(0), int2(_191.size) - int2(1)), 0).xy), 0).xyz * 255.0));
+        uint _2035 = _1550.x;
+        uint _2038 = _1550.y;
+        uint _2042 = _1550.z;
+        uint _2043 = ((_2035 << uint(16)) | (_2038 << uint(8))) | _2042;
+        float3 _2052 = float3(float((_2043 >> uint(16)) & 255u), float((_2043 >> uint(8)) & 255u), float(_2043 & 255u));
+        float3 _2071;
+        float3 _2072;
+        if (true)
+        {
+            _2071 = fast::max(_2002, _2052);
+            _2072 = fast::min(_2003, _2052);
+        }
+        else
+        {
+            _2071 = _2002;
+            _2072 = _2003;
+        }
+        _1550 = uint3(rint(historyTexture.read(uint2(int3(clamp(_1098 + int2(2, 0), int2(0), int2(_191.size) - int2(1)), 0).xy), 0).xyz * 255.0));
+        uint _2112 = ((_1550.x << uint(16)) | (_1550.y << uint(8))) | _1550.z;
+        float3 _2121 = float3(float((_2112 >> uint(16)) & 255u), float((_2112 >> uint(8)) & 255u), float(_2112 & 255u));
+        float3 _2140;
+        float3 _2141;
+        if (false)
+        {
+            _2140 = fast::max(_2071, _2121);
+            _2141 = fast::min(_2072, _2121);
+        }
+        else
+        {
+            _2140 = _2071;
+            _2141 = _2072;
+        }
+        _1550 = uint3(rint(historyTexture.read(uint2(int3(clamp(_1098 + int2(-1, 1), int2(0), int2(_191.size) - int2(1)), 0).xy), 0).xyz * 255.0));
+        uint _2184 = _1550.x;
+        uint _2187 = _1550.y;
+        uint _2191 = _1550.z;
+        uint _2192 = ((_2184 << uint(16)) | (_2187 << uint(8))) | _2191;
+        float3 _2201 = float3(float((_2192 >> uint(16)) & 255u), float((_2192 >> uint(8)) & 255u), float(_2192 & 255u));
+        float3 _2220;
+        float3 _2221;
+        if (false)
+        {
+            _2220 = fast::max(_2140, _2201);
+            _2221 = fast::min(_2141, _2201);
+        }
+        else
+        {
+            _2220 = _2140;
+            _2221 = _2141;
+        }
+        _1550 = uint3(rint(historyTexture.read(uint2(int3(clamp(_1098 + int2(0, 1), int2(0), int2(_191.size) - int2(1)), 0).xy), 0).xyz * 255.0));
+        uint _2253 = _1550.x;
+        uint _2256 = _1550.y;
+        uint _2260 = _1550.z;
+        uint _2261 = ((_2253 << uint(16)) | (_2256 << uint(8))) | _2260;
+        float3 _2270 = float3(float((_2261 >> uint(16)) & 255u), float((_2261 >> uint(8)) & 255u), float(_2261 & 255u));
+        float3 _2277 = (((((((((_1581 * (_781.x * _783.x)) + (_1691 * (_781.y * _783.x))) + (_1764 * (_781.z * _783.x))) + (_1837 * (_781.w * _783.x))) + (_1914 * (_781.x * _783.y))) + (_1983 * (_781.y * _783.y))) + (_2052 * (_781.z * _783.y))) + (_2121 * (_781.w * _783.y))) + (_2201 * (_781.x * _783.z))) + (_2270 * (_781.y * _783.z));
+        float3 _2289;
+        float3 _2290;
+        if (true)
+        {
+            _2289 = fast::max(_2220, _2270);
+            _2290 = fast::min(_2221, _2270);
+        }
+        else
+        {
+            _2289 = _2220;
+            _2290 = _2221;
+        }
+        _1550 = uint3(rint(historyTexture.read(uint2(int3(clamp(_1098 + int2(1), int2(0), int2(_191.size) - int2(1)), 0).xy), 0).xyz * 255.0));
+        uint _2322 = _1550.x;
+        uint _2325 = _1550.y;
+        uint _2329 = _1550.z;
+        uint _2330 = ((_2322 << uint(16)) | (_2325 << uint(8))) | _2329;
+        float3 _2339 = float3(float((_2330 >> uint(16)) & 255u), float((_2330 >> uint(8)) & 255u), float(_2330 & 255u));
+        float3 _2358;
+        float3 _2359;
+        if (true)
+        {
+            _2358 = fast::max(_2289, _2339);
+            _2359 = fast::min(_2290, _2339);
+        }
+        else
+        {
+            _2358 = _2289;
+            _2359 = _2290;
+        }
+        _1550 = uint3(rint(historyTexture.read(uint2(int3(clamp(_1098 + int2(2, 1), int2(0), int2(_191.size) - int2(1)), 0).xy), 0).xyz * 255.0));
+        uint _2399 = ((_1550.x << uint(16)) | (_1550.y << uint(8))) | _1550.z;
+        float3 _2408 = float3(float((_2399 >> uint(16)) & 255u), float((_2399 >> uint(8)) & 255u), float(_2399 & 255u));
+        float3 _2427;
+        float3 _2428;
+        if (false)
+        {
+            _2427 = fast::max(_2358, _2408);
+            _2428 = fast::min(_2359, _2408);
+        }
+        else
+        {
+            _2427 = _2358;
+            _2428 = _2359;
+        }
+        _1550 = uint3(rint(historyTexture.read(uint2(int3(clamp(_1098 + int2(-1, 2), int2(0), int2(_191.size) - int2(1)), 0).xy), 0).xyz * 255.0));
+        uint _2471 = _1550.x;
+        uint _2474 = _1550.y;
+        uint _2478 = _1550.z;
+        uint _2479 = ((_2471 << uint(16)) | (_2474 << uint(8))) | _2478;
+        float3 _2488 = float3(float((_2479 >> uint(16)) & 255u), float((_2479 >> uint(8)) & 255u), float(_2479 & 255u));
+        float3 _2507;
+        float3 _2508;
+        if (false)
+        {
+            _2507 = fast::max(_2427, _2488);
+            _2508 = fast::min(_2428, _2488);
+        }
+        else
+        {
+            _2507 = _2427;
+            _2508 = _2428;
+        }
+        _1550 = uint3(rint(historyTexture.read(uint2(int3(clamp(_1098 + int2(0, 2), int2(0), int2(_191.size) - int2(1)), 0).xy), 0).xyz * 255.0));
+        uint _2540 = _1550.x;
+        uint _2543 = _1550.y;
+        uint _2547 = _1550.z;
+        uint _2548 = ((_2540 << uint(16)) | (_2543 << uint(8))) | _2547;
+        float3 _2557 = float3(float((_2548 >> uint(16)) & 255u), float((_2548 >> uint(8)) & 255u), float(_2548 & 255u));
+        float3 _2576;
+        float3 _2577;
+        if (false)
+        {
+            _2576 = fast::max(_2507, _2557);
+            _2577 = fast::min(_2508, _2557);
+        }
+        else
+        {
+            _2576 = _2507;
+            _2577 = _2508;
+        }
+        _1550 = uint3(rint(historyTexture.read(uint2(int3(clamp(_1098 + int2(1, 2), int2(0), int2(_191.size) - int2(1)), 0).xy), 0).xyz * 255.0));
+        uint _2609 = _1550.x;
+        uint _2612 = _1550.y;
+        uint _2616 = _1550.z;
+        uint _2617 = ((_2609 << uint(16)) | (_2612 << uint(8))) | _2616;
+        float3 _2626 = float3(float((_2617 >> uint(16)) & 255u), float((_2617 >> uint(8)) & 255u), float(_2617 & 255u));
+        float3 _2645;
+        float3 _2646;
+        if (false)
+        {
+            _2645 = fast::max(_2576, _2626);
+            _2646 = fast::min(_2577, _2626);
+        }
+        else
+        {
+            _2645 = _2576;
+            _2646 = _2577;
+        }
+        _1550 = uint3(rint(historyTexture.read(uint2(int3(clamp(_1098 + int2(2), int2(0), int2(_191.size) - int2(1)), 0).xy), 0).xyz * 255.0));
+        uint _2686 = ((_1550.x << uint(16)) | (_1550.y << uint(8))) | _1550.z;
+        float3 _2695 = float3(float((_2686 >> uint(16)) & 255u), float((_2686 >> uint(8)) & 255u), float(_2686 & 255u));
+        float3 _2714;
+        float3 _2715;
+        if (false)
+        {
+            _2714 = fast::max(_2645, _2695);
+            _2715 = fast::min(_2646, _2695);
+        }
+        else
+        {
+            _2714 = _2645;
+            _2715 = _2646;
+        }
+        float3 _1174 = fast::clamp((((((_2277 + (_2339 * (_781.z * _783.z))) + (_2408 * (_781.w * _783.z))) + (_2488 * (_781.x * _783.w))) + (_2557 * (_781.y * _783.w))) + (_2626 * (_781.z * _783.w))) + (_2695 * (_781.w * _783.w)), _2715, _2714);
+        float3 _796 = _1174;
+        float _1593 = fast::max(_796.x, fast::max(_796.y, _796.z));
+        uint3 _1583 = uint3(rint((_1174 * fast::clamp(_1593 + _191.fade, 0.0, 255.0)) / float3(fast::max(_1593, 9.9999997473787516355514526367188e-05))));
+        result.write(uint4(((_1583.x << uint(16)) | (_1583.y << uint(8))) | _1583.z), uint2(gl_GlobalInvocationID.xy));
+        break;
+    } while(false);
+}
+

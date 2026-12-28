@@ -1,0 +1,449 @@
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+// Implementation of signed integer mod accurate to SPIR-V specification
+template<typename Tx, typename Ty>
+inline Tx spvSMod(Tx x, Ty y)
+{
+    Tx remainder = x - y * (x / y);
+    return select(Tx(remainder + y), remainder, remainder == 0 || (x >= 0) == (y >= 0));
+}
+
+struct Menu
+{
+    uint2 size;
+    uint scale;
+    uint rows;
+    int origin;
+};
+
+kernel void main0(constant Menu& _69 [[buffer(0)]], texture2d<uint> tex [[texture(0)]], texture2d<uint> lines [[texture(1)]], texture2d<uint, access::write> outImage [[texture(2)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]])
+{
+    do
+    {
+        if (any(gl_GlobalInvocationID.xy >= _69.size))
+        {
+            break;
+        }
+        float2 _373 = float2(as_type<float>(lines.read(uint2(uint2(0u, gl_GlobalInvocationID.y)), 0).x) + (((float(_69.origin) + ((float(gl_GlobalInvocationID.x) + 0.5) / float(_69.scale))) - 0.5) * as_type<float>(lines.read(uint2(uint2(1u, gl_GlobalInvocationID.y)), 0).x)), as_type<float>(lines.read(uint2(uint2(2u, gl_GlobalInvocationID.y)), 0).x));
+        float2 _309 = _373;
+        int2 _310 = int2(floor(_373));
+        float _379 = fract(_309.x);
+        float _501 = _379 * _379;
+        float _504 = _501 * _379;
+        float4 _311 = float4((((-0.5) * _379) + _501) - (0.5 * _504), (1.0 - (2.5 * _501)) + (1.5 * _504), ((0.5 * _379) + (2.0 * _501)) - (1.5 * _504), ((-0.5) * _501) + (0.5 * _504));
+        float _383 = fract(_309.y);
+        float _538 = _383 * _383;
+        float _541 = _538 * _383;
+        float4 _313 = float4((((-0.5) * _383) + _538) - (0.5 * _541), (1.0 - (2.5 * _538)) + (1.5 * _541), ((0.5 * _383) + (2.0 * _538)) - (1.5 * _541), ((-0.5) * _538) + (0.5 * _541));
+        int _400 = spvSMod(_310.x - 1, 640);
+        int _575;
+        if (_400 < 0)
+        {
+            _575 = _400 + 640;
+        }
+        else
+        {
+            _575 = _400;
+        }
+        uint4 _423 = tex.read(uint2(int2(min(_575, (639 - _575)), clamp(_310.y - 1, 0, int(_69.rows) - 1))), 0);
+        uint _424 = _423.x;
+        float3 _435 = float3(float(_424 >> uint(16)), float((_424 >> uint(8)) & 255u), float(_424 & 255u));
+        float3 _587;
+        float3 _588;
+        if (false)
+        {
+            _588 = fast::max(float3(0.0), _435);
+            _587 = fast::min(float3(255.0), _435);
+        }
+        else
+        {
+            _588 = float3(0.0);
+            _587 = float3(255.0);
+        }
+        int _603 = spvSMod(_310.x, 640);
+        int _608;
+        if (_603 < 0)
+        {
+            _608 = _603 + 640;
+        }
+        else
+        {
+            _608 = _603;
+        }
+        uint4 _622 = tex.read(uint2(int2(min(_608, (639 - _608)), clamp(_310.y - 1, 0, int(_69.rows) - 1))), 0);
+        uint _623 = _622.x;
+        float3 _631 = float3(float(_623 >> uint(16)), float((_623 >> uint(8)) & 255u), float(_623 & 255u));
+        float3 _650;
+        float3 _651;
+        if (false)
+        {
+            _650 = fast::max(_588, _631);
+            _651 = fast::min(_587, _631);
+        }
+        else
+        {
+            _650 = _588;
+            _651 = _587;
+        }
+        int _666 = spvSMod(_310.x + 1, 640);
+        int _671;
+        if (_666 < 0)
+        {
+            _671 = _666 + 640;
+        }
+        else
+        {
+            _671 = _666;
+        }
+        uint4 _685 = tex.read(uint2(int2(min(_671, (639 - _671)), clamp(_310.y - 1, 0, int(_69.rows) - 1))), 0);
+        uint _686 = _685.x;
+        float3 _694 = float3(float(_686 >> uint(16)), float((_686 >> uint(8)) & 255u), float(_686 & 255u));
+        float3 _713;
+        float3 _714;
+        if (false)
+        {
+            _713 = fast::max(_650, _694);
+            _714 = fast::min(_651, _694);
+        }
+        else
+        {
+            _713 = _650;
+            _714 = _651;
+        }
+        int _729 = spvSMod(_310.x + 2, 640);
+        int _734;
+        if (_729 < 0)
+        {
+            _734 = _729 + 640;
+        }
+        else
+        {
+            _734 = _729;
+        }
+        uint4 _748 = tex.read(uint2(int2(min(_734, (639 - _734)), clamp(_310.y - 1, 0, int(_69.rows) - 1))), 0);
+        uint _749 = _748.x;
+        float3 _757 = float3(float(_749 >> uint(16)), float((_749 >> uint(8)) & 255u), float(_749 & 255u));
+        float3 _776;
+        float3 _777;
+        if (false)
+        {
+            _776 = fast::max(_713, _757);
+            _777 = fast::min(_714, _757);
+        }
+        else
+        {
+            _776 = _713;
+            _777 = _714;
+        }
+        int _796 = spvSMod(_310.x - 1, 640);
+        int _801;
+        if (_796 < 0)
+        {
+            _801 = _796 + 640;
+        }
+        else
+        {
+            _801 = _796;
+        }
+        uint4 _815 = tex.read(uint2(int2(min(_801, (639 - _801)), clamp(_310.y, 0, int(_69.rows) - 1))), 0);
+        uint _816 = _815.x;
+        float3 _824 = float3(float(_816 >> uint(16)), float((_816 >> uint(8)) & 255u), float(_816 & 255u));
+        float3 _843;
+        float3 _844;
+        if (false)
+        {
+            _843 = fast::max(_776, _824);
+            _844 = fast::min(_777, _824);
+        }
+        else
+        {
+            _843 = _776;
+            _844 = _777;
+        }
+        int _855 = spvSMod(_310.x, 640);
+        int _860;
+        if (_855 < 0)
+        {
+            _860 = _855 + 640;
+        }
+        else
+        {
+            _860 = _855;
+        }
+        uint4 _874 = tex.read(uint2(int2(min(_860, (639 - _860)), clamp(_310.y, 0, int(_69.rows) - 1))), 0);
+        uint _875 = _874.x;
+        float3 _883 = float3(float(_875 >> uint(16)), float((_875 >> uint(8)) & 255u), float(_875 & 255u));
+        float3 _902;
+        float3 _903;
+        if (true)
+        {
+            _902 = fast::max(_843, _883);
+            _903 = fast::min(_844, _883);
+        }
+        else
+        {
+            _902 = _843;
+            _903 = _844;
+        }
+        int _914 = spvSMod(_310.x + 1, 640);
+        int _919;
+        if (_914 < 0)
+        {
+            _919 = _914 + 640;
+        }
+        else
+        {
+            _919 = _914;
+        }
+        uint4 _933 = tex.read(uint2(int2(min(_919, (639 - _919)), clamp(_310.y, 0, int(_69.rows) - 1))), 0);
+        uint _934 = _933.x;
+        float3 _942 = float3(float(_934 >> uint(16)), float((_934 >> uint(8)) & 255u), float(_934 & 255u));
+        float3 _961;
+        float3 _962;
+        if (true)
+        {
+            _961 = fast::max(_902, _942);
+            _962 = fast::min(_903, _942);
+        }
+        else
+        {
+            _961 = _902;
+            _962 = _903;
+        }
+        int _973 = spvSMod(_310.x + 2, 640);
+        int _978;
+        if (_973 < 0)
+        {
+            _978 = _973 + 640;
+        }
+        else
+        {
+            _978 = _973;
+        }
+        uint4 _992 = tex.read(uint2(int2(min(_978, (639 - _978)), clamp(_310.y, 0, int(_69.rows) - 1))), 0);
+        uint _993 = _992.x;
+        float3 _1001 = float3(float(_993 >> uint(16)), float((_993 >> uint(8)) & 255u), float(_993 & 255u));
+        float3 _1020;
+        float3 _1021;
+        if (false)
+        {
+            _1020 = fast::max(_961, _1001);
+            _1021 = fast::min(_962, _1001);
+        }
+        else
+        {
+            _1020 = _961;
+            _1021 = _962;
+        }
+        int _1043 = spvSMod(_310.x - 1, 640);
+        int _1048;
+        if (_1043 < 0)
+        {
+            _1048 = _1043 + 640;
+        }
+        else
+        {
+            _1048 = _1043;
+        }
+        uint4 _1062 = tex.read(uint2(int2(min(_1048, (639 - _1048)), clamp(_310.y + 1, 0, int(_69.rows) - 1))), 0);
+        uint _1063 = _1062.x;
+        float3 _1071 = float3(float(_1063 >> uint(16)), float((_1063 >> uint(8)) & 255u), float(_1063 & 255u));
+        float3 _1090;
+        float3 _1091;
+        if (false)
+        {
+            _1090 = fast::max(_1020, _1071);
+            _1091 = fast::min(_1021, _1071);
+        }
+        else
+        {
+            _1090 = _1020;
+            _1091 = _1021;
+        }
+        int _1102 = spvSMod(_310.x, 640);
+        int _1107;
+        if (_1102 < 0)
+        {
+            _1107 = _1102 + 640;
+        }
+        else
+        {
+            _1107 = _1102;
+        }
+        uint4 _1121 = tex.read(uint2(int2(min(_1107, (639 - _1107)), clamp(_310.y + 1, 0, int(_69.rows) - 1))), 0);
+        uint _1122 = _1121.x;
+        float3 _1130 = float3(float(_1122 >> uint(16)), float((_1122 >> uint(8)) & 255u), float(_1122 & 255u));
+        float3 _1137 = (((((((((_435 * (_311.x * _313.x)) + (_631 * (_311.y * _313.x))) + (_694 * (_311.z * _313.x))) + (_757 * (_311.w * _313.x))) + (_824 * (_311.x * _313.y))) + (_883 * (_311.y * _313.y))) + (_942 * (_311.z * _313.y))) + (_1001 * (_311.w * _313.y))) + (_1071 * (_311.x * _313.z))) + (_1130 * (_311.y * _313.z));
+        float3 _1149;
+        float3 _1150;
+        if (true)
+        {
+            _1149 = fast::max(_1090, _1130);
+            _1150 = fast::min(_1091, _1130);
+        }
+        else
+        {
+            _1149 = _1090;
+            _1150 = _1091;
+        }
+        int _1161 = spvSMod(_310.x + 1, 640);
+        int _1166;
+        if (_1161 < 0)
+        {
+            _1166 = _1161 + 640;
+        }
+        else
+        {
+            _1166 = _1161;
+        }
+        uint4 _1180 = tex.read(uint2(int2(min(_1166, (639 - _1166)), clamp(_310.y + 1, 0, int(_69.rows) - 1))), 0);
+        uint _1181 = _1180.x;
+        float3 _1189 = float3(float(_1181 >> uint(16)), float((_1181 >> uint(8)) & 255u), float(_1181 & 255u));
+        float3 _1208;
+        float3 _1209;
+        if (true)
+        {
+            _1208 = fast::max(_1149, _1189);
+            _1209 = fast::min(_1150, _1189);
+        }
+        else
+        {
+            _1208 = _1149;
+            _1209 = _1150;
+        }
+        int _1220 = spvSMod(_310.x + 2, 640);
+        int _1225;
+        if (_1220 < 0)
+        {
+            _1225 = _1220 + 640;
+        }
+        else
+        {
+            _1225 = _1220;
+        }
+        uint4 _1239 = tex.read(uint2(int2(min(_1225, (639 - _1225)), clamp(_310.y + 1, 0, int(_69.rows) - 1))), 0);
+        uint _1240 = _1239.x;
+        float3 _1248 = float3(float(_1240 >> uint(16)), float((_1240 >> uint(8)) & 255u), float(_1240 & 255u));
+        float3 _1267;
+        float3 _1268;
+        if (false)
+        {
+            _1267 = fast::max(_1208, _1248);
+            _1268 = fast::min(_1209, _1248);
+        }
+        else
+        {
+            _1267 = _1208;
+            _1268 = _1209;
+        }
+        int _1290 = spvSMod(_310.x - 1, 640);
+        int _1295;
+        if (_1290 < 0)
+        {
+            _1295 = _1290 + 640;
+        }
+        else
+        {
+            _1295 = _1290;
+        }
+        uint4 _1309 = tex.read(uint2(int2(min(_1295, (639 - _1295)), clamp(_310.y + 2, 0, int(_69.rows) - 1))), 0);
+        uint _1310 = _1309.x;
+        float3 _1318 = float3(float(_1310 >> uint(16)), float((_1310 >> uint(8)) & 255u), float(_1310 & 255u));
+        float3 _1337;
+        float3 _1338;
+        if (false)
+        {
+            _1337 = fast::max(_1267, _1318);
+            _1338 = fast::min(_1268, _1318);
+        }
+        else
+        {
+            _1337 = _1267;
+            _1338 = _1268;
+        }
+        int _1349 = spvSMod(_310.x, 640);
+        int _1354;
+        if (_1349 < 0)
+        {
+            _1354 = _1349 + 640;
+        }
+        else
+        {
+            _1354 = _1349;
+        }
+        uint4 _1368 = tex.read(uint2(int2(min(_1354, (639 - _1354)), clamp(_310.y + 2, 0, int(_69.rows) - 1))), 0);
+        uint _1369 = _1368.x;
+        float3 _1377 = float3(float(_1369 >> uint(16)), float((_1369 >> uint(8)) & 255u), float(_1369 & 255u));
+        float3 _1396;
+        float3 _1397;
+        if (false)
+        {
+            _1396 = fast::max(_1337, _1377);
+            _1397 = fast::min(_1338, _1377);
+        }
+        else
+        {
+            _1396 = _1337;
+            _1397 = _1338;
+        }
+        int _1408 = spvSMod(_310.x + 1, 640);
+        int _1413;
+        if (_1408 < 0)
+        {
+            _1413 = _1408 + 640;
+        }
+        else
+        {
+            _1413 = _1408;
+        }
+        uint4 _1427 = tex.read(uint2(int2(min(_1413, (639 - _1413)), clamp(_310.y + 2, 0, int(_69.rows) - 1))), 0);
+        uint _1428 = _1427.x;
+        float3 _1436 = float3(float(_1428 >> uint(16)), float((_1428 >> uint(8)) & 255u), float(_1428 & 255u));
+        float3 _1455;
+        float3 _1456;
+        if (false)
+        {
+            _1455 = fast::max(_1396, _1436);
+            _1456 = fast::min(_1397, _1436);
+        }
+        else
+        {
+            _1455 = _1396;
+            _1456 = _1397;
+        }
+        int _1467 = spvSMod(_310.x + 2, 640);
+        int _1472;
+        if (_1467 < 0)
+        {
+            _1472 = _1467 + 640;
+        }
+        else
+        {
+            _1472 = _1467;
+        }
+        uint4 _1486 = tex.read(uint2(int2(min(_1472, (639 - _1472)), clamp(_310.y + 2, 0, int(_69.rows) - 1))), 0);
+        uint _1487 = _1486.x;
+        float3 _1495 = float3(float(_1487 >> uint(16)), float((_1487 >> uint(8)) & 255u), float(_1487 & 255u));
+        float3 _1514;
+        float3 _1515;
+        if (false)
+        {
+            _1514 = fast::max(_1455, _1495);
+            _1515 = fast::min(_1456, _1495);
+        }
+        else
+        {
+            _1514 = _1455;
+            _1515 = _1456;
+        }
+        uint3 _323 = uint3(rint(fast::clamp((((((_1137 + (_1189 * (_311.z * _313.z))) + (_1248 * (_311.w * _313.z))) + (_1318 * (_311.x * _313.w))) + (_1377 * (_311.y * _313.w))) + (_1436 * (_311.z * _313.w))) + (_1495 * (_311.w * _313.w)), _1515, _1514)));
+        outImage.write(uint4(((_323.x << uint(16)) | (_323.y << uint(8))) | _323.z), uint2(gl_GlobalInvocationID.xy));
+        break;
+    } while(false);
+}
+

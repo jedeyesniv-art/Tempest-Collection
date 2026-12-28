@@ -1,0 +1,30 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct Channel
+{
+    float channel;
+};
+
+struct main0_out
+{
+    float4 _entryPointOutput [[color(0)]];
+};
+
+struct main0_in
+{
+    float2 uv [[user(locn1)]];
+};
+
+fragment main0_out main0(main0_in in [[stage_in]], constant Channel& _52 [[buffer(0)]], texture2d<float> photons [[texture(0)]], texture2d<float> ink [[texture(1)]], texture2d<float> web [[texture(2)]], texture2d<float> stars [[texture(3)]], sampler s [[sampler(0)]])
+{
+    main0_out out = {};
+    float4 _115 = photons.sample(s, in.uv);
+    float4 _122 = fast::min(_115, web.sample(s, in.uv));
+    float4 _131 = fast::min(_115 - _122, stars.sample(s, in.uv));
+    out._entryPointOutput = select(select(fast::max((_115 - _122) - _131, ink.sample(s, in.uv)), _131, bool4(_52.channel == 2.0)), _122, bool4(_52.channel == 1.0));
+    return out;
+}
+
