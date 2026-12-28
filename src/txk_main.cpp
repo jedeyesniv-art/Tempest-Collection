@@ -390,17 +390,18 @@ void SyncBoards(const fs::path& udir) {
   SetCoreEnv("VITA3K_NP_ONLINE", name.empty() ? "0" : "1");
 }
 
-// Tilt: the pad's accelerometer / gyroscope to the core (setting tilt, default on). SDL's gamepad axes (x right, y up,
+// Tilt: the pad's accelerometer / gyroscope to the core (setting tilt, default off: a pad
+// leant 10 degrees to a side pushed the ship out of the warp, with nobody touching the stick). SDL's gamepad axes (x right, y up,
 // z toward the player) become the core's as the standalone Vita3K maps a pad's (motion.cpp: x, -z, y); the units
 // (m/s^2, rad/s) are libretro's. Without sensors, or off: the pad lying still.
 void PadMotion(SDL_Gamepad* pad) {
-  static SDL_Gamepad* enabled = nullptr;
+  static SDL_JoystickID enabled = 0;   // (its ID: a pad plugged in again can come back at the same address)
   float accel[3] = {0.f, 0.f, SDL_STANDARD_GRAVITY}, gyro[3] = {0.f, 0.f, 0.f};
-  if (pad && settings::Num("tilt", 1) != 0 && SDL_GamepadHasSensor(pad, SDL_SENSOR_ACCEL)) {
-    if (enabled != pad) {
+  if (pad && settings::Num("tilt", 0) != 0 && SDL_GamepadHasSensor(pad, SDL_SENSOR_ACCEL)) {
+    if (const SDL_JoystickID id = SDL_GetGamepadID(pad); enabled != id) {
       SDL_SetGamepadSensorEnabled(pad, SDL_SENSOR_ACCEL, true);
       SDL_SetGamepadSensorEnabled(pad, SDL_SENSOR_GYRO, true);
-      enabled = pad;
+      enabled = id;
     }
     float a[3] = {}, g[3] = {};
     if (SDL_GetGamepadSensorData(pad, SDL_SENSOR_ACCEL, a, 3)) {

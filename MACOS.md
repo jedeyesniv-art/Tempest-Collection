@@ -100,7 +100,7 @@ CMake's txk_runtime copies the core and MoltenVK beside txk. Mac defaults and di
   and the core never starts SDL video; harmless so far.
 - txk_timing (the Deck's timing lines in txk.log) is not written on the Mac; the launcher has no TxK PC beta there.
 Tilt (both platforms): lr_host answers GET_SENSOR_INTERFACE; txk hands over the pad's accelerometer / gyroscope
-(menu Controls > Tilt, default on), axes as the standalone Vita3K maps a gamepad's.
+(menu Controls > Tilt, default off), axes as the standalone Vita3K maps a gamepad's.
 Game files as on Windows: the base game folder (e.g. PCSE00397, a NoNpDrm dump from ux0:app, licence included) or the
 .pkg in `game/`, and the firmware in `vita_firmware/`. An update-only folder (category gp, from ux0:patch) is refused.
 Checked: headless to level 1 (pictures, --wav); played by hand in a window (8BitDo Pro 3, tilt); the launcher's

@@ -80,6 +80,10 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
 ## Where we are (2026-12-11)
+- 2026-12-28, UNRELEASED: #50 (TxK Vita's "Trance One" noise: core patch 0008, core rebuilt; NOTES.md) and PRs #53 / #54 /
+  #49 / #51 MERGED (macOS: arcade Tempest, TxK Vita, native T2K's graphics; not tried on a Mac here). TxK Vita has Tilt in
+  Controls, OFF by default (owner; #54 had it on). Smoke 13/13, ctest 6/6. Play folder not refreshed. #52: yes to a GitHub
+  Actions Mac build on each release; the .app PR is to come. MAME patch 0003 changes nothing on Windows: DLL not rebuilt.
 - Released: **v2.0.10 (2026-12-28)** = TxK Vita's mouse between levels and at an open web's ends (from the Museum's GitHub
   #5 / #6) + everything merged since 2.0.9 (macOS PRs #46 / #47, T4K's Shift tip). Smoke 13/13, ctest 6/6. Play folder:
   only txk.exe refreshed (the one before: logs\before_txkfix). Not tried with a real mouse / spinner.
