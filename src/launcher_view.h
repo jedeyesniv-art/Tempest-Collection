@@ -70,6 +70,44 @@ void SetMore(const std::vector<MoreItem>& items, int first_ours);
 // The list over the picker (after Draw): sel = the selected row (scrolled into view), message = a one-line note.
 void DrawMore(SDL_Renderer* ren, int sel, double dt, const std::string& message);
 
+// The TEMPEST JUKEBOX page (A on its panel; src/jukebox.h): the tracks by game, the playlist, the one playing.
+struct JukeRow {
+  int game = 0;          // 0 Tempest 2000, 1 Tempest 3000, 2 TxK
+  int number = 0;        // within its game
+  std::string title;
+  bool in_list = true;   // ticked: in the playlist
+  double length = -1;    // seconds (-1 = not known yet)
+};
+struct JukeState {
+  std::vector<JukeRow> rows;       // in the library's order (by game)
+  std::string missing[3];          // why a game has no tracks ("" = it has them)
+  int sel = 0;                     // the row the cursor is on
+  int playing = -1;                // the row playing (or paused), -1 = none
+  bool paused = false;
+  double pos = 0, len = -1;        // seconds; len -1 = not known
+  bool shuffle = false;
+  int repeat = 0;                  // 0 off, 1 the list, 2 the track
+  int only = -1;                   // the quick button lit: -1 ALL, 0..2 a game, else none
+  bool can_prepare = false;        // Y decrypts TxK's music (its game folder is there)
+  std::string message;
+};
+// The page over the picker (after Draw).
+void DrawJukebox(SDL_Renderer* ren, const JukeState& s, double dt);
+// The music's loudness just now (0 .. 1): the jukebox's panel and page light up with it.
+void SetJukeboxLevel(float level);
+// What the jukebox plays (each frame): while it plays, every screen shows its level bars along the bottom and a small
+// player in the top right corner.
+struct JukeNow {
+  bool on = false, paused = false;
+  bool stopped = false;   // on, but nothing playing: the track last played (RB plays)
+  bool shuffle = false;
+  bool lt = false, rt = false;   // the triggers held (their icons lit)
+  int game = 0;
+  std::string title;
+  double pos = 0, len = -1;
+};
+void SetJukeboxNow(const JukeNow& now);
+
 // Entry i's INFO card over the picker (after Draw): its title, year line and card text (wrapped to fit), scrolled
 // by `scroll` lines (clamped and returned).
 int DrawCard(SDL_Renderer* ren, int i, int scroll);

@@ -140,13 +140,7 @@ int run(const char* image,const std::string& scenario){bool check=!scenario.empt
     if(!window)return StartupFailed("creating the window",check,true);
     if(!renderer)return StartupFailed("creating the renderer",check,true);
     SDL_HideCursor();   // pad / keyboard only (shown again while the window is out of focus)
-    if(!check&&settings::Num("fullscreen",1)!=0&&!collection.windowSize)SDL_SetWindowFullscreen(window,true);
-#ifdef __APPLE__
-    // Started by the launcher straight into fullscreen, the app came to the front but its window never got the
-    // keyboard / pad (no focus until a click): let the move to the fullscreen space finish, then make it the key window.
-    SDL_SyncWindow(window);
-    SDL_RaiseWindow(window);
-#endif
+    winstart::Start(window,!check&&winstart::WantFullscreen()&&!collection.windowSize);   // (window_start.h: the Mac's focus too)
     SDL_SetRenderVSync(renderer,collection.logicHz==24&&!check&&!collection.novsync&&settings::Num("vsync",1)!=0?1:0);
     int status=1;
     {
@@ -302,6 +296,7 @@ int run(const char* image,const std::string& scenario){bool check=!scenario.empt
 }
 int main(int argc,char** argv){
     std::setvbuf(stdout,nullptr,_IONBF,0);
+    winstart::Prepare();
     if(!SDL_Init(SDL_INIT_VIDEO|SDL_INIT_AUDIO|SDL_INIT_GAMEPAD)){std::fprintf(stderr,"SDL: %s\n",SDL_GetError());return 1;}
     collection.userdata=apppaths::Data()/"userdata";
     std::string disc,scenario;std::vector<std::pair<std::string,std::string>> overrides;

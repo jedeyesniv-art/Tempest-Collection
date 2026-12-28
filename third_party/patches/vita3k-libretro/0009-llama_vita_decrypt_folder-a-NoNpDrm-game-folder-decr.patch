@@ -1,0 +1,43 @@
+From e7d056913f57077e0d0da1daba8daf09a7871943 Mon Sep 17 00:00:00 2001
+From: memory <394064+memory@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 17:43:06 -0500
+Subject: [PATCH] llama_vita_decrypt_folder: a NoNpDrm game folder decrypted
+ for the host (the jukebox's TxK music)
+
+---
+ vita3k/libretro/libretro_installer.cpp | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/vita3k/libretro/libretro_installer.cpp b/vita3k/libretro/libretro_installer.cpp
+index 9ba6a64..917d8b9 100644
+--- a/vita3k/libretro/libretro_installer.cpp
++++ b/vita3k/libretro/libretro_installer.cpp
+@@ -3483,3 +3483,25 @@ GameInstallResult ensure_game_installed(const fs::path &game_path, const fs::pat
+     }
+     return result;
+ }
++
++// llamasoft-vita: llama_vita_decrypt_folder decrypts a NoNpDrm game folder (src: its encrypted PFS with
++// sce_sys/package/work.bin) into dst, a new folder, with the zRIF made from its work.bin - for the host's own use of
++// the player's files (the collection's jukebox plays TxK's music). Nothing is installed or changed in src.
++// Returns 1 on success, 0 without a work.bin, -1 if the decryption fails.
++extern "C"
++#ifdef _WIN32
++__declspec(dllexport)
++#else
++__attribute__((visibility("default")))
++#endif
++int llama_vita_decrypt_folder(const char *src, const char *dst) {
++    if (!src || !dst)
++        return 0;
++    const fs::path work_bin = fs::path(src) / "sce_sys" / "package" / "work.bin";
++    std::ifstream binfile(work_bin.string(), std::ios::in | std::ios::binary | std::ios::ate);
++    if (!binfile)
++        return 0;
++    std::string zrif = rif2zrif(binfile);
++    std::string src_str = fs::path(src).generic_string(), dst_str = fs::path(dst).generic_string(), f00d_arg;
++    return execute(zrif, src_str, dst_str, F00DEncryptorTypes::native, f00d_arg) < 0 ? -1 : 1;
++}
+-- 
+2.98.0
+

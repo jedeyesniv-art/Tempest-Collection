@@ -118,6 +118,12 @@ collection adds, and its controls. Above each cover, icons show its players and 
 | TxK (2015 PC beta) | PC | The January 2015 TxK VR demo opened up to the full game, in 2D or VR: Frogacuda's mod + our helper. **Included** |
 | Tempest 4000 (2018) | PC | Your copy (Steam, Amazon, GOG...), started and patched by the launcher |
 
+**Tempest Jukebox** plays the soundtracks of Tempest 2000 (its 7 tracker tunes, played by the native port's own
+tracker), Tempest 3000 (the disc's 19 tracks) and TxK (its 21 tracks), from your own game files: the whole list in
+order by default, or one game's (LB / RB), shuffle (LT), repeat the list or a track (RT); X takes a track in or out
+of the list. TxK's music is encrypted in its game folder: Y on the jukebox page decrypts it once into
+`jukebox\txk` beside the game folder. The music plays on behind the game list and stops when a game starts.
+
 The last panel, **More Llamasoft**, lists Jeff Minter's games on Steam, our other collections and Frogacuda's
 OpenMinotaur.
 
@@ -387,7 +393,9 @@ Git Bash, Python 3 with Pillow for the art tools.
   [MAME](https://github.com/libretro/mame) (GPL-2.0+),
   [Vita3K libretro](https://github.com/WizzardSK/vita3k-libretro) (GPL-2.0),
   [SDL 3](https://libsdl.org) (zlib), [libsndfile](https://libsndfile.github.io/libsndfile/) (LGPL-2.1),
-  [miniz](https://github.com/richgel999/miniz) (MIT; TxK PC beta save states).
+  [miniz](https://github.com/richgel999/miniz) (MIT; TxK PC beta save states),
+  [LibAtrac9](https://github.com/Thealexbarney/LibAtrac9) (MIT; the jukebox's TxK music).
+- The jukebox picture: "Jukebox" from [Openclipart](https://openclipart.org), public domain (CC0).
   Programs containing GPL code (`t2k.exe`, the cores) are distributed under the GPL; the release's `licences` folder
   has every licence text and says where each part's source is.
 - Made with [Claude Code](https://claude.com/claude-code).

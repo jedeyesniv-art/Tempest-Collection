@@ -17,6 +17,7 @@
 #include <cmath>
 #include "../menu.h"
 #include "../settings.h"
+#include "../window_start.h"
 #include "../t3k_scores.h"
 #include "../crt.h"
 #include "../pixfont.h"
@@ -388,7 +389,7 @@ private:
         }
         for(;;){
             SDL_Event event;while(SDL_PollEvent(&event)){
-                pads::HandleEvent(event);
+                pads::HandleEvent(event);winstart::OnEvent(window_,event);
                 if(event.type==SDL_EVENT_KEY_DOWN&&!event.key.repeat){if(event.key.scancode==SDL_SCANCODE_F11)toggle_fullscreen();if(event.key.scancode==SDL_SCANCODE_F5)settings::Reload();
                     if(event.key.scancode==SDL_SCANCODE_F4)settings::Save("show_rates",settings::Num("show_rates",0)==0?"1":"0");
                     if(event.key.scancode==SDL_SCANCODE_F7)settings::Save("native_view",settings::Num("native_view",1)==0?"1":"0");}

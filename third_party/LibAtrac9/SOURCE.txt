@@ -1,0 +1,3 @@
+LibAtrac9 (MIT, Alex Barney): the C decoder from https://github.com/Thealexbarney/LibAtrac9 (C/src), as Vita3K
+vendors it (external/LibAtrac9 at 82767fe38823c32536726ea798f392b0b49e66b9), unmodified. Used by the launcher's
+jukebox for TxK's ATRAC9 music (src/jukebox_sources.cpp).

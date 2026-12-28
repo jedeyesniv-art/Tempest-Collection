@@ -33,7 +33,7 @@ inline void load_collection_settings(){
     std::filesystem::create_directories(collection.userdata);
     if(collection.fromLauncher)runlog::Start(collection.userdata,"t3k");
     settings::SetDefaultText(R"(# Tempest 3000 native settings.
-fullscreen = 1
+# fullscreen = 1 / 0 (F11 or the menu saves it); without the line, as the launcher is (fullscreen on its own).
 vsync = 1
 game_speed = 20
 menu_speed = 30

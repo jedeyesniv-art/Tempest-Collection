@@ -10,6 +10,7 @@
 #endif
 #include "gpu_timer.h"   // (GPU_TIME: nothing outside Windows)
 #include "file_eeprom.h"
+#include "window_start.h"   // (winstart::Prepare before SDL_Init)
 #include "audio_pace.h"   // (collection) src/audio_pace.h: a steady cushion, the device opened in its own format
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -225,6 +226,7 @@ struct Window : CartridgeOutput {
     void open(VideoRegion region){
         pal=region==VideoRegion::Pal;
         width=cartridge_visible_width(pal);
+        winstart::Prepare();   // (window_start.h: the Mac's fullscreen without a Space)
         require(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_AUDIO|SDL_INIT_GAMEPAD));
         window=SDL_CreateWindow("Tempest 2000",960,720,SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY);
         require(window!=nullptr);

@@ -75,6 +75,8 @@ SDL_SRC="$(sed -n 's/^TEMPEST_SDL_SOURCE_DIR:PATH=//p' "$BUILD/CMakeCache.txt")"
 [ -f "$SDL_SRC/LICENSE.txt" ] || SDL_SRC="$BUILD/_deps/sdl3-src"
 cp "$SDL_SRC/LICENSE.txt" "$L/SDL 3 - LICENSE.txt"
 cp "$MOLTENVK/LICENSE" "$L/MoltenVK - LICENSE.txt"
+cp third_party/LibAtrac9/LICENSE "$L/LibAtrac9 - LICENSE.txt"
+cp tools/jukebox/CREDIT.txt "$L/Jukebox art - CREDIT.txt"
 for core in mame-libretro vita3k-libretro; do
   mkdir -p "$L/patches/$core"
   cp third_party/patches/$core/*.patch "$L/patches/$core/"
@@ -94,6 +96,7 @@ Tempest Collection's GitHub repository (https://github.com/jedeyesniv-art/Tempes
                                   tools/build_mame.sh and tools/build_vita3k.sh to:
                                     MAME (libretro)   https://github.com/libretro/mame at 5f5a0774
                                     Vita3K (libretro) https://github.com/WizzardSK/vita3k-libretro at 29ad0e79
+  third_party/LibAtrac9/          LibAtrac9 (MIT), unmodified: the jukebox's ATRAC9 decoder (TxK's music)
   SDL 3.4.16 is used unmodified. libMoltenVK.dylib is MoltenVK $(brew list --versions molten-vk | awk '{print $2}')
   (https://github.com/KhronosGroup/MoltenVK) as Homebrew builds it, unmodified.
 
