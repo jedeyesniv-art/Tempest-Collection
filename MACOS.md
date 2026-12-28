@@ -2,8 +2,9 @@
 
 Started 2026-12-20. Native T2K (Frogacuda's reconstruction, `src/t2k_runtime`, with the collection front end: menu,
 bindings, save states, TEMPEST 2500) and native T3K build and play on the Mac (PR 1). Next: the launcher (PR 2, the
-Mac list = native T2K + T3K), then arcade Tempest (t81: the MAME libretro core built as a .dylib; done, below). Not the emulated
-T2K, TxK, Space Giraffe or T4K. T2K's Enhanced / Remaster are to move onto SDL_GPU (Metal on the Mac), as T3K's
+Mac list = native T2K + T3K), then arcade Tempest (t81: the MAME libretro core built as a .dylib; done, below) and TxK's PS Vita
+version (the Vita3K core on Vulkan through MoltenVK; done, below). Not the emulated T2K, the TxK PC beta, Space
+Giraffe or T4K. T2K's Enhanced / Remaster are to move onto SDL_GPU (Metal on the Mac), as T3K's
 renderer already is; until then the Mac draws T2K's Original graphics. Lands upstream as small PRs. The Mac build is
 a personal, unsigned `.app`; no signing or notarization.
 
@@ -82,6 +83,28 @@ and turns down GL cores on the Mac (macOS stops at GL 4.1; MAME draws in softwar
 ROMs as on Windows: a MAME 0.289 `tempest.zip` in `game/` (old sets without the PROMs 136002-125..132 are refused).
 Checked: headless play to level 3 (--autoplay); windowed with CRT off / CRT+ / CRT++; the settings menu; sound
 (--wav: 48 kHz stereo, not silent); the launcher's start (LAUNCHER_DRY_URL=1).
+
+## TxK (PS Vita) on the Mac (2026-12-27, branch njm/macos-txk, stacked on njm/macos-t81)
+
+`build-mac/txk`. The Vita3K core: `sh tools/build_vita3k.sh` clones WizzardSK/vita3k-libretro at the pinned commit
+when third_party/vita3k-libretro is missing, applies third_party/patches/vita3k-libretro (all seven as they are),
+and builds `build_vita3k/lib/vita3k_libretro.dylib` as the fork's macOS CI does, with Make (~2.5 min on an M3 Max).
+macOS has no GL 4.4, so the core draws with Vulkan: `src/lr_vulkan.cpp` (txk only, LR_VULKAN) loads MoltenVK
+(`libMoltenVK.dylib` beside txk, else Homebrew's: `brew install molten-vk`), lets the core make its device through
+its negotiation interface, and copies each picture back as XRGB8888 inside retro_run (~0.7 ms with the wait, 960x544).
+CMake's txk_runtime copies the core and MoltenVK beside txk. Mac defaults and differences:
+- `vita3k_memory_mapping = disabled` (txk_settings.txt overrides): the core's double-buffer write-protects guest
+  pages, and on the Mac's 16 KB pages every guest write to one faulted into its "keep going" path (thousands a
+  minute). The standalone Vita3K runs without mapping there too.
+- The core links its own SDL (3.4.16, as ours): the Objective-C runtime warns at start of classes in both. Same code,
+  and the core never starts SDL video; harmless so far.
+- txk_timing (the Deck's timing lines in txk.log) is not written on the Mac; the launcher has no TxK PC beta there.
+Tilt (both platforms): lr_host answers GET_SENSOR_INTERFACE; txk hands over the pad's accelerometer / gyroscope
+(menu Controls > Tilt, default on), axes as the standalone Vita3K maps a gamepad's.
+Game files as on Windows: the base game folder (e.g. PCSE00397, a NoNpDrm dump from ux0:app, licence included) or the
+.pkg in `game/`, and the firmware in `vita_firmware/`. An update-only folder (category gp, from ux0:patch) is refused.
+Checked: headless to level 1 (pictures, --wav); played by hand in a window (8BitDo Pro 3, tilt); the launcher's
+card and start (LAUNCHER_DRY_URL=1).
 
 ## Phases
 

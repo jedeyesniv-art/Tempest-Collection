@@ -44,6 +44,22 @@ if(APPLE)
   add_custom_target(t81_runtime ALL
     COMMAND test ! -f "${T81_CORE}" || ${CMAKE_COMMAND} -E copy_if_different "${T81_CORE}" "${CMAKE_BINARY_DIR}"
     DEPENDS t81 VERBATIM)
+  # TxK (PS Vita): the Vita3K libretro core built by tools/build_vita3k.sh, drawing with Vulkan through MoltenVK
+  # (lr_vulkan.cpp; brew install molten-vk). Both copied beside txk.
+  set(VITA3K_SRC "${CMAKE_SOURCE_DIR}/third_party/vita3k-libretro")
+  if(EXISTS "${VITA3K_SRC}/vita3k/libretro/libretro_vulkan.h")
+    add_executable(txk src/txk_main.cpp src/txk_timing.cpp src/volume.cpp src/txk_menu.cpp src/lr_host.cpp
+      src/lr_vulkan.cpp src/settings.cpp src/runlog.cpp src/menu.cpp src/pixfont.cpp src/controls.cpp src/pads.cpp)
+    target_link_libraries(txk PRIVATE SDL3::SDL3-static)
+    target_compile_definitions(txk PRIVATE _USE_MATH_DEFINES LR_VULKAN)
+    target_include_directories(txk PRIVATE "${VITA3K_SRC}/external/VulkanMemoryAllocator-Hpp/Vulkan-Headers/include")
+    set(TXK_CORE "${CMAKE_SOURCE_DIR}/build_vita3k/lib/vita3k_libretro.dylib")
+    find_file(MOLTENVK_LIB libMoltenVK.dylib PATHS /opt/homebrew/lib /usr/local/lib NO_DEFAULT_PATH)
+    add_custom_target(txk_runtime ALL
+      COMMAND test ! -f "${TXK_CORE}" || ${CMAKE_COMMAND} -E copy_if_different "${TXK_CORE}" "${CMAKE_BINARY_DIR}"
+      COMMAND test ! -f "${MOLTENVK_LIB}" || ${CMAKE_COMMAND} -E copy_if_different "${MOLTENVK_LIB}" "${CMAKE_BINARY_DIR}"
+      DEPENDS txk VERBATIM)
+  endif()
   return()
 endif()
 option(TEMPEST_T3K_ONLY "Build only native Tempest 3000" OFF)

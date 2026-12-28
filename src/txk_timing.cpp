@@ -1,6 +1,15 @@
 // txk_timing.cpp - see txk_timing.h.
 #include "txk_timing.h"
 
+#ifndef _WIN32
+// (MACOS.md) the Windows / Proton thread and sysfs readings: not on the Mac yet, where the timing lines are not written
+namespace txk_timing {
+void Start() {}
+void Add(const Tick&) {}
+void Pause() {}
+void Stop() {}
+}  // namespace txk_timing
+#else
 #include <windows.h>
 #include <tlhelp32.h>
 #undef min
@@ -235,3 +244,4 @@ void Stop() {
 }
 
 }  // namespace txk_timing
+#endif   // _WIN32

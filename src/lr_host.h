@@ -44,6 +44,9 @@ void SetMouse(int dx, int dy);
 // A touch on the game's picture for the coming frames (RETRO_DEVICE_POINTER, one point; the Vita3K core's front
 // touchscreen): x, y from 0 (left / top) to 1 (right / bottom); down = false lifts it.
 void SetTouch(bool down, float x, float y);
+// The pad's motion sensors for the coming frames (GET_SENSOR_INTERFACE, port 0; the Vita3K core's tilt), in libretro's
+// units and axes: accelerometer m/s^2, gyroscope rad/s. Until set: lying still, flat (gravity +z), no turning.
+void SetMotion(const float accel[3], const float gyro[3]);
 void RunFrame();                // one retro_run
 // Timings of the last RunFrame (ns): all of retro_run, and within it the wait for the GPU and the copy of a GL
 // picture into LastFrame. on = also glFinish before the copy, so the wait is measured apart (txk --perf).
