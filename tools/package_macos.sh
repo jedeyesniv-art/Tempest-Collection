@@ -3,10 +3,10 @@
 # arcade Tempest and TxK, with the MAME / Vita3K cores and MoltenVK) and zips it with a README.
 #   tools/package_macos.sh [version]      (version: default git describe; the release job passes the tag)
 #   -> dist/macos/TempestCollection-<version>-macOS.zip
-# Needs Xcode's command line tools, CMake, python3 and Homebrew's molten-vk (and vulkan-headers when the Vita3K core
-# comes from a cache: .github/workflows/macos-release.yml). A core that is not built yet is built here (MAME ~2 min,
-# Vita3K ~3 min on an M3 Max). arm64 only, macOS 13.3 or later (the Vita3K core's floor). Ad-hoc signed, not
-# notarized: Gatekeeper asks once (README.txt). Ends with a check that refuses game files, firmware and saves.
+# Needs Xcode's command line tools, CMake, python3 and Homebrew's molten-vk. A core that is not built yet is built
+# here (MAME ~2 min, Vita3K ~3 min on an M3 Max). arm64 only, macOS 13.3 or later (the Vita3K core's floor).
+# Ad-hoc signed, not notarized: Gatekeeper asks once (README.txt). Ends with a check that refuses game files,
+# firmware and saves.
 set -euo pipefail
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 cd "$ROOT"
