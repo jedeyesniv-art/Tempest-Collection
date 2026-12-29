@@ -109,6 +109,10 @@ void Install(bool from_launcher,bool profile_mode) {
   p.Header("CHEATS");
   p.Choice("Infinite lives", "cheat_inf_lives", {"0", "1"}, {"Off", "On"});
   p.Choice("Invulnerable (CHUPACABRA)", "cheat_invulnerable", {"0", "1"}, {"Off", "On"});
+  p.Choice("Sheepie save: grabbed by a flipper", "cheat_sheepie_grab", {"0", "1"}, {"Off", "On"});
+  p.Choice("Sheepie save: shot / hit", "cheat_sheepie_hit", {"0", "1"}, {"Off", "On"});
+  p.Number("  Time to fire the zapper", "cheat_sheepie_ms", 10, 900, 5, "%.0f ms", 500)->when = [] {
+    return settings::Num("cheat_sheepie_grab", 0) != 0 || settings::Num("cheat_sheepie_hit", 0) != 0; };
   p.Header("");
   p.ResetAll();
   p.Button(from_launcher ? "Return to launcher" : "Quit", menu::kQuit, true);

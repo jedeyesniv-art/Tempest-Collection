@@ -363,6 +363,29 @@ Runs ~4-5x real time headless. Core says 60.054 fps, 48044 Hz; picture 326x240.
   each level start sets $800BA358 = 0 with it (else 0x121), we also set that at once in play. Kept set while on,
   cleared once when switched off (so the typed password still works with the setting off). Tested --check-combat
   level 13, TEMPEST_CHECK_PATTERN=1 (no fire), 3000 updates: off = all 3 lives lost, on = none lost.
+- Cheats "Sheepie save: grabbed by a flipper" / "shot / hit" (2026-12-28; cheat_sheepie_grab / _hit, off;
+  game/TempestSheepieSave.h): TxK / T4K's rule - an enemy touching the claw gives a moment (cheat_sheepie_ms, menu
+  "Time to fire the zapper" 10-900 ms in 5s, default 500; the host turns it into 16.16 game ticks at the running
+  gameplay speed, each save copies it into game memory; 900 = 18 ticks at 20/s, 10 = 0x3333 and still saves)
+  to fire the FULL Superzapper (the first of a life's two; one save a life, as TxK); the zap then saves the claw and
+  contacts are ignored while it runs. No full zap ready = dies at once, as without the cheat. Found by watching the
+  death word: $800BA2F8 = 1 = a flipper's grab (the claw's own collision callback 0x80014CD6, other party type 0x200,
+  claw dragged down), 2 = hit (callback_enemy_contact sets $800DC274 bit 0x20; enemy shots in the runs seen; spikes
+  also set it via resolve_lane_contact - never saved). Type bits: collision status bits 8-15 (0x100 = the claw), a hit
+  ORs both objects' types + 0x100000. The zap count is the session context's c[3] (2 at each life start, button bit
+  8, $800DC250 low byte = a zap running), mirrored each step into the cheat's state. That state lives in game-local
+  RAM $201FF000 (untouched by any code of the game: a touch map over --check and two --check-combat runs found
+  $20100C80-$20100CFF the only used part of that bank), so save states and frame re-runs keep it. A contact is
+  seen twice a frame, enemy first: an enemy dying on the claw runs callback_score, which marks the claw CAUGHT
+  ($800DC274 bit 4: the claw's callback then does nothing - first build only held the claw's side, so a saved claw
+  stayed frozen with the dead flipper, owner 2026-12-28); the hold now starts there and skips that mark (the enemy
+  still dies and scores, as when shot). A grab not saved dies through the claw's recorded grab branch, run from its
+  per-frame callback (the dead enemy touches no more). After a save, contacts are ignored while the zap runs
+  (~3 s at level 1). Off = memory untouched: --check-combat with T3K_HASH_EVERY=600 identical to main (28 hashes).
+  Tests: T3K_SHEEPIE_LOG=1 (events), T3K_SHEEPIE_AUTOZAP=1 (check runs press the zapper while a save is pending),
+  T3K_WATCH=<hex>[/mask],... (a backtrace for each change of a $80 RAM word; native_frame_memory.h). Pattern-0
+  combat: off 3 deaths (2 / 1 / 1), on + no zap same deaths and reasons, on + autozap 3 saves. NOT yet: by hand;
+  pulsars / fuseballs and later levels (the second contact callback 0x80013574 never fired in these runs).
 
 ### T3K NOSDAFLOSSIE crash (2026-12-06; a player: "entering the level password NOSDAFLOSSIE crashes the game")
 - NOSDAFLOSSIE = password index 56 -> c[3] = 128 = "level 129" (table dumped with T3K_DUMP_AT: 55 "gorau" = 127,
@@ -2431,6 +2454,16 @@ The launcher's jukebox panel (before MORE LLAMASOFT) plays three soundtracks fro
 - A game's start PAUSES the music (the jukebox stays loaded); it plays on where it was once nothing runs or starts (no child / steam_wait / deck_exe / pending). Kept: shuffle, repeat, jukebox_out (ticked-off tracks by game/TITLE), jukebox_track (resumed at start when jukebox_autoplay = 1; off by default, maintainer's review of #56).
 - FULLSCREEN AT A GAME'S START (owner 2026-12-28, Mac: t2k / t3k came up windowed with fullscreen = 1 in their files): src/window_start.h in t81, txk, t3k, native T2K - raise, fullscreen, SyncWindow, raise; if not fullscreen after that, again at the window's first focus ("window: fullscreen ..." in the game's log). That retry ALSO failed (SDL said "on", the window stayed): macOS drops the move to a fullscreen SPACE while the launcher's own Space is in front. Fix: winstart::Prepare() before SDL_Init in every program (launcher too) sets SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES = 0: fullscreen = a borderless window over the screen, no Space, no slide. No fullscreen line in a game's settings = as the launcher (TEMPEST_LAUNCHER_FULLSCREEN, set before each start),
   or with neither fullscreen, but native T2K windowed (as before); the default templates no longer write the line.
+
+## T2K: Infinite Superzapper (2026-12-29; issue #45 and later reports: "not infinite, more immediate")
+
+- The cheat held the game's inf_zap ($E9C6): zappit then does not use up _sz, so ONE zap kills everything at once; the
+  zaps left are szap_avail ($CA68: 1 = a full one, 0 = the one-enemy one, -1 = none until the next level), untouched.
+- Now szap_avail is put back to 1 whenever it is below 1 (t2k.cpp BeforeFrame, collection_window.h); inf_zap is left to
+  the game. Held button = zap after zap. Measured with five presses in normal levels: native 2 zaps -> 5, emulated every
+  press; cheat off as before. Not tried with two players.
+- Tests: --quit-after counts the loaded state's own clock (a state ends the run at once); bonus rounds have no zapper;
+  the emulated press name of the zapper is y.
 
 ## Recipes and lessons
 

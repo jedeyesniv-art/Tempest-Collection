@@ -59,6 +59,9 @@ t3k_stick_curve = 2.5
 t3k_input_gain = 0.9
 cheat_inf_lives = 0
 cheat_invulnerable = 0
+cheat_sheepie_grab = 0
+cheat_sheepie_hit = 0
+cheat_sheepie_ms = 500
 t3k_keep_progress = 1
 t3k_start_level = 0
 )");

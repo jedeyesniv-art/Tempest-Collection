@@ -80,6 +80,12 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
 ## Where we are (2026-12-11)
+- Released: **v2.0.12 (2026-12-29)** = T2K's Infinite Superzapper (native + emulated) really is infinite now (szap_avail; NOTES.md).
+  PR #57 (T3K Sheepie save cheats, off by default; by memory) merged. Play folder: t2k, t2k_native, t3k refreshed
+  (.2026-12-29.bak; the release has the same code). Smoke 13/13, ctest 6/6. PRs #55 (Mac .app) and #56 (Tempest Jukebox) reviewed + built here, WAITING on changes asked: #55
+  app_paths.h u8path (accented folders), #56 a launcher crash on file names outside the code page, autoplay OFF by
+  default (owner). Trial fixes logs\pr1229\path_fixes.patch; test build logs\pr1229\jukebox_build. #56's core patch 0009
+  is on the clone's branch test-0009.
 - Released: **v2.0.11 (2026-12-28)** = #50 (TxK Vita's "Trance One" noise: core patch 0008, core rebuilt; NOTES.md) and PRs #53 / #54 /
   #49 / #51 MERGED (macOS: arcade Tempest, TxK Vita, native T2K's graphics; not tried on a Mac here). TxK Vita has Tilt in
   Controls, OFF by default (owner; #54 had it on). Smoke 13/13, ctest 6/6. Play folder not refreshed. #52: yes to a GitHub

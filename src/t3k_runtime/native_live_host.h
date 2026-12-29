@@ -272,6 +272,11 @@ public:
         // Infinite lives: the death phases leave the life count alone (tempest_native::session_infinite_lives). It wrote
         // 3 into $800BAC7C before - the Nuance-era lives word, not the native game's count (player report, 2026-12-12).
         if(!journal.replaying())tempest_native::session_infinite_lives()=settings::Num("cheat_inf_lives",0)!=0;
+        // Sheepie save (TempestSheepieSave.h): the kinds of claw death a ready full Superzapper can save.
+        if(!journal.replaying())tempest_native::session_sheepie()=(settings::Num("cheat_sheepie_grab",0)!=0?tempest_native::sheepieGrab:0)|
+                                                                  (settings::Num("cheat_sheepie_hit",0)!=0?tempest_native::sheepieHit:0);
+        if(!journal.replaying()){double ms=(std::clamp)(settings::Num("cheat_sheepie_ms",500),10.0,900.0),rate=activeTiming.rates[0]?activeTiming.rates[0]:20;
+            tempest_native::session_sheepie_window()=(std::max)(1U,uint32_t(ms*rate*65536.0/1000.0+0.5));}
         // Scores are the only inherited helper that writes through a RAM view.
         // Protect both writable regions with the native phase journal first.
         std::vector<uint32_t> scores;std::array<uint32_t,8> event{};memory.read32(0x800BAC7C,event[0]);
@@ -490,6 +495,9 @@ private:
         // wait for every button to be released, so start it in play; e.g. 1:3300 with --check-combat).
         if(check_){static const char* hold=std::getenv("T3K_HOLD_BUTTONS");
             if(hold){const char* at=std::strchr(hold,':');if(!at||frames_>=std::strtoull(at+1,nullptr,10))record_.words[1]|=uint32_t(std::strtoul(hold,nullptr,16))<<16;}}
+        // Test: T3K_SHEEPIE_AUTOZAP=1 presses the Superzapper in a check run while a sheepie save is pending.
+        if(check_&&mem_){static const bool autozap=std::getenv("T3K_SHEEPIE_AUTOZAP")!=nullptr;uint32_t state=0;
+            if(autozap&&mem_->read32(tempest_native::kSheepieState+4,state)&&state==tempest_native::sheepiePending)record_.words[1]|=8U<<16;}
         if(suppress_&&check_)suppress_=false;   // scripted input is not a held physical button (and save/load continuity tests need it)
         if(suppress_){bool held=(record_.words[1]>>16)!=0;record_.words[1]=0;mouseDelta_=0;suppress_=held;}
         return true;

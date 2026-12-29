@@ -13,6 +13,9 @@ struct CallbackTimingServices {
 struct CallbackServices:CallbackTimingServices{virtual bool play_sound(uint32_t cue,uint32_t& handle)=0;virtual ~CallbackServices()=default;};
 struct CallbackSoundCall{uint32_t cue,handle;};
 struct CallbackInput{uint32_t entry,object,draw,values,parameters;std::array<uint32_t,8> arguments{};};
+}
+#include "TempestSheepieSave.h"   // (our cheat; needs CallbackInput)
+namespace tempest_native {
 // A few legacy branches unwind a saved caller vector. Preserve that explicit
 // continuation effect rather than treating every callback as a normal return.
 struct CallbackResult{uint32_t unwindWords,trap=0,trapValue=0;};
@@ -32,7 +35,7 @@ inline bool callback_vector(CommandMemory& m,uint32_t address,std::array<uint32_
 inline bool callback_score(CommandMemory& m,uint32_t object,uint32_t amount,CallbackServices* services){
     uint32_t flags,word,level,score,remaining;
     if(!m.read32(0x801131B4,flags))return false;
-    if(flags&0x100){if(!m.read32(0x800DC274,word)||!m.write32(0x800DC274,word|4))return false;}
+    if(flags&0x100&&!sheepie_hold_death(m,(flags&0x200)?sheepieGrab:sheepieHit)){if(!m.read32(0x800DC274,word)||!m.write32(0x800DC274,word|4))return false;}
     if(!m.read32(0x800DC2E0,level)||!m.read32(0x800DC240,score)||!m.read32(0x800DC278,remaining))return false;
     uint32_t delta=(level+1)*amount,next=remaining-delta;score+=delta;
     bool positive=int64_t(int32_t(remaining))-int32_t(delta)>0;
@@ -124,13 +127,13 @@ inline bool callback_emit_21B00(CommandMemory& m,const CallbackInput& in){
 inline bool callback_enemy_contact(CommandMemory& m,const CallbackInput& in,uint32_t appearance,CallbackServices* services){
     uint32_t flags,value;if(!m.read32(0x801131B4,flags))return false;
     if(!(flags&0x100000))return append_object_event(m,2,in.object);
-    if(flags&0x100){if(!m.read32(0x800DC274,value)||!m.write32(0x800DC274,value|0x20))return false;}
+    if(flags&0x100){if(!sheepie_hold_death(m,sheepieHit)&&(!m.read32(0x800DC274,value)||!m.write32(0x800DC274,value|0x20)))return false;}
     else if(!callback_mark_collision(m,in,appearance)||!callback_sound(services,0x80002F0D))return false;
     return callback_emit_21B00(m,in);
 }
 inline bool callback_disable_common(CommandMemory& m,const CallbackInput& in){
     uint32_t count,flags;if(!m.read32(in.parameters+0x30,count)||!m.write32(in.parameters+0x30,count-1)||!m.write32(in.values+0x3C,0)||!m.write32(in.values+4,0)||!m.write32(in.values+0x14,0)||!m.write32(in.object+0x30,0)||!m.write32(in.object+0x38,0)||!m.read32(0x801131B4,flags))return false;
-    if(flags&0x100)return m.write32(in.object+0x30,0)&&m.write32(in.parameters+0x14,in.object);
+    if(flags&0x100)return m.write32(in.object+0x30,0)&&m.write32(in.parameters+0x14,in.object)&&sheepie_note_parked(m,in);   // (sheepie: our cheat)
     uint32_t vector=(in.values+0x20)&~15U,words[4]{0,0x1000,0x10000,0x82000304};
     for(unsigned k=0;k<4;++k)if(!m.write32(vector+k*4,words[k]))return false;
     return m.write32(in.object+0x30,0x200000)&&m.write32(in.object+0x24,0x900);
@@ -222,6 +225,7 @@ inline bool callback_player_actions(CommandMemory& m,const CallbackInput& in,Cal
     if((!services||services->simulation_step().legacy_boundary())&&!callback_global_emit(m,in,services,volatile3))return false;
     if(!m.read32(0x800DC274,flags))return false;
     if(flags&0x20)return callback_player_terminate(m,in,0x800DC274,in.arguments[2]);
+    {bool died;if(!sheepie_grab_due(m,in,died))return false;if(died)return true;}   // (our cheat: TempestSheepieSave.h)
     if(flags&0x40){
         if(!m.write32(0x800DC274,flags&~0x40U)||!append_event_packet(m,0x30004,{0x8010CF70,0x800DC274,in.arguments[2],volatile3})||!append_object_event(m,0x12D05,in.object))return false;
     }
@@ -498,6 +502,7 @@ inline bool execute_callback(CommandMemory& m,const CallbackInput& in,CallbackRe
         if(!m.read32(0x800DC274,a))return false;
         if(a&0x20)return callback_player_terminate(m,in,in.arguments[1],in.arguments[2]);
         if(!m.read32(0x801131B4,b))return false;
+        if(sheepie_hold_death(m,(b&0x200)?sheepieGrab:sheepieHit,(b&0x200)?&in:nullptr,b))return true;   // (our cheat: TempestSheepieSave.h)
         if(b&0x200){
             if(!append_event_packet(m,0x30004,{0x8010CE60,b,in.arguments[2],in.arguments[3]})||!append_object_event(m,0x12D05,in.object)||!m.read32(0x800DC274,a)||!m.write32(0x800DC274,a|4))return false;
             return m.write32(in.parameters+0x28,1);

@@ -259,7 +259,8 @@ CrossOver's Quit All Applications) and it has crashed between levels.
   corners.
 - High scores, volume, resolution, vector style and the CRT settings; five save-state slots (at every framerate).
 - Remembers the furthest level you have reached between sessions; Game > Start level unlocks a level as its password
-  would. Cheats: infinite lives and Invulnerable (the game's own CHUPACABRA cheat).
+  would. Cheats: infinite lives, Invulnerable (the game's own CHUPACABRA cheat) and the Sheepie save (from TxK and
+  Tempest 4000: when an enemy grabs or hits the claw, fire the full Superzapper in time - half a second by default, 10 to 900 ms - to survive).
 - The disc compression tool (`.nuz`: the music re-encoded as Ogg Vorbis, the rest untouched).
 - The sound stays in step with the game after a freeze or a hitch (it used to stay late for the rest of the session).
 - No sound hiccup at level starts: the opening of each music track is decoded ahead in the background, and the
