@@ -5,6 +5,12 @@
 #include "native_profile.h"
 #include "native_memory_journal.h"
 #include <vector>
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#ifndef _WIN32
+#include <execinfo.h>   // (T3K_WATCH backtraces)
+#endif
 namespace tempest_native {
 // Write-through transactions let picture decoding see the just-built records
 // while retaining rollback on a missing compute/audio/render dependency.
@@ -86,6 +92,19 @@ private:
         if(active_){auto fresh=before_.capture_range(bank,offset,bytes,banks_[bank].data());if(profiling::enabled()&&profiling::collecting)profiling::data.newWords+=fresh;}
     }
     void store(Bank bank,uint32_t offset,uint32_t value,bool record){
+        // Test: T3K_WATCH=<hex address>[,...] (system RAM, $80xxxxxx) prints each change of those words with the
+        // code that wrote it (a backtrace, not on Windows: build without optimisation for readable frames).
+        // <address>/<mask> reports only changes of those bits.
+        static const std::vector<std::pair<uint32_t,uint32_t>> watch=[]{std::vector<std::pair<uint32_t,uint32_t>> w;if(const char* v=std::getenv("T3K_WATCH"))
+            for(const char* p=v;*p;){char* end;uint32_t a=uint32_t(std::strtoul(p,&end,16))&0x7FFFFC,mask=~0U;if(*end=='/')mask=uint32_t(std::strtoul(end+1,&end,16));
+                w.push_back({a,mask});p=*end?end+1:end;}return w;}();
+        bool hit=false;if(bank==system)for(auto& [a,mask]:watch)if(a==offset&&((word(bank,offset)^value)&mask))hit=true;
+        if(hit){
+            std::printf("WATCH $%08X %08X -> %08X\n",0x80000000U|offset,word(bank,offset),value);
+#ifndef _WIN32
+            void* frames[24];int n=backtrace(frames,24);backtrace_symbols_fd(frames,n,1);
+#endif
+            std::fflush(stdout);}
         if(checkpointActive_)checkpointBefore_.capture_word(bank,offset,banks_[bank].data());
         if(record&&active_){bool fresh=before_.capture_word(bank,offset,banks_[bank].data());if(fresh&&profiling::enabled()&&profiling::collecting)++profiling::data.newWords;}
         auto* p=banks_[bank].data()+offset;for(unsigned k=0;k<4;++k)p[k]=uint8_t(value>>(24-k*8));

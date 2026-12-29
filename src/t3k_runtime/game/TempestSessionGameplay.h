@@ -5,7 +5,7 @@ namespace tempest_native {
 // Original object callbacks still own collision, damage and enemy lifetimes.
 inline bool step_session_gameplay(CommandMemory& m,GameSessionServices& services,GameSessionState& state){
     if(state.phase!=GameSessionPhase::playing&&state.phase!=GameSessionPhase::active)return false;
-    auto c=state.context;uint32_t base=state.frameBase,value,other,flags,buttons,handle,random;
+    auto c=state.context;uint32_t base=state.frameBase,value,other,flags,buttons,handle,random;const bool lifeStart=state.phase==GameSessionPhase::playing;
     SimulationStep step=services.simulation_step();if(!step.valid())return false;
     auto write=[&](uint32_t address,uint32_t v){return m.write32(address,v);};
     auto local=[&](uint32_t offset,uint32_t v){return write(base-offset,v);};
@@ -22,6 +22,7 @@ inline bool step_session_gameplay(CommandMemory& m,GameSessionServices& services
     if(!m.read32(0x801133C8,value))return false;if(value)return finish();
     uint32_t threshold,level;if(!load(0x3A4,threshold)||!load(0x394,level)||(step.legacy_boundary()&&!prepare_session_spawn(m,threshold,level,services)))return false;c[17]=0x8001DF28;c[15]=0x8001F70A;
     if(!apply_menu_parameters(m,base-0x100,c[13],step))return false;c[17]=0x8001DF40;
+    if(!m.read32(0x800DC250,value)||!sheepie_step(m,step,c[3],(value&255)!=0,lifeStart))return false;   // (our cheat)
     if(!services.gameplay_frame(c))return false;c[17]=0x8001DF4A;
     if(!m.read32(0x800DC2E0,c[15]))return false;if(int32_t(c[15])>4&&!write(0x800DC2E0,4))return false;
     if(!m.read32(0x800DC2E0,value)||!m.read32(0x800B4F64,c[15]))return false;
