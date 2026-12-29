@@ -1,9 +1,12 @@
-// jukebox.h - TEMPEST JUKEBOX: the soundtracks of Tempest 2000, Tempest 3000 and TxK, played by the launcher from the
-// player's own game files (nothing of them is shipped):
+// jukebox.h - TEMPEST JUKEBOX: the soundtracks of Tempest 2000, Tempest 3000, TxK and TxK's 2015 PC beta, played by
+// the launcher from the game files:
 //   Tempest 2000: the cartridge's 7 ProTracker tunes, played by native T2K's tracker (jukebox_t2k.cpp)
 //   Tempest 3000: the disc's 19 music tracks, Ogg Vorbis in the .nuz (or the .iso's raw 32 kHz PCM)
 //   TxK:          its 21 ATRAC9 tracks, decrypted out of the game folder once by txk --export-music into
 //                 <data>/jukebox/txk (the dump is encrypted; the Vita3K core decrypts it, core patch 0009)
+//   TxK PC beta:  its 21 Ogg Vorbis tracks, plain files in the demo's folder (the Windows release ships it), or the
+//                 Mac .app's own copy (Contents/Resources/jukebox/txkpc, package_macos.sh). Mostly the Vita's
+//                 tracks, but not all: a game of its own in the list.
 #pragma once
 
 #include <cstdint>
@@ -13,21 +16,21 @@
 
 namespace jukebox {
 
-enum class Game { T2K = 0, T3K = 1, TxK = 2 };
-constexpr int kGames = 3;
+enum class Game { T2K = 0, T3K = 1, TxK = 2, TxKPC = 3 };
+constexpr int kGames = 4;
 
 struct Track {
   Game game;
   std::string title;
   int number = 0;              // within its game, from 1
   enum class Kind { T2kModule, Vorbis, RawBe, At9 } kind = Kind::T2kModule;
-  std::filesystem::path file;  // the cartridge, disc image or .at9
+  std::filesystem::path file;  // the cartridge, disc image, .at9 or .ogg
   uint64_t offset = 0, size = 0;
   int index = 0;               // T2K: the module
 };
 
 struct Library {
-  std::vector<Track> tracks;             // in game order: T2K, T3K, TxK
+  std::vector<Track> tracks;             // in game order: T2K, T3K, TxK, TxK PC beta
   std::string missing[kGames];           // why a game has no tracks ("" = it has them)
   std::filesystem::path txk_game;        // TxK's encrypted game folder, when its music is not exported yet
   std::filesystem::path txk_music;       // where txk --export-music puts it

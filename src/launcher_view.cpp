@@ -31,9 +31,10 @@ const Style kStyles[] = {
     {"txk", {80 / 255.f, 200 / 255.f, 1.f}, 0.3f},  {"t4k", {80 / 255.f, 120 / 255.f, 1.f}, 0.45f},
     {"more", {1.f, 190 / 255.f, 60 / 255.f}, 0.35f},   // MORE LLAMASOFT: llama gold
     {"jukebox", {1.f, 110 / 255.f, 60 / 255.f}, 0.5f},  // TEMPEST JUKEBOX: neon tube orange
+    {"txkpc", {190 / 255.f, 120 / 255.f, 1.f}, 0.3f},   // (the jukebox's TxK PC beta: its card's purple)
 };
-// The jukebox's three games, in their own panels' colours (the jukebox page's headings, ticks and lights).
-const char* const kJukeGames[3] = {"t2k", "t3k", "txk"};
+// The jukebox's four games, in their own panels' colours (the jukebox page's headings, ticks and lights).
+const char* const kJukeGames[4] = {"t2k", "t3k", "txk", "txkpc"};
 const Style& StyleOf(const std::string& id) {
   for (const Style& s : kStyles)
     if (id == s.id) return s;
@@ -574,13 +575,12 @@ void JukeBars(float t, float a) {
 void NowPlaying() {
   if (g_juke_show < 0.01f || g_juke_now.title.empty()) return;
   const float w = W(), h = H(), u = std::max(1.5f, h / 330.f) * 0.7f, a = g_juke_show;
-  static const char* const names[3] = {"TEMPEST 2000", "TEMPEST 3000", "TxK"};
-  static const char* const ids[3] = {"t2k", "t3k", "txk"};
-  const Col gc = StyleOf(ids[std::clamp(g_juke_now.game, 0, 2)]).accent, dim{0.7f, 0.72f, 0.8f};
+  static const char* const names[4] = {"TEMPEST 2000", "TEMPEST 3000", "TxK", "TxK PC BETA"};
+  const Col gc = StyleOf(kJukeGames[std::clamp(g_juke_now.game, 0, 3)]).accent, dim{0.7f, 0.72f, 0.8f};
   const Col jc = StyleOf("jukebox").accent;
   const std::string head = g_juke_now.stopped ? std::string("JUKEBOX - STOPPED")
                                                 : std::string(g_juke_now.paused ? "II " : "JUKEBOX - ") +
-                                                      names[std::clamp(g_juke_now.game, 0, 2)];
+                                                      names[std::clamp(g_juke_now.game, 0, 3)];
   char tm[40];
   const int p = int(g_juke_now.pos), l = int(g_juke_now.len);
   if (g_juke_now.stopped) std::snprintf(tm, sizeof tm, "-:--");
@@ -1102,15 +1102,15 @@ void DrawJukebox(SDL_Renderer* ren, const JukeState& st, double dt_in) {
   y += hu * 7 + u * 6;
   {
     const char* rep[3] = {"REPEAT: OFF", "REPEAT: LIST", "REPEAT: TRACK"};
-    const std::string labels[6] = {"ALL", "T2K", "T3K", "TxK", "SHUFFLE", rep[std::clamp(st.repeat, 0, 2)]};
-    const bool on[6] = {st.only == -1, st.only == 0, st.only == 1, st.only == 2, st.shuffle, st.repeat != 0};
+    const std::string labels[7] = {"ALL", "T2K", "T3K", "TxK", "TxK PC", "SHUFFLE", rep[std::clamp(st.repeat, 0, 2)]};
+    const bool on[7] = {st.only == -1, st.only == 0, st.only == 1, st.only == 2, st.only == 3, st.shuffle, st.repeat != 0};
     float total = 0;
-    const float bu = std::min(u * 0.85f, lw / (6.f * 50));
+    const float bu = std::min(u * 0.85f, lw / (7.f * 50));
     for (const std::string& l : labels) total += TextWidth(l, bu) + bu * 10;
     float bx = cx - total / 2;
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 7; ++i) {
       const float tw = TextWidth(labels[i], bu), bwid = tw + bu * 8;
-      const Col c = i >= 1 && i <= 3 ? StyleOf(kJukeGames[i - 1]).accent : i == 0 ? Col{1, 1, 1} : hint;
+      const Col c = i >= 1 && i <= 4 ? StyleOf(kJukeGames[i - 1]).accent : i == 0 ? Col{1, 1, 1} : hint;
       if (on[i]) Fill(bx, y - bu * 2, bwid, bu * 11, c, 0.18f);
       const float gl = std::max(1.f, h / 900);
       Glow(bx, y - bu * 2, bx + bwid, y - bu * 2, gl, c, on[i] ? 0.9f : 0.25f, 4);
@@ -1123,7 +1123,7 @@ void DrawJukebox(SDL_Renderer* ren, const JukeState& st, double dt_in) {
   // the list: each game's heading, then its tracks (or why it has none)
   struct Item { int kind; int game; int row; };   // kind 0 heading, 1 note, 2 track
   std::vector<Item> items;
-  for (int g = 0; g < 3; ++g) {
+  for (int g = 0; g < 4; ++g) {
     items.push_back({0, g, -1});
     bool any = false;
     for (int r = 0; r < int(st.rows.size()); ++r)
@@ -1154,7 +1154,8 @@ void DrawJukebox(SDL_Renderer* ren, const JukeState& st, double dt_in) {
     const Col gc = StyleOf(kJukeGames[it.game]).accent;
     if (ry + rh >= top && ry <= bottom) {
       if (it.kind == 0) {
-        static const char* const names[3] = {"TEMPEST 2000 - 1994", "TEMPEST 3000 - 2000", "TxK - 2014"};
+        static const char* const names[4] = {"TEMPEST 2000 - 1994", "TEMPEST 3000 - 2000", "TxK - 2014",
+                                             "TxK PC BETA - 2015"};
         Text(names[it.game], lx, ry + ru * 2, ru * 1.1f, gc, 1, -1, 1.0f);
         Glow(lx, ry + rh - ru, lx + lw, ry + rh - ru, std::max(1.f, h / 900), gc, 0.35f, 3);
       } else if (it.kind == 1) {
@@ -1205,7 +1206,7 @@ void DrawJukebox(SDL_Renderer* ren, const JukeState& st, double dt_in) {
     std::string what = "NOTHING PLAYING - A PLAYS THE TRACK UNDER THE CURSOR";
     Col c = dim;
     if (st.playing >= 0 && st.playing < int(st.rows.size())) {
-      static const char* const names[3] = {"TEMPEST 2000", "TEMPEST 3000", "TxK"};
+      static const char* const names[4] = {"TEMPEST 2000", "TEMPEST 3000", "TxK", "TxK PC BETA"};
       const JukeRow& r = st.rows[size_t(st.playing)];
       what = std::string(st.paused ? "PAUSED: " : "NOW PLAYING: ") + names[r.game] + " - " + r.title;
       c = StyleOf(kJukeGames[r.game]).accent;
@@ -1224,7 +1225,7 @@ void DrawJukebox(SDL_Renderer* ren, const JukeState& st, double dt_in) {
   }
   if (!st.message.empty()) Text(st.message, w / 2, h - h * 0.085f, Fit(st.message, u * 0.8f, w * 0.94f), {1, 1, 0.3f}, 1);
   std::string keys = "A  PLAY     X  IN / OUT     < >  PREVIOUS / NEXT     START  PAUSE     B  BACK";
-  std::string keys2 = "LB RB  ALL / T2K / T3K / TxK     LT  SHUFFLE     RT  REPEAT";
+  std::string keys2 = "LB RB  ALL / T2K / T3K / TxK / TxK PC     LT  SHUFFLE     RT  REPEAT";
   if (st.can_prepare) keys2 += "     Y  DECRYPT TxK'S MUSIC";
   Text(keys, w / 2, h - h * 0.055f, Fit(keys, u * 0.75f, w * 0.96f), hint, 0.8f);
   Text(keys2, w / 2, h - h * 0.03f, Fit(keys2, u * 0.75f, w * 0.96f), hint, 0.8f);

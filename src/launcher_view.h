@@ -80,7 +80,7 @@ struct JukeRow {
 };
 struct JukeState {
   std::vector<JukeRow> rows;       // in the library's order (by game)
-  std::string missing[3];          // why a game has no tracks ("" = it has them)
+  std::string missing[4];          // why a game has no tracks ("" = it has them)
   int sel = 0;                     // the row the cursor is on
   int playing = -1;                // the row playing (or paused), -1 = none
   bool paused = false;

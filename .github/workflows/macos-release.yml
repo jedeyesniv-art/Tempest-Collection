@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Tools
-        run: brew install molten-vk vulkan-headers
+        run: brew install molten-vk vulkan-headers sevenzip   # (sevenzip: the TxK PC beta's music, package_macos.sh)
 
       - name: MAME core (cache)
         uses: actions/cache@v4
