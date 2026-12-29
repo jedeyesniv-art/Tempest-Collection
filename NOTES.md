@@ -2454,8 +2454,9 @@ The launcher's jukebox panel (before MORE LLAMASOFT) plays three soundtracks fro
 - TxK PC BETA (2026-12-29, branch njm/jukebox-txkpc): a fourth game. Its 21 tracks are plain Ogg Vorbis in
   `TxK VR Demo/Assets/sounds/tracks/cleaned` (the Windows release ships the demo), or the Mac .app's
   Contents/Resources/jukebox/txkpc (package_macos.sh copies them in, 138 MB, checked against
-  tools/jukebox/txkpc_music.sha256; from TXKPC_DEMO, `TxK VR Demo` in the repo, or 7-Zip on Frogacuda's v0.1.1
-  TxKVRDemoSetup.exe). Compared with the Vita's by cross-correlating 20 s of each at 4 kHz: 15 the same (r >= 0.998,
+  tools/jukebox/txkpc_music.sha256; from TXKPC_DEMO, `TxK VR Demo` in the repo, else tools/fetch_txkpc_music.sh:
+  the repo's `txkpc-music` release asset (txkpc-music.tar, the 21 files, made once by the same script; the release
+  job skips that tag), else 7-Zip on Frogacuda's v0.1.1 TxKVRDemoSetup.exe). Compared with the Vita's by cross-correlating 20 s of each at 4 kHz: 15 the same (r >= 0.998,
   same length, no lag), Limaverse / Limaworld = the Vita's B2 / B3 (r = 1.000), Space Is Everything a different
   edit (PC 2:58, Vita 3:26, r ~0.8 with a 14-16 s offset), Mooing (Vita) ~ You Like It (r 0.82); PC only: T2KB2,
   T2K3B2 (longer mixes near Limaverse / Limaworld, r 0.73 / 0.80), TAM; Vita only: Hypertest 2, Wandering Halls.

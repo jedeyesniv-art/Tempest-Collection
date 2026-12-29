@@ -38,22 +38,12 @@ cp -R art/panels "$R/art"
 cp -R art/sounds "$R/sounds"
 # The jukebox's TxK PC beta music (21 Ogg Vorbis files, 138 MB; src/jukebox.h): only the music of the free January
 # 2015 TxK VR demo, which the Windows release ships whole. From TXKPC_DEMO (the demo's folder), else "TxK VR Demo"
-# in the repo folder (as package_collection.ps1), else unpacked (7-Zip: Homebrew's sevenzip) from the demo's installer
-# in Frogacuda's TxK-VR-Demo-OpenXR-and-2D-Mod release; checked against tools/jukebox/txkpc_music.sha256.
+# in the repo folder (as package_collection.ps1), else build-mac-release/txkpc-demo, fetched there by
+# tools/fetch_txkpc_music.sh (the repo's txkpc-music release asset); checked against tools/jukebox/txkpc_music.sha256.
 TXKPC_MUSIC="Assets/sounds/tracks/cleaned"
 DEMO="${TXKPC_DEMO:-$ROOT/TxK VR Demo}"
-if [ ! -d "$DEMO/$TXKPC_MUSIC" ]; then
-  DEMO="$BUILD/txkpc-demo"
-  if [ ! -d "$DEMO/$TXKPC_MUSIC" ]; then
-    curl -fsSL -o "$BUILD/TxKVRDemoSetup.exe" \
-      https://github.com/Frogacuda/TxK-VR-Demo-OpenXR-and-2D-Mod/releases/download/v0.1.1/TxKVRDemoSetup.exe
-    rm -rf "$DEMO"
-    7zz x -y -o"$DEMO" "$BUILD/TxKVRDemoSetup.exe" "$TXKPC_MUSIC/*.ogg" > /dev/null
-    rm -f "$BUILD/TxKVRDemoSetup.exe"
-  fi
-fi
-(cd "$DEMO/$TXKPC_MUSIC" && shasum -a 256 -c --quiet "$ROOT/tools/jukebox/txkpc_music.sha256") ||
-  { echo "package_macos: the TxK PC beta's music in $DEMO is not the demo's" >&2; exit 1; }
+[ -d "$DEMO/$TXKPC_MUSIC" ] || DEMO="$BUILD/txkpc-demo"
+sh tools/fetch_txkpc_music.sh "$DEMO"
 mkdir -p "$R/jukebox/txkpc"
 cut -c 67- tools/jukebox/txkpc_music.sha256 | while IFS= read -r f; do cp "$DEMO/$TXKPC_MUSIC/$f" "$R/jukebox/txkpc/"; done
 ICONSET="$OUT/AppIcon.iconset"

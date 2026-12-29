@@ -13,13 +13,14 @@ permissions:
 
 jobs:
   mac:
+    if: github.event.release.tag_name != 'txkpc-music'   # (only an asset: tools/fetch_txkpc_music.sh)
     runs-on: macos-15   # Apple Silicon
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
       - name: Tools
-        run: brew install molten-vk vulkan-headers sevenzip   # (sevenzip: the TxK PC beta's music, package_macos.sh)
+        run: brew install molten-vk vulkan-headers sevenzip   # (sevenzip: fetch_txkpc_music.sh's fallback)
 
       - name: MAME core (cache)
         uses: actions/cache@v4
