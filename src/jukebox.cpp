@@ -2,6 +2,7 @@
 #include "jukebox.h"
 
 #include "jukebox_sources.h"
+#include "app_paths.h"
 
 #include <SDL3/SDL.h>
 
@@ -170,6 +171,7 @@ const std::map<std::string, std::string> kTxkTitles = {
     {"nebulalostfinal", "NEBULA LOST"}, {"spaceiseverything", "SPACE IS EVERYTHING"},
     {"flossiesfrolic", "FLOSSIE'S FROLIC"}, {"hypertest2", "HYPERTEST 2"}, {"musicarena", "MUSIC ARENA"},
     {"machinecode", "MACHINE CODE"}, {"wanderinghalls", "WANDERING HALLS"}, {"ginswigger", "GINSWIGGER"},
+    {"t2kb2", "T2KB2"}, {"t2k3b2", "T2K3B2"},   // (the PC beta's: what the names mean is not known)
     {"mooing", "MOOING"}};
 
 std::string TxkTitle(const std::string& stem) {
@@ -188,6 +190,15 @@ bool IsRiff(const fs::path& p) {
   std::ifstream f(p, std::ios::binary);
   char h[4] = {};
   return f.read(h, 4) && std::memcmp(h, "RIFF", 4) == 0;
+}
+
+// The title's music first, then by name.
+void SortTxk(std::vector<fs::path>* files) {
+  std::sort(files->begin(), files->end(), [](const fs::path& a, const fs::path& b) {
+    const bool ta = Lower(Utf8(a.stem())) == "youlikeitfinal", tb = Lower(Utf8(b.stem())) == "youlikeitfinal";
+    if (ta != tb) return ta;
+    return TxkTitle(Utf8(a.stem())) < TxkTitle(Utf8(b.stem()));
+  });
 }
 
 void ScanTxk(const fs::path& base, Library* lib) {
@@ -221,12 +232,8 @@ void ScanTxk(const fs::path& base, Library* lib) {
     }
     return;
   }
-  // The title's music first, then by name; a file the same as one before it (same size and bytes) once.
-  std::sort(files.begin(), files.end(), [](const fs::path& a, const fs::path& b) {
-    const bool ta = Lower(Utf8(a.stem())) == "youlikeitfinal", tb = Lower(Utf8(b.stem())) == "youlikeitfinal";
-    if (ta != tb) return ta;
-    return TxkTitle(Utf8(a.stem())) < TxkTitle(Utf8(b.stem()));
-  });
+  // In order (SortTxk); a file the same as one before it (same size and bytes) once.
+  SortTxk(&files);
   std::map<uint64_t, std::vector<fs::path>> by_size;
   int number = 0;
   for (const fs::path& p : files) {
@@ -245,6 +252,41 @@ void ScanTxk(const fs::path& base, Library* lib) {
     t.title = TxkTitle(Utf8(p.stem()));
     t.kind = Track::Kind::At9;
     t.file = p;
+    lib->tracks.push_back(t);
+  }
+}
+
+// ---- TxK's 2015 PC beta: its Ogg Vorbis music, plain files ----
+
+// Compared with the Vita's by their sound (2026-12-29): 15 the same, Limaverse / Limaworld = the Vita's B2 / B3,
+// its Space Is Everything a shorter edit (2:58, the Vita's 3:26); T2KB2, T2K3B2 and TAM only here (Hypertest 2,
+// Mooing and Wandering Halls only on the Vita). So: a game of its own, all 21.
+void ScanTxkPc(const fs::path& base, Library* lib) {
+  std::vector<fs::path> dirs;
+  for (const fs::path& d : Folders(base)) dirs.push_back(d / "TxK VR Demo" / "Assets" / "sounds" / "tracks" / "cleaned");
+  dirs.push_back(apppaths::Resources() / "jukebox" / "txkpc");   // (the Mac .app's copy)
+  std::vector<fs::path> files;
+  for (const fs::path& d : dirs) {
+    std::error_code ec;
+    if (!fs::is_directory(d, ec)) continue;
+    for (auto& e : fs::directory_iterator(d, ec))
+      if (Lower(Utf8(e.path().extension())) == ".ogg") files.push_back(e.path());
+    if (!files.empty()) break;
+  }
+  if (files.empty()) {
+    lib->missing[3] = "NEEDS TXK'S 2015 PC BETA (THE \"TXK VR DEMO\" FOLDER) IN THE GAME FOLDER";
+    return;
+  }
+  SortTxk(&files);
+  int number = 0;
+  for (const fs::path& p : files) {
+    std::error_code ec;
+    Track t{Game::TxKPC};
+    t.number = ++number;
+    t.title = TxkTitle(Utf8(p.stem()));
+    t.kind = Track::Kind::Vorbis;
+    t.file = p;
+    t.size = fs::file_size(p, ec);
     lib->tracks.push_back(t);
   }
 }
@@ -293,8 +335,8 @@ float g_gain = 1.f;   // the playing game's (kGameGain)
 bool g_paused = false;
 
 // Each game's soundtrack brought to about the same loudness (RMS of whole tracks measured here: Tempest 2000's
-// tracker ~2,000, Tempest 3000 ~5,500, TxK ~6,500; clipped where a peak would pass full scale).
-constexpr float kGameGain[kGames] = {2.4f, 1.f, 0.85f};
+// tracker ~2,000, Tempest 3000 ~5,500, TxK ~6,500, its PC beta the same; clipped where a peak would pass full scale).
+constexpr float kGameGain[kGames] = {2.4f, 1.f, 0.85f, 0.85f};
 float g_volume = 1.f;
 std::vector<int16_t> g_buf;
 
@@ -323,6 +365,7 @@ const char* GameName(Game g) {
     case Game::T2K: return "TEMPEST 2000";
     case Game::T3K: return "TEMPEST 3000";
     case Game::TxK: return "TxK";
+    case Game::TxKPC: return "TxK PC BETA";
   }
   return "";
 }
@@ -342,6 +385,7 @@ Library Scan(const fs::path& base) {
   }
   ScanT3k(base, &lib);
   ScanTxk(base, &lib);
+  ScanTxkPc(base, &lib);
   return lib;
 }
 

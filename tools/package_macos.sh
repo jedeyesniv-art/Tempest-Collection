@@ -36,6 +36,16 @@ cp "$MAME_CORE" "$VITA_CORE" "$MOLTENVK/lib/libMoltenVK.dylib" "$APP/Contents/Ma
 R="$APP/Contents/Resources"
 cp -R art/panels "$R/art"
 cp -R art/sounds "$R/sounds"
+# The jukebox's TxK PC beta music (21 Ogg Vorbis files, 138 MB; src/jukebox.h): only the music of the free January
+# 2015 TxK VR demo, which the Windows release ships whole. From TXKPC_DEMO (the demo's folder), else "TxK VR Demo"
+# in the repo folder (as package_collection.ps1), else build-mac-release/txkpc-demo, fetched there by
+# tools/fetch_txkpc_music.sh (the repo's txkpc-music release asset); checked against tools/jukebox/txkpc_music.sha256.
+TXKPC_MUSIC="Assets/sounds/tracks/cleaned"
+DEMO="${TXKPC_DEMO:-$ROOT/TxK VR Demo}"
+[ -d "$DEMO/$TXKPC_MUSIC" ] || DEMO="$BUILD/txkpc-demo"
+sh tools/fetch_txkpc_music.sh "$DEMO"
+mkdir -p "$R/jukebox/txkpc"
+cut -c 67- tools/jukebox/txkpc_music.sha256 | while IFS= read -r f; do cp "$DEMO/$TXKPC_MUSIC/$f" "$R/jukebox/txkpc/"; done
 ICONSET="$OUT/AppIcon.iconset"
 mkdir -p "$ICONSET"
 for s in 16 32 128 256; do
@@ -97,6 +107,8 @@ Tempest Collection's GitHub repository (https://github.com/jedeyesniv-art/Tempes
                                     MAME (libretro)   https://github.com/libretro/mame at 5f5a0774
                                     Vita3K (libretro) https://github.com/WizzardSK/vita3k-libretro at 29ad0e79
   third_party/LibAtrac9/          LibAtrac9 (MIT), unmodified: the jukebox's ATRAC9 decoder (TxK's music)
+  Resources/jukebox/txkpc/       the music of Llamasoft's free January 2015 TxK VR demo (TxK's PC beta), as its
+                                installer has it (github.com/Frogacuda/TxK-VR-Demo-OpenXR-and-2D-Mod)
   SDL 3.4.16 is used unmodified. libMoltenVK.dylib is MoltenVK $(brew list --versions molten-vk | awk '{print $2}')
   (https://github.com/KhronosGroup/MoltenVK) as Homebrew builds it, unmodified.
 
@@ -127,6 +139,9 @@ each game needs:
   TxK (PS Vita)               the game's folder (e.g. PCSE00397, with eboot.bin) or its .pkg, and the Vita firmware
                               PSVUPDAT.PUP + PSP2UPDAT.PUP (free from Sony) in a vita_firmware folder
                               beside game/
+
+The jukebox has the soundtrack of TxK's 2015 PC beta built in (from the free January 2015 TxK VR demo); the
+other games' music comes from their files above.
 
 Settings, saves and logs go in userdata/ in the same folder; replacing the app keeps them. Space Giraffe, Tempest 4000
 and the TxK PC beta are Windows programs: on the Mac they run through CrossOver with the Windows release.

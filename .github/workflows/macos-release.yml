@@ -13,13 +13,14 @@ permissions:
 
 jobs:
   mac:
+    if: github.event.release.tag_name != 'txkpc-music'   # (only an asset: tools/fetch_txkpc_music.sh)
     runs-on: macos-15   # Apple Silicon
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
       - name: Tools
-        run: brew install molten-vk
+        run: brew install molten-vk sevenzip   # (sevenzip: fetch_txkpc_music.sh's fallback)
 
       - name: Build and package
         run: tools/package_macos.sh "${{ github.event.release.tag_name }}"

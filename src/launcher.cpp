@@ -1722,7 +1722,7 @@ int main(int argc, char** argv) {
   SDL_Process* juke_prep = nullptr;   // txk --export-music, running
   // (kept in launcher_settings.txt by name, game/TITLE: a track's place changes when TxK's music arrives)
   auto juke_key = [&](size_t i) {
-    static const char* const games[] = {"t2k", "t3k", "txk"};
+    static const char* const games[] = {"t2k", "t3k", "txk", "txkpc"};
     return std::string(games[int(juke_lib.tracks[i].game)]) + "/" + juke_lib.tracks[i].title;
   };
   bool juke_restored = false;
@@ -1796,10 +1796,10 @@ int main(int argc, char** argv) {
     if (juke_sel < int(juke_lib.tracks.size())) juke_list.Set(size_t(juke_sel), !juke_list.In(size_t(juke_sel)));
     juke_save_list();
   };
-  auto juke_quick = [&](int d) {   // LB / RB: ALL, T2K, T3K, TxK in turn
+  auto juke_quick = [&](int d) {   // LB / RB: ALL, T2K, T3K, TxK, TxK PC in turn
     const int now = juke_list.Matches(juke_lib);
-    const int at = now >= -1 ? now + 1 : 0;   // (-1 ALL .. 2 TxK as 0 .. 3)
-    const int next = ((at + d) % 4 + 4) % 4;
+    const int at = now >= -1 ? now + 1 : 0;   // (-1 ALL .. 3 TxK PC as 0 .. 4)
+    const int next = ((at + d) % (jukebox::kGames + 1) + jukebox::kGames + 1) % (jukebox::kGames + 1);
     juke_list.Only(juke_lib, next - 1);
     juke_msg.clear();
     juke_save_list();
@@ -2419,6 +2419,7 @@ int main(int argc, char** argv) {
             case SDL_SCANCODE_2: juke_quick_to(0); break;
             case SDL_SCANCODE_3: juke_quick_to(1); break;
             case SDL_SCANCODE_4: juke_quick_to(2); break;
+            case SDL_SCANCODE_5: juke_quick_to(3); break;
             case SDL_SCANCODE_ESCAPE: case SDL_SCANCODE_BACKSPACE: juke_open = false; break;
             default: break;
           }

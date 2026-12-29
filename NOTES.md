@@ -2451,6 +2451,16 @@ The launcher's jukebox panel (before MORE LLAMASOFT) plays three soundtracks fro
   at start, for --shot; it plays: SDL_AUDIO_DRIVER=dummy for silence). Art: tools/jukebox_art.py from
   tools/jukebox/Jukebox.svg (Openclipart, CC0) -> art/panels/jukebox.png, jukebox_logo.png, jukebox_machine.png.
 - Windows: not built or tried; the Vita3K DLL needs a rebuild with patch 0009 for Y.
+- TxK PC BETA (2026-12-29, branch njm/jukebox-txkpc): a fourth game. Its 21 tracks are plain Ogg Vorbis in
+  `TxK VR Demo/Assets/sounds/tracks/cleaned` (the Windows release ships the demo), or the Mac .app's
+  Contents/Resources/jukebox/txkpc (package_macos.sh copies them in, 138 MB, checked against
+  tools/jukebox/txkpc_music.sha256; from TXKPC_DEMO, `TxK VR Demo` in the repo, else tools/fetch_txkpc_music.sh:
+  the repo's `txkpc-music` release asset (txkpc-music.tar, the 21 files, made once by the same script; the release
+  job skips that tag), else 7-Zip on Frogacuda's v0.1.1 TxKVRDemoSetup.exe). Compared with the Vita's by cross-correlating 20 s of each at 4 kHz: 15 the same (r >= 0.998,
+  same length, no lag), Limaverse / Limaworld = the Vita's B2 / B3 (r = 1.000), Space Is Everything a different
+  edit (PC 2:58, Vita 3:26, r ~0.8 with a 14-16 s offset), Mooing (Vita) ~ You Like It (r 0.82); PC only: T2KB2,
+  T2K3B2 (longer mixes near Limaverse / Limaworld, r 0.73 / 0.80), TAM; Vita only: Hypertest 2, Wandering Halls.
+  Loudness as the Vita's (gain 0.85). Key 5 / its quick button = its tracks only; kept ticks: txkpc/TITLE.
 - A game's start PAUSES the music (the jukebox stays loaded); it plays on where it was once nothing runs or starts (no child / steam_wait / deck_exe / pending). Kept: shuffle, repeat, jukebox_out (ticked-off tracks by game/TITLE), jukebox_track (resumed at start when jukebox_autoplay = 1; off by default, maintainer's review of #56).
 - FULLSCREEN AT A GAME'S START (owner 2026-12-28, Mac: t2k / t3k came up windowed with fullscreen = 1 in their files): src/window_start.h in t81, txk, t3k, native T2K - raise, fullscreen, SyncWindow, raise; if not fullscreen after that, again at the window's first focus ("window: fullscreen ..." in the game's log). That retry ALSO failed (SDL said "on", the window stayed): macOS drops the move to a fullscreen SPACE while the launcher's own Space is in front. Fix: winstart::Prepare() before SDL_Init in every program (launcher too) sets SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES = 0: fullscreen = a borderless window over the screen, no Space, no slide. No fullscreen line in a game's settings = as the launcher (TEMPEST_LAUNCHER_FULLSCREEN, set before each start),
   or with neither fullscreen, but native T2K windowed (as before); the default templates no longer write the line.
