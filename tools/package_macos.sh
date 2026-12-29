@@ -145,6 +145,12 @@ if [ -n "$bad" ]; then
 fi
 for f in "$APP"/Contents/MacOS/*; do   # every program and core: arm64, and nothing outside macOS itself
   lipo -archs "$f" | grep -qx arm64 || { echo "package_macos: $f is not arm64" >&2; exit 1; }
+  minos="$(vtool -show-build "$f" | awk '$1 == "minos" { print $2; exit }')"   # (MoltenVK is Homebrew's build)
+  if [ -z "$minos" ] || ! awk -v a="$minos" -v b="$MINOS" 'BEGIN { split(a, x, "."); split(b, y, ".");
+       for (i = 1; i <= 3; i++) if (x[i] + 0 != y[i] + 0) exit x[i] + 0 > y[i] + 0; exit 0 }'; then
+    echo "package_macos: $f needs macOS ${minos:-?}, newer than $MINOS" >&2
+    exit 1
+  fi
   if otool -L "$f" | tail -n +2 | grep -v -e '^[[:space:]]*/System/Library/' -e '^[[:space:]]*/usr/lib/' \
        | grep -v -F "$(basename "$f")" | grep -q .; then
     otool -L "$f" >&2

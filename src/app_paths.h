@@ -15,7 +15,8 @@ namespace fs = std::filesystem;
 
 inline fs::path Base() {
   const char* b = SDL_GetBasePath();
-  return fs::path(b ? b : "");
+  // (SDL gives UTF-8: fs::path(char*) would read it in the Windows code page; char8_t = u8path without its warning)
+  return fs::path(reinterpret_cast<const char8_t*>(b ? b : ""));
 }
 
 // The .app's Contents/ folder when the program runs from one, else empty.
