@@ -2450,7 +2450,8 @@ The launcher's jukebox panel (before MORE LLAMASOFT) plays three soundtracks fro
 - Tests: `tempest --jukebox-list`, `--jukebox-wav=N:S:out.wav` (track N, S seconds, 0 = all), `--jukebox` (page open
   at start, for --shot; it plays: SDL_AUDIO_DRIVER=dummy for silence). Art: tools/jukebox_art.py from
   tools/jukebox/Jukebox.svg (Openclipart, CC0) -> art/panels/jukebox.png, jukebox_logo.png, jukebox_machine.png.
-- Windows: not built or tried; the Vita3K DLL needs a rebuild with patch 0009 for Y.
+- Windows (2026-12-29): built with patch 0009 in the Vita3K DLL; 68 tracks listed, page and WAVs checked. Y was only tried
+  on an already decrypted TxK folder (files copied), not on an encrypted dump.
 - TxK PC BETA (2026-12-29, branch njm/jukebox-txkpc): a fourth game. Its 21 tracks are plain Ogg Vorbis in
   `TxK VR Demo/Assets/sounds/tracks/cleaned` (the Windows release ships the demo), or the Mac .app's
   Contents/Resources/jukebox/txkpc (package_macos.sh copies them in, 138 MB, checked against

@@ -20,6 +20,8 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   ONE EXCEPTION (owner, 2026-12-04): the RELEASE ships TxK's 2015 PC beta (`TxK VR Demo\`: the free Jan 2015 demo +
   Frogacuda's TxKLauncher, his gift; his repo carries both) - never in git; the release check allows only that folder,
   as installed (demo hash checked, no uninstall.exe / play files). Credit Frogacuda for it; the launcher links his repo.
+  AND (owner, 2026-12-29): the Mac .app may carry that demo's 21 music files (the jukebox; never in git; checked against
+  tools/jukebox/txkpc_music.sha256). No separate `txkpc-music` release: the Mac job unpacks Frogacuda's installer.
 - Credit native T3K to **Frogacuda** (never his real name), linking https://github.com/Frogacuda/OpenMinotaur.
 - Sources are in the main repo: vendored cores (third_party/virtualjaguar, NuanceResurrection; changes committed here);
   MAME + Vita3K are fetched git clones with our commits as third_party/patches/<core>/*.patch - re-export after a
@@ -80,12 +82,17 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
 ## Where we are (2026-12-11)
+- 2026-12-29 (after 2.0.12, UNRELEASED): PRs #55 (Mac .app + release job; #52 closed), #56 (TEMPEST JUKEBOX) and #58 (TxK PC
+  beta's music in it) MERGED, all by memory. Windows: smoke 13/13, ctest 6/6, 68 tracks listed, accented folder + Japanese
+  file names OK, autoplay off, native T2K windowed when started alone. The next release needs the Vita3K DLL with patch
+  0009 (in build_vita3k + build\; clone's llamasoft-vita has it) and is the Mac job's FIRST real run: watch it. Not
+  tried: Y's decryption of an encrypted TxK dump on Windows, the jukebox by hand. Play folder not refreshed. Workflow
+  files need gh's `workflow` scope (granted); GitHub refused the stacked #56 (false conflict), so it was merged with git.
 - Released: **v2.0.12 (2026-12-29)** = T2K's Infinite Superzapper (native + emulated) really is infinite now (szap_avail; NOTES.md).
   PR #57 (T3K Sheepie save cheats, off by default; by memory) merged. Play folder: t2k, t2k_native, t3k refreshed
-  (.2026-12-29.bak; the release has the same code). Smoke 13/13, ctest 6/6. PRs #55 (Mac .app) and #56 (Tempest Jukebox) reviewed + built here, WAITING on changes asked: #55
+  (.2026-12-29.bak; the release has the same code). Smoke 13/13, ctest 6/6. PRs #55 (Mac .app) and #56 (Tempest Jukebox) reviewed + built here (since merged, above); changes asked: #55
   app_paths.h u8path (accented folders), #56 a launcher crash on file names outside the code page, autoplay OFF by
-  default (owner). Trial fixes logs\pr1229\path_fixes.patch; test build logs\pr1229\jukebox_build. #56's core patch 0009
-  is on the clone's branch test-0009.
+  default (owner).
 - Released: **v2.0.11 (2026-12-28)** = #50 (TxK Vita's "Trance One" noise: core patch 0008, core rebuilt; NOTES.md) and PRs #53 / #54 /
   #49 / #51 MERGED (macOS: arcade Tempest, TxK Vita, native T2K's graphics; not tried on a Mac here). TxK Vita has Tilt in
   Controls, OFF by default (owner; #54 had it on). Smoke 13/13, ctest 6/6. Play folder not refreshed. #52: yes to a GitHub
