@@ -297,6 +297,11 @@ void Start(Job* job, const fs::path& iso, const fs::path& nuz, const fs::path& s
   job->worker = std::thread(Run, job, iso, nuz, sndfile_dll);
 }
 
+bool Available(const fs::path& sndfile_dll) {
+  static const bool ok = Sndfile().Load(sndfile_dll);
+  return ok;
+}
+
 int LinkCount(const fs::path& file) {
 #ifndef _WIN32
   struct stat st {};

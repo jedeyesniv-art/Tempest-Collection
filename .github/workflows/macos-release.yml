@@ -1,0 +1,32 @@
+# The Mac build of each release (issue #52, MACOS.md "The .app"): when a release is published, builds
+# "Tempest Collection.app" with tools/package_macos.sh and attaches TempestCollection-<tag>-macOS.zip to it.
+# Changes nothing else in the release. The two emulator cores are built each time (~10 minutes): a release run
+# could only restore caches saved on its own tag or on main, so caching them saved nothing.
+name: macOS release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write   # (gh release upload)
+
+jobs:
+  mac:
+    runs-on: macos-15   # Apple Silicon
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: brew install molten-vk
+
+      - name: Build and package
+        run: tools/package_macos.sh "${{ github.event.release.tag_name }}"
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release upload "${{ github.event.release.tag_name }}" --clobber
+          "dist/macos/TempestCollection-${{ github.event.release.tag_name }}-macOS.zip"

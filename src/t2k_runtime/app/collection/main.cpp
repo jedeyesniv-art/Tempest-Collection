@@ -1,5 +1,6 @@
 #include "collection_window.h"
 #include "../../game/level_memory.h"
+#include "app_paths.h"
 #include "runlog.h"
 #include "crash_report.h"
 #include "sampler.h"
@@ -69,7 +70,7 @@ void do_state(menu::Action action,CartridgeRuntime& game,Collection& host,const 
 }
 int main(int argc,char** argv){
     try{
-        const fs::path base=fs::u8path(SDL_GetBasePath());
+        const fs::path base=apppaths::Data();   // (collection) game/, userdata/: app_paths.h
         fs::path file,userdata=base/"userdata";
         bool launcher=false;
         double quit_after=0;   // (collection) --quit-after=S (tests): exit after S seconds of game time

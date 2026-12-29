@@ -39,6 +39,7 @@
 #include <string>
 #include <vector>
 
+#include "app_paths.h"
 #include "controls.h"
 #include "pads.h"
 #include "crt.h"
@@ -201,7 +202,7 @@ bool VersionPresent(const std::string& tempest_zip, const std::string& set) {
 // The romset: tempest.zip (MAME's current set: parent rev 3 plus the clones).
 std::string FindRomset(const std::string& given) {
   if (!given.empty()) return given;
-  const fs::path base(SDL_GetBasePath());
+  const fs::path base = apppaths::Data();
   for (const fs::path& d : {base, base / "game", base.parent_path().parent_path()})
     if (fs::exists(d / "tempest.zip")) return (d / "tempest.zip").string();
   return {};
@@ -379,7 +380,7 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
     return 1;
   }
-  const fs::path base(SDL_GetBasePath());
+  const fs::path base = apppaths::Data();   // userdata, system (app_paths.h)
   const fs::path udir = userdata.empty() ? base / "userdata" : fs::absolute(userdata);
   fs::create_directories(udir);
   if (from_launcher) runlog::Start(udir, "t81");   // no console: userdata\logs\t81.log
@@ -424,9 +425,9 @@ int main(int argc, char** argv) {
   const fs::path system_dir = base / "system";
   fs::create_directories(system_dir);
 #ifdef _WIN32
-  const std::string core_dll = (base / "tempest_libretro.dll").string();
+  const std::string core_dll = (apppaths::Programs() / "tempest_libretro.dll").string();
 #else
-  const std::string core_dll = (base / "tempest_libretro.dylib").string();   // (MACOS.md)
+  const std::string core_dll = (apppaths::Programs() / "tempest_libretro.dylib").string();   // (MACOS.md)
 #endif
   std::string version_note;   // a toast for the window: a version whose ROMs are missing
   g_set = romset_given ? fs::path(romset).stem().string() : VersionSetting();
