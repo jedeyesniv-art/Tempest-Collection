@@ -82,11 +82,17 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
 ## Where we are (2026-12-11)
-- 2026-12-29 (after 2.0.12, UNRELEASED): PRs #55 (Mac .app + release job; #52 closed), #56 (TEMPEST JUKEBOX) and #58 (TxK PC
+- Released: **v2.1.0 (2026-12-29)** = the Mac .app + TEMPEST JUKEBOX (PRs below). Play folder = this release (all .bak files
+  outside userdata deleted, owner; the files it replaced: logs\play_before_2.1.0). package_collection.ps1 copies art\panels
+  by NAME: a new panel's pictures must be added there (the jukebox's were missing from the first package).
+  Mac zip = built by memory on their Mac from the tag (contents checked here, not run): the release job never got a
+  macOS arm64 runner (GitHub capacity, 4 tries) and was cancelled, so the job itself is STILL UNTRIED. Re-running it
+  would replace memory's zip.
+- 2026-12-29 (in 2.1.0): PRs #55 (Mac .app + release job; #52 closed), #56 (TEMPEST JUKEBOX) and #58 (TxK PC
   beta's music in it) MERGED, all by memory. Windows: smoke 13/13, ctest 6/6, 68 tracks listed, accented folder + Japanese
   file names OK, autoplay off, native T2K windowed when started alone. The next release needs the Vita3K DLL with patch
   0009 (in build_vita3k + build\; clone's llamasoft-vita has it) and is the Mac job's FIRST real run: watch it. Not
-  tried: Y's decryption of an encrypted TxK dump on Windows, the jukebox by hand. Play folder not refreshed. Workflow
+  tried: Y's decryption of an encrypted TxK dump on Windows. Jukebox OWNER-TESTED ("very cool"). Workflow
   files need gh's `workflow` scope (granted); GitHub refused the stacked #56 (false conflict), so it was merged with git.
 - Released: **v2.0.12 (2026-12-29)** = T2K's Infinite Superzapper (native + emulated) really is infinite now (szap_avail; NOTES.md).
   PR #57 (T3K Sheepie save cheats, off by default; by memory) merged. Play folder: t2k, t2k_native, t3k refreshed
