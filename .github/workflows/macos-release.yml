@@ -1,7 +1,7 @@
 # The Mac build of each release (issue #52, MACOS.md "The .app"): when a release is published, builds
 # "Tempest Collection.app" with tools/package_macos.sh and attaches TempestCollection-<tag>-macOS.zip to it.
-# Changes nothing else in the release. The two emulator cores are cached, keyed on their build scripts and our
-# patches (a clean build of both adds ~10 minutes).
+# Changes nothing else in the release. The two emulator cores are built each time (~10 minutes): a release run
+# could only restore caches saved on its own tag or on main, so caching them saved nothing.
 name: macOS release
 
 on:
@@ -20,26 +20,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Tools
-        run: brew install molten-vk vulkan-headers sevenzip   # (sevenzip: fetch_txkpc_music.sh's fallback)
-
-      - name: MAME core (cache)
-        uses: actions/cache@v4
-        with:
-          path: |
-            third_party/mame-libretro/tempest_libretro.dylib
-            third_party/mame-libretro/COPYING
-          key: mame-${{ hashFiles('tools/build_mame.sh', 'third_party/patches/mame-libretro/*.patch') }}
-
-      - name: Vita3K core (cache)
-        id: vita
-        uses: actions/cache@v4
-        with:
-          path: |
-            build_vita3k/lib/vita3k_libretro.dylib
-            third_party/vita3k-libretro/COPYING.txt
-            third_party/vita3k-libretro/vita3k/libretro/libretro.h
-            third_party/vita3k-libretro/vita3k/libretro/libretro_vulkan.h
-          key: vita3k-${{ hashFiles('tools/build_vita3k.sh', 'third_party/patches/vita3k-libretro/*.patch') }}
+        run: brew install molten-vk sevenzip   # (sevenzip: fetch_txkpc_music.sh's fallback)
 
       - name: Build and package
         run: tools/package_macos.sh "${{ github.event.release.tag_name }}"
