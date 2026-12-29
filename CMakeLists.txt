@@ -52,7 +52,7 @@ if(APPLE)
       src/lr_vulkan.cpp src/settings.cpp src/runlog.cpp src/menu.cpp src/pixfont.cpp src/controls.cpp src/pads.cpp)
     target_link_libraries(txk PRIVATE SDL3::SDL3-static)
     target_compile_definitions(txk PRIVATE _USE_MATH_DEFINES LR_VULKAN)
-    # Vulkan's headers: the core's submodule, else Homebrew's vulkan-headers (the release job, with a cached core)
+    # Vulkan's headers: the core's submodule, else Homebrew's vulkan-headers
     find_path(TXK_VULKAN_INCLUDE vulkan/vulkan.h
       PATHS "${VITA3K_SRC}/external/VulkanMemoryAllocator-Hpp/Vulkan-Headers/include" /opt/homebrew/include /usr/local/include
       NO_DEFAULT_PATH)

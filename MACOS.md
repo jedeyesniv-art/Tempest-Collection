@@ -180,9 +180,8 @@ Enhanced's title Hi-Res vs Original; TEMPEST 2500 under CRT++; ctest 6/6.
   vita_firmware/) live in `~/Library/Application Support/Tempest Collection/` (made on first start), so replacing
   the app keeps them; beside the programs everywhere else, as before. `TEMPEST_DATA=<folder>` moves them (tests).
 - `.github/workflows/macos-release.yml`: on `release: published`, runs the script with the tag on macos-15 and
-  `gh release upload --clobber` the zip (nothing else in the release changes). The cores are cached (keys: their
-  build scripts + patches; the cached files are the dylibs, licence texts and the Vita3K libretro headers txk
-  compiles against; Vulkan's headers then come from Homebrew's vulkan-headers).
+  `gh release upload --clobber` the zip (nothing else in the release changes). The cores are built each time
+  (~10 min): a release run can only restore caches saved on its own tag or on main, so caching them saved nothing.
 - Not in the .app: libsndfile (the launcher's T3K .iso -> .nuz compression, Homebrew's dylib pulls in five more):
   T3K reads the .iso as it is.
 
