@@ -111,7 +111,7 @@ int main(int argc,char** argv){
         Collection host;host.open(region);
         t2k_menu::Install(launcher,host.Window::enhanced_graphics(),t2k_vlm::tempest2500);
         if(t2k_vlm::tempest2500)SDL_SetWindowTitle(host.window,"Tempest 2500");
-        winstart::Start(host.window,winstart::WantFullscreen());   // (window_start.h: the Mac's focus too)
+        winstart::Start(host.window,winstart::WantFullscreen(false));   // (window_start.h: the Mac's focus too)
         host.use_monitor_clock();
         SDL_SetRenderVSync(host.renderer,std::getenv("T2KN_NO_VSYNC_TEST")?0:1);
         // (collection) tests: T2KN_WINDOW=WxH, the window's size; T2KN_WINSHOT=N:file.bmp,...

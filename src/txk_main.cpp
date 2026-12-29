@@ -766,7 +766,8 @@ int ExportMusic(const std::string& game, const fs::path& out) {
   }
   int n = 0;
   for (auto& e : fs::directory_iterator(assets, ec)) {
-    std::string ext = e.path().extension().string();
+    const std::u8string u = e.path().extension().u8string();   // (string() throws for a name the code page lacks)
+    std::string ext(u.begin(), u.end());
     for (char& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
     if (ext != ".at9") continue;
     if (!fs::copy_file(e.path(), tmp / e.path().filename(), fs::copy_options::overwrite_existing, ec)) break;
@@ -780,7 +781,8 @@ int ExportMusic(const std::string& game, const fs::path& out) {
   }
   fs::remove_all(out, ec);
   fs::rename(tmp, out, ec);
-  std::fprintf(stderr, "export music: %d files in %s%s\n", n, out.string().c_str(), ec ? " - RENAME FAILED" : "");
+  const std::u8string o = out.u8string();
+  std::fprintf(stderr, "export music: %d files in %s%s\n", n, reinterpret_cast<const char*>(o.c_str()), ec ? " - RENAME FAILED" : "");
   return ec ? 6 : 0;
 }
 
@@ -900,7 +902,7 @@ int main(int argc, char** argv) {
     else game = a;
   }
   if (!game.empty()) game = fs::absolute(game).string();
-  if (!export_music.empty()) return ExportMusic(FindGame(game), fs::absolute(export_music));
+  if (!export_music.empty()) return ExportMusic(FindGame(game), fs::absolute(fs::path(reinterpret_cast<const char8_t*>(export_music.c_str()))));   // (UTF-8, from the launcher)
   if (!wav.empty()) wav = fs::absolute(wav).string();
   for (auto& s : shots) s.path = fs::absolute(s.path).string();
   if (!winshot_file.empty()) winshot_file = fs::absolute(winshot_file).string();

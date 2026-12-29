@@ -105,7 +105,7 @@ const char kDefaults[] =
     "# TEMPEST JUKEBOX (its panel in the list): its volume, 0 .. 1; 1 = it plays when the launcher starts; shuffle 1 / 0;\n"
     "# repeat off, list or track; the tracks taken out of its list (game/TITLE;...); the track last played.\n"
     "jukebox_volume = 0.8\n"
-    "jukebox_autoplay = 1\n"
+    "jukebox_autoplay = 0\n"
     "jukebox_shuffle = 0\n"
     "jukebox_repeat = off\n"
     "jukebox_out =\n"
@@ -875,7 +875,7 @@ std::vector<Game> MakeGames(const fs::path& base) {
       if (lib.tracks.empty() && lib.txk_game.empty()) {
         x.status = "game files needed";
         x.help = {"Plays the music of Tempest 2000 (its .jag), Tempest 3000 (its disc) and TxK (its",
-                  "game folder) from the game folder:", "    " + (base / "game").string()};
+                  "game folder) from the game folder:", "    " + PathUtf8(base / "game")};
       }
     }
     if (std::strcmp(x.id, "t81") == 0 && T81Version(base) == "temptube") {
@@ -1857,11 +1857,11 @@ int main(int argc, char** argv) {
   auto juke_prepare = [&] {   // Y: decrypt TxK's music out of its game folder (once)
     if (juke_prep || juke_lib.txk_game.empty()) return;
 #ifdef _WIN32
-    const std::string txk = (progs / "txk.exe").string();
+    const std::string txk = PathUtf8(progs / "txk.exe");   // (SDL_CreateProcess takes UTF-8)
 #else
-    const std::string txk = (progs / "txk").string();
+    const std::string txk = PathUtf8(progs / "txk");
 #endif
-    const std::string arg = "--export-music=" + juke_lib.txk_music.string();
+    const std::string arg = "--export-music=" + PathUtf8(juke_lib.txk_music);
     const char* args[] = {txk.c_str(), arg.c_str(), nullptr};
     juke_prep = SDL_CreateProcess(args, false);
     juke_msg = juke_prep ? "decrypting TxK's music..." : std::string("could not start txk: ") + SDL_GetError();
@@ -2126,7 +2126,7 @@ int main(int argc, char** argv) {
     p.Choice("Even out the games' loudness", "even_loudness", {"1", "0"}, {"On", "Off"});
     p.Choice("Launcher sounds", "sting_volume", {"0", "0.25", "0.5", "0.75", "1"}, {"Off", "25%", "50%", "75%", "Full"})
         ->def_value = "1";
-    p.Choice("Play the jukebox on start", "jukebox_autoplay", {"1", "0"}, {"On", "Off"})->def_value = "1";
+    p.Choice("Play the jukebox on start", "jukebox_autoplay", {"1", "0"}, {"On", "Off"})->def_value = "0";
     p.Choice("Jukebox volume", "jukebox_volume", {"0.2", "0.4", "0.6", "0.8", "1"}, {"20%", "40%", "60%", "80%", "Full"})
         ->def_value = "0.8";
     p.Header("LAUNCHER");
@@ -2200,7 +2200,7 @@ int main(int argc, char** argv) {
   if (jukebox_test) juke_open_page();
   // the jukebox on start (settings: "Play the jukebox on start"; not in tests: --shot only with --jukebox)
   else if (jukebox_play_test ||
-           (settings::Num("jukebox_autoplay", 1) != 0 && shot.empty() && !SDL_getenv("LAUNCHER_DRY_URL"))) {
+           (settings::Num("jukebox_autoplay", 0) != 0 && shot.empty() && !SDL_getenv("LAUNCHER_DRY_URL"))) {
     juke_scan();
     juke_start();
   }

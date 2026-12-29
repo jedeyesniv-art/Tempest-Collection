@@ -122,7 +122,8 @@ collection adds, and its controls. Above each cover, icons show its players and 
 tracker), Tempest 3000 (the disc's 19 tracks) and TxK (its 21 tracks), from your own game files: the whole list in
 order by default, or one game's (LB / RB), shuffle (LT), repeat the list or a track (RT); X takes a track in or out
 of the list. TxK's music is encrypted in its game folder: Y on the jukebox page decrypts it once into
-`jukebox\txk` beside the game folder. The music plays on behind the game list and stops when a game starts.
+`jukebox\txk` beside the game folder. The music plays on behind the game list, pauses while a game runs and goes on after it. "Play the jukebox on
+start" (off by default) starts it with the launcher.
 
 The last panel, **More Llamasoft**, lists Jeff Minter's games on Steam, our other collections and Frogacuda's
 OpenMinotaur.

@@ -27,6 +27,12 @@ std::string Lower(std::string s) {
   return s;
 }
 
+// A path as UTF-8 (path::string() throws on Windows for a name its code page can't hold).
+std::string Utf8(const fs::path& p) {
+  const auto u = p.u8string();
+  return std::string(u.begin(), u.end());
+}
+
 uint32_t Le32(const uint8_t* p) { return p[0] | p[1] << 8 | p[2] << 16 | uint32_t(p[3]) << 24; }
 uint64_t Le64(const uint8_t* p) { return Le32(p) | uint64_t(Le32(p + 4)) << 32; }
 uint32_t Be32(const uint8_t* p) { return uint32_t(p[0]) << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
@@ -63,8 +69,8 @@ fs::path FindT2kCartridge(const fs::path& base) {
   for (const fs::path& d : Folders(base)) {
     std::error_code ec;
     for (auto& e : fs::directory_iterator(d, ec)) {
-      const std::string ext = Lower(e.path().extension().string());
-      if ((ext != ".jag" && ext != ".j64" && ext != ".rom") || e.path().filename().string().rfind("._", 0) == 0) continue;
+      const std::string ext = Lower(Utf8(e.path().extension()));
+      if ((ext != ".jag" && ext != ".j64" && ext != ".rom") || Utf8(e.path().filename()).rfind("._", 0) == 0) continue;
       if (e.file_size(ec) != 0x200000) continue;
       std::ifstream f(e.path(), std::ios::binary);
       std::vector<uint8_t> data(0x200000);
@@ -84,7 +90,7 @@ void ScanT3k(const fs::path& base, Library* lib) {
   for (const fs::path& d : {base, base / "game", base.parent_path().parent_path() / "Nuance_067"}) {
     std::error_code ec;
     for (auto& e : fs::directory_iterator(d, ec)) {
-      const std::string ext = Lower(e.path().extension().string()), name = Lower(e.path().filename().string());
+      const std::string ext = Lower(Utf8(e.path().extension())), name = Lower(Utf8(e.path().filename()));
       if ((name.find("tempest") == std::string::npos && name.find("t3k") == std::string::npos) || name.rfind("._", 0) == 0)
         continue;
       if (ext == ".nuz" && nuz.empty()) nuz = e.path();
@@ -190,7 +196,7 @@ void ScanTxk(const fs::path& base, Library* lib) {
   for (const fs::path& d : Folders(base)) {
     std::error_code ec;
     for (auto& e : fs::directory_iterator(d, ec))
-      if (e.is_directory(ec) && e.path().filename().string().rfind("PCS", 0) == 0 && fs::exists(e.path() / "eboot.bin", ec) &&
+      if (e.is_directory(ec) && Utf8(e.path().filename()).rfind("PCS", 0) == 0 && fs::exists(e.path() / "eboot.bin", ec) &&
           fs::is_directory(e.path() / "assets", ec)) {
         game = e.path();
         break;
@@ -203,7 +209,7 @@ void ScanTxk(const fs::path& base, Library* lib) {
     std::error_code ec;
     if (d.empty() || !fs::is_directory(d, ec)) continue;
     for (auto& e : fs::directory_iterator(d, ec))
-      if (Lower(e.path().extension().string()) == ".at9" && IsRiff(e.path())) files.push_back(e.path());
+      if (Lower(Utf8(e.path().extension())) == ".at9" && IsRiff(e.path())) files.push_back(e.path());
     if (!files.empty()) break;
   }
   if (files.empty()) {
@@ -217,9 +223,9 @@ void ScanTxk(const fs::path& base, Library* lib) {
   }
   // The title's music first, then by name; a file the same as one before it (same size and bytes) once.
   std::sort(files.begin(), files.end(), [](const fs::path& a, const fs::path& b) {
-    const bool ta = Lower(a.stem().string()) == "youlikeitfinal", tb = Lower(b.stem().string()) == "youlikeitfinal";
+    const bool ta = Lower(Utf8(a.stem())) == "youlikeitfinal", tb = Lower(Utf8(b.stem())) == "youlikeitfinal";
     if (ta != tb) return ta;
-    return TxkTitle(a.stem().string()) < TxkTitle(b.stem().string());
+    return TxkTitle(Utf8(a.stem())) < TxkTitle(Utf8(b.stem()));
   });
   std::map<uint64_t, std::vector<fs::path>> by_size;
   int number = 0;
@@ -236,7 +242,7 @@ void ScanTxk(const fs::path& base, Library* lib) {
     by_size[size].push_back(p);
     Track t{Game::TxK};
     t.number = ++number;
-    t.title = TxkTitle(p.stem().string());
+    t.title = TxkTitle(Utf8(p.stem()));
     t.kind = Track::Kind::At9;
     t.file = p;
     lib->tracks.push_back(t);
@@ -249,12 +255,12 @@ std::unique_ptr<Source> Open(const Track& t, std::string* err) {
       static std::map<std::string, std::shared_ptr<const std::vector<uint8_t>>> roms;   // (one copy, kept)
       static std::mutex roms_lock;   // (opened by the player and the length thread)
       std::lock_guard<std::mutex> hold(roms_lock);
-      auto& rom = roms[t.file.string()];
+      auto& rom = roms[Utf8(t.file)];
       if (!rom) {
         auto data = std::make_shared<std::vector<uint8_t>>(0x200000);
         std::ifstream f(t.file, std::ios::binary);
         if (!f.read(reinterpret_cast<char*>(data->data()), std::streamsize(data->size()))) {
-          if (err) *err = "can't read " + t.file.filename().string();
+          if (err) *err = "can't read " + Utf8(t.file.filename());
           return nullptr;
         }
         rom = data;
@@ -437,7 +443,7 @@ std::thread g_measurer;
 std::atomic<bool> g_measure_stop{false};
 
 std::string LengthKey(const Track& t) {
-  return t.file.string() + "#" + std::to_string(t.offset) + "#" + std::to_string(t.index);
+  return Utf8(t.file) + "#" + std::to_string(t.offset) + "#" + std::to_string(t.index);
 }
 
 double Measure(const Track& t) {

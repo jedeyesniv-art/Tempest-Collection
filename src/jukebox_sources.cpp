@@ -15,6 +15,12 @@ namespace fs = std::filesystem;
 namespace jukebox {
 namespace {
 
+// A file's name as UTF-8 (path::string() throws on Windows for a name its code page can't hold).
+std::string Utf8Name(const fs::path& p) {
+  const std::u8string u = p.filename().u8string();
+  return std::string(u.begin(), u.end());
+}
+
 bool ReadRange(const fs::path& file, uint64_t offset, uint64_t size, std::vector<uint8_t>* out) {
   std::ifstream f(file, std::ios::binary);
   if (!f) return false;
@@ -193,7 +199,7 @@ class At9 final : public Source {
 std::unique_ptr<Source> MakeVorbis(const fs::path& file, uint64_t offset, uint64_t size, std::string* err) {
   std::vector<uint8_t> data;
   if (!ReadRange(file, offset, size, &data)) {
-    if (err) *err = "can't read " + file.filename().string();
+    if (err) *err = "can't read " + Utf8Name(file);
     return nullptr;
   }
   auto v = std::make_unique<Vorbis>(std::move(data));
@@ -207,7 +213,7 @@ std::unique_ptr<Source> MakeVorbis(const fs::path& file, uint64_t offset, uint64
 std::unique_ptr<Source> MakeRawBe(const fs::path& file, uint64_t offset, uint64_t size, int rate, std::string* err) {
   auto r = std::make_unique<RawBe>(file, offset, size, rate);
   if (!r->ok()) {
-    if (err) *err = "can't read " + file.filename().string();
+    if (err) *err = "can't read " + Utf8Name(file);
     return nullptr;
   }
   return r;
@@ -218,12 +224,12 @@ std::unique_ptr<Source> MakeAt9(const fs::path& file, std::string* err) {
   const uint64_t size = fs::file_size(file, ec);
   std::vector<uint8_t> data;
   if (ec || !ReadRange(file, 0, size, &data)) {
-    if (err) *err = "can't read " + file.filename().string();
+    if (err) *err = "can't read " + Utf8Name(file);
     return nullptr;
   }
   auto a = std::make_unique<At9>(std::move(data));
   if (!a->ok()) {
-    if (err) *err = file.filename().string() + " is not a decrypted ATRAC9 file";
+    if (err) *err = Utf8Name(file) + " is not a decrypted ATRAC9 file";
     return nullptr;
   }
   return a;

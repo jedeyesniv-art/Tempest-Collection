@@ -12,12 +12,12 @@
 namespace winstart {
 
 // The game's own "fullscreen" when its settings file has one; else the launcher's state (it sets
-// TEMPEST_LAUNCHER_FULLSCREEN for the games it starts); else fullscreen.
-inline bool WantFullscreen() {
+// TEMPEST_LAUNCHER_FULLSCREEN for the games it starts); else `otherwise` (native T2K alone: windowed, as before).
+inline bool WantFullscreen(bool otherwise = true) {
   const std::string v = settings::Str("fullscreen", "");
   if (!v.empty()) return std::atof(v.c_str()) != 0;
   if (const char* l = std::getenv("TEMPEST_LAUNCHER_FULLSCREEN")) return std::atoi(l) != 0;
-  return true;
+  return otherwise;
 }
 
 // Before SDL_Init (every program of the collection, the launcher too). Mac: fullscreen as a borderless window over

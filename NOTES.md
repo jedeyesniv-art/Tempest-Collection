@@ -2423,13 +2423,14 @@ The launcher's jukebox panel (before MORE LLAMASOFT) plays three soundtracks fro
 - Loudness: whole-track RMS T2K ~1,000-3,200, T3K ~4,000-7,000, TxK 1,500-12,000 -> per-game gain 2.4 / 1 / 0.85
   (clipped). Volume: jukebox_volume x master_volume (settings menu "Jukebox volume").
 - Playlist: all tracks, in order; X ticks one in / out; LB / RB = ALL / T2K / T3K / TxK; LT shuffle, RT repeat off /
-  list / track (both kept in launcher_settings.txt). The music goes on behind the game list; a game's start stops it.
+  list / track (both kept in launcher_settings.txt). The music goes on behind the game list; a game's start pauses it.
 - Tests: `tempest --jukebox-list`, `--jukebox-wav=N:S:out.wav` (track N, S seconds, 0 = all), `--jukebox` (page open
   at start, for --shot; it plays: SDL_AUDIO_DRIVER=dummy for silence). Art: tools/jukebox_art.py from
   tools/jukebox/Jukebox.svg (Openclipart, CC0) -> art/panels/jukebox.png, jukebox_logo.png, jukebox_machine.png.
 - Windows: not built or tried; the Vita3K DLL needs a rebuild with patch 0009 for Y.
-- A game's start PAUSES the music (the jukebox stays loaded); it plays on where it was once nothing runs or starts (no child / steam_wait / deck_exe / pending). Kept: shuffle, repeat, jukebox_out (ticked-off tracks by game/TITLE), jukebox_track (resumed at start when jukebox_autoplay = 1, the default).
-- FULLSCREEN AT A GAME'S START (owner 2026-12-28, Mac: t2k / t3k came up windowed with fullscreen = 1 in their files): src/window_start.h in t81, txk, t3k, native T2K - raise, fullscreen, SyncWindow, raise; if not fullscreen after that, again at the window's first focus ("window: fullscreen ..." in the game's log). That retry ALSO failed (SDL said "on", the window stayed): macOS drops the move to a fullscreen SPACE while the launcher's own Space is in front. Fix: winstart::Prepare() before SDL_Init in every program (launcher too) sets SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES = 0: fullscreen = a borderless window over the screen, no Space, no slide. No fullscreen line in a game's settings = as the launcher (TEMPEST_LAUNCHER_FULLSCREEN, set before each start); the default templates no longer write the line.
+- A game's start PAUSES the music (the jukebox stays loaded); it plays on where it was once nothing runs or starts (no child / steam_wait / deck_exe / pending). Kept: shuffle, repeat, jukebox_out (ticked-off tracks by game/TITLE), jukebox_track (resumed at start when jukebox_autoplay = 1; off by default, maintainer's review of #56).
+- FULLSCREEN AT A GAME'S START (owner 2026-12-28, Mac: t2k / t3k came up windowed with fullscreen = 1 in their files): src/window_start.h in t81, txk, t3k, native T2K - raise, fullscreen, SyncWindow, raise; if not fullscreen after that, again at the window's first focus ("window: fullscreen ..." in the game's log). That retry ALSO failed (SDL said "on", the window stayed): macOS drops the move to a fullscreen SPACE while the launcher's own Space is in front. Fix: winstart::Prepare() before SDL_Init in every program (launcher too) sets SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES = 0: fullscreen = a borderless window over the screen, no Space, no slide. No fullscreen line in a game's settings = as the launcher (TEMPEST_LAUNCHER_FULLSCREEN, set before each start),
+  or with neither fullscreen, but native T2K windowed (as before); the default templates no longer write the line.
 
 ## Recipes and lessons
 
