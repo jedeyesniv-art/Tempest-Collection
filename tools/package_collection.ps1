@@ -299,9 +299,11 @@ $texts = @(
     @("Vita3K (libretro) - COPYING.txt", "vita3k-libretro\COPYING.txt"),
     @("SDL 3 - LICENSE.txt", "SDL\LICENSE.txt"),
     @("libsndfile - COPYING.txt", "libsndfile\COPYING"),
-    @("miniz - LICENSE.txt", "miniz\LICENSE")
+    @("miniz - LICENSE.txt", "miniz\LICENSE"),
+    @("LibAtrac9 - LICENSE.txt", "LibAtrac9\LICENSE")
 )
 foreach ($t in $texts) { Copy-Item (Join-Path $tp $t[1]) (Join-Path $lic $t[0]) }
+Copy-Item (Join-Path $repo "tools\jukebox\CREDIT.txt") (Join-Path $lic "Jukebox art - CREDIT.txt")
 foreach ($core in @("mame-libretro", "vita3k-libretro")) {
     $pd = Join-Path $lic "patches\$core"
     New-Item -ItemType Directory -Force $pd | Out-Null
@@ -327,6 +329,7 @@ Tempest Collection's GitHub repository:
                                   tools\get_third_party.sh to:
                                     MAME (libretro)   https://github.com/libretro/mame at 5f5a0774
                                     Vita3K (libretro) https://github.com/WizzardSK/vita3k-libretro at 29ad0e79
+  third_party\LibAtrac9\         LibAtrac9 (MIT), unmodified: the jukebox's ATRAC9 decoder (TxK's music)
   SDL 3.4.16 and libsndfile 1.2.2 are used unmodified. t2k_d3dcompiler.dll is Microsoft's redistributable
   d3dcompiler_47.dll from the Windows SDK (Redist\D3D\x64), renamed, unmodified.
 

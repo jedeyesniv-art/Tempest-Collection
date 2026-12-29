@@ -47,6 +47,7 @@
 #include "menu.h"
 #include "runlog.h"
 #include "settings.h"
+#include "window_start.h"
 #include "volume.h"
 #include "t81_menu.h"
 #include "t81_vectors.h"
@@ -59,8 +60,7 @@ const char* kDefaults = R"(# Tempest (1981 arcade) settings.
 
 # Version (MAME's sets in a merged tempest.zip): tempest (rev 3) or temptube (Tempest Tubes, a 1981 hack of rev 3).
 version = tempest
-# 1 = start fullscreen (F11 toggles and saves it).
-fullscreen = 1
+# fullscreen = 1 / 0 (F11 or the menu saves it); without the line, as the launcher is (fullscreen on its own).
 # 1 = wait for the display when presenting (no tearing).
 vsync = 1
 # Spinner (left stick / d-pad): how fast the claw goes round at full push.
@@ -376,6 +376,7 @@ int main(int argc, char** argv) {
   for (auto* v : {&shots, &savestates, &loadstates, &frameshots})
     for (auto& s : *v) s.path = fs::absolute(s.path).string();
 
+  winstart::Prepare();
   if (!SDL_Init(SDL_INIT_VIDEO | (headless ? 0 : SDL_INIT_AUDIO | SDL_INIT_GAMEPAD))) {
     std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
     return 1;
@@ -519,16 +520,7 @@ int main(int argc, char** argv) {
   crt::SetModeDefault(0, 2);   // T81: CRT+ and CRT++, off unless chosen
   if (!crt::Init(ren)) std::fprintf(stderr, "crt: unavailable on renderer %s\n", SDL_GetRendererName(ren));
   SDL_Texture* crt_scene = nullptr;   // the picture before the CRT shader (window-sized)
-  if (settings::Num("fullscreen", 1) != 0 && win_w <= 0) SDL_SetWindowFullscreen(win, true);
-#ifdef __APPLE__
-  // (MACOS.md, as t3k) Started by the launcher straight into fullscreen, the app came to the front but its window never
-  // got the keyboard / pad (no focus until a click): let the move to the fullscreen space finish, then make it the key
-  // window.
-  if (win) {
-    SDL_SyncWindow(win);
-    SDL_RaiseWindow(win);
-  }
-#endif
+  winstart::Start(win, winstart::WantFullscreen() && win_w <= 0);   // (window_start.h: the Mac's focus too)
   SDL_SetRenderVSync(ren, settings::Num("vsync", 1) != 0 ? 1 : 0);
   SDL_HideCursor();
   SDL_Texture* tex = nullptr;
@@ -573,6 +565,7 @@ int main(int argc, char** argv) {
   while (running) {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
+      winstart::OnEvent(win, e);
       if (e.type == SDL_EVENT_QUIT) running = false;
       else if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_ESCAPE && !menu::IsOpen()) menu::Open();
       else if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_F11)

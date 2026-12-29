@@ -27,13 +27,20 @@ if(NOT EXISTS "${TEMPEST_SDL_SOURCE_DIR}/CMakeLists.txt" AND NOT WIN32)
 endif()
 add_subdirectory("${TEMPEST_SDL_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/sdl" EXCLUDE_FROM_ALL)
 include(cmake/Tempest3k.cmake)
+# TEMPEST JUKEBOX (src/jukebox*.cpp, in the launcher): TxK's ATRAC9 music decoded by LibAtrac9 (MIT, vendored from
+# the Vita3K core's external/LibAtrac9 at 82767fe), Tempest 2000's tunes by native T2K's tracker (t2kn_game)
+file(GLOB ATRAC9_SOURCES "${CMAKE_SOURCE_DIR}/third_party/LibAtrac9/*.c")
+add_library(atrac9 STATIC ${ATRAC9_SOURCES})
+target_include_directories(atrac9 PUBLIC "${CMAKE_SOURCE_DIR}/third_party/LibAtrac9")
+set(JUKEBOX_SOURCES src/jukebox.cpp src/jukebox_sources.cpp src/jukebox_t2k.cpp)
 # macOS: the launcher, native Tempest 2000 and Tempest 3000 (MACOS.md); the other games are Windows programs.
 if(APPLE)
   include(cmake/Tempest2kNative.cmake)
   add_executable(tempest src/launcher.cpp src/launcher_view.cpp src/pixfont.cpp src/menu.cpp src/controls.cpp
-    src/launcher_sound.cpp src/steam_shortcut.cpp src/settings.cpp src/t3k_compress.cpp src/t3k_runtime/stb_vorbis.c)
+    src/launcher_sound.cpp src/steam_shortcut.cpp src/settings.cpp src/t3k_compress.cpp src/t3k_runtime/stb_vorbis.c
+    ${JUKEBOX_SOURCES})
   target_include_directories(tempest PRIVATE src/t3k_runtime)
-  target_link_libraries(tempest PRIVATE SDL3::SDL3-static)
+  target_link_libraries(tempest PRIVATE SDL3::SDL3-static t2kn_game atrac9)
   # Tempest (1981 arcade): MAME's libretro core built by tools/build_mame.sh -> tempest_libretro.dylib, copied
   # beside t81 when it is there
   add_executable(t81 src/t81_main.cpp src/volume.cpp src/t81_menu.cpp src/t81_vectors.cpp src/lr_host.cpp
@@ -89,13 +96,13 @@ if(WIN32)
   target_link_libraries(t2k PRIVATE ws2_32 iphlpapi winmm)
 endif()
 # Tempest Collection launcher (tempest.exe): picks a game and starts its program (t2k.exe, t3k.exe) or Steam.
-add_executable(tempest WIN32 src/launcher.cpp src/launcher_view.cpp src/pixfont.cpp src/menu.cpp src/controls.cpp src/launcher_sound.cpp src/steam_shortcut.cpp src/settings.cpp src/t3k_compress.cpp src/t3k_runtime/stb_vorbis.c res/t2k.rc)
+add_executable(tempest WIN32 src/launcher.cpp src/launcher_view.cpp src/pixfont.cpp src/menu.cpp src/controls.cpp src/launcher_sound.cpp src/steam_shortcut.cpp src/settings.cpp src/t3k_compress.cpp src/t3k_runtime/stb_vorbis.c ${JUKEBOX_SOURCES} res/t2k.rc)
 target_include_directories(tempest PRIVATE src/t3k_runtime)   # stb_vorbis.c (the compression's check)
 # libsndfile (LGPL) for the T3K disc compression's Vorbis encoder, loaded at run time: next to the launcher
 add_custom_command(TARGET tempest POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/third_party/libsndfile/libsndfile_x64.dll"
           "${CMAKE_SOURCE_DIR}/third_party/libsndfile/COPYING" $<TARGET_FILE_DIR:tempest>)
-target_link_libraries(tempest PRIVATE SDL3::SDL3-static)
+target_link_libraries(tempest PRIVATE SDL3::SDL3-static t2kn_game atrac9)   # (t2kn_game: cmake/Tempest2kNative.cmake)
 target_compile_definitions(tempest PRIVATE _CRT_SECURE_NO_WARNINGS)
 if(WIN32)
   target_link_libraries(tempest PRIVATE winmm advapi32)

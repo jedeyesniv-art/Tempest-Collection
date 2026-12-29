@@ -6,6 +6,7 @@
 #endif
 #include "vlm_layer.h"   // (Windows: also through triangle_gpu.h)
 #include "watchdog.h"
+#include "window_start.h"   // (the Mac: fullscreen retried at the first focus)
 #include "bonus_course.h"
 #include "collection_input.h"
 #include "frame_interrupt.h"
@@ -377,7 +378,7 @@ struct Collection : Window {
             focused?SDL_HideCursor():SDL_ShowCursor();
         SDL_Event e;
         while(SDL_PollEvent(&e)){
-            pads::HandleEvent(e);
+            pads::HandleEvent(e);winstart::OnEvent(window,e);
             if(e.type==SDL_EVENT_WINDOW_EXPOSED || e.type==SDL_EVENT_WINDOW_RESTORED ||
                e.type==SDL_EVENT_WINDOW_FOCUS_GAINED || e.type==SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED)
                 repaint_requested=true;

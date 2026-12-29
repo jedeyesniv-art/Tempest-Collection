@@ -48,6 +48,8 @@ extern char** environ;   // (posix_spawn passes ours on)
 #include <tuple>
 #include <vector>
 
+#include "jukebox.h"
+#include "window_start.h"
 #include "launcher_sound.h"
 #include "app_paths.h"
 #include "launcher_view.h"
@@ -99,6 +101,15 @@ const char kDefaults[] =
     "master_volume = 1\n"
     "even_loudness = 1\n"
     "sting_volume = 1\n"
+    "\n"
+    "# TEMPEST JUKEBOX (its panel in the list): its volume, 0 .. 1; 1 = it plays when the launcher starts; shuffle 1 / 0;\n"
+    "# repeat off, list or track; the tracks taken out of its list (game/TITLE;...); the track last played.\n"
+    "jukebox_volume = 0.8\n"
+    "jukebox_autoplay = 0\n"
+    "jukebox_shuffle = 0\n"
+    "jukebox_repeat = off\n"
+    "jukebox_out =\n"
+    "jukebox_track =\n"
     "\n"
     "# The launcher's own: how much the backgrounds and logos move: full, reduced or still;\n"
     "# 1 = leave out the games that can't be started here (not installed, program missing).\n"
@@ -832,6 +843,8 @@ std::vector<Game> MakeGames(const fs::path& base) {
       {"t3k", "TEMPEST 3000", "2000 - NUON", "LLAMASOFT", Kind::Program, "t3k", ""},
       {"txk", "TxK", "2014 - PS VITA", "LLAMASOFT", Kind::Program, "txk", ""},
 #endif
+      {"jukebox", "TEMPEST JUKEBOX", "THE SOUNDTRACKS OF TEMPEST 2000, 3000 AND TxK", "PLAYED FROM YOUR OWN GAME FILES",
+       Kind::Promo, "", ""},
       {"more", "MORE LLAMASOFT", "JEFF MINTER'S GAMES ON STEAM", "AND OUR OTHER REMASTERED COLLECTIONS", Kind::Promo, "",
        ""},
   };
@@ -855,6 +868,14 @@ std::vector<Game> MakeGames(const fs::path& base) {
                     "VLM source): github.com/mwenge/vlm/releases - and put it in the game folder:",
                     "    " + (base / "game").string(), "(or UP / DOWN: Tempest 2000 without the light synth)"};
         }
+      }
+    }
+    if (std::strcmp(x.id, "jukebox") == 0) {   // (src/jukebox.h) nothing to play: what it needs
+      const jukebox::Library lib = jukebox::Scan(base);
+      if (lib.tracks.empty() && lib.txk_game.empty()) {
+        x.status = "game files needed";
+        x.help = {"Plays the music of Tempest 2000 (its .jag), Tempest 3000 (its disc) and TxK (its",
+                  "game folder) from the game folder:", "    " + PathUtf8(base / "game")};
       }
     }
     if (std::strcmp(x.id, "t81") == 0 && T81Version(base) == "temptube") {
@@ -1168,7 +1189,7 @@ std::vector<lview::Entry> ViewEntries(const std::vector<Game>& games) {
     e.status = g.status;
     e.help = g.help;
     e.ready = g.status.empty() || g.status == "setup needed" || g.store;
-    if (g.kind == Kind::Promo) e.action = "SEE THE LIST";
+    if (g.kind == Kind::Promo) e.action = std::strcmp(g.id, "jukebox") == 0 ? "OPEN THE JUKEBOX" : "SEE THE LIST";
     if (std::strcmp(g.target, kSteamAppSG) == 0 && (g.status.empty() || g.status == "setup needed"))
       e.variant = settings::Str("sg_flavour", "acid") == "acid" ? "ACID" : "NUXX";
     if (!g.variant.empty()) e.variant = g.variant;
@@ -1279,6 +1300,8 @@ int main(int argc, char** argv) {
   std::string answers_arg, prompt_shots;
   int menu_test = 0;
   int more_test = -1;
+  bool jukebox_play_test = false;   // --jukebox-play: the music on at start, the page closed (tests: --shot)
+  bool jukebox_test = false;   // --jukebox: the page open at start (tests: --shot; SDL_AUDIO_DRIVER=dummy for no sound)
   int card_test = -1, card_test_scroll = 0;   // --card=N [--scroll=K]: entry N's INFO card open (tests: --shot)
   std::string menu_action;
   int autostart = -1;   // --autostart=N: start game N (list order) at once (tests; logs the focus hand-over)
@@ -1295,6 +1318,8 @@ int main(int argc, char** argv) {
     if (std::string(argv[i]) == "--menu") menu_test = 1;       // the settings menu open at start (tests)
     if (std::string(argv[i]) == "--menu=all") menu_test = 2;   // ... with every section open
     if (std::string(argv[i]).rfind("--more=", 0) == 0) more_test = std::atoi(argv[i] + 7);   // the list open, row N
+    if (std::string(argv[i]) == "--jukebox") jukebox_test = true;
+    if (std::string(argv[i]) == "--jukebox-play") jukebox_play_test = true;
     if (std::string(argv[i]).rfind("--card=", 0) == 0) card_test = std::atoi(argv[i] + 7);   // entry N's INFO card
     if (std::string(argv[i]).rfind("--scroll=", 0) == 0) card_test_scroll = std::atoi(argv[i] + 9);   // ... scrolled
     // --menu-action=compress|delete: the settings menu's T3K disc item chosen at start (tests, with --answers /
@@ -1314,11 +1339,41 @@ int main(int argc, char** argv) {
                  job.error.c_str());
     return job.ok ? 0 : 1;
   }
+  // --jukebox-list: the jukebox's tracks; --jukebox-wav=N:S:<file.wav>: track N's first S seconds (0 = all) as a WAV
+  // (tests, no window; TEMPEST_DATA picks the data folder)
+  for (int i = 1; i < argc; ++i) {
+    const std::string a = argv[i];
+    if (a != "--jukebox-list" && a.rfind("--jukebox-wav=", 0) != 0) continue;
+    const jukebox::Library lib = jukebox::Scan(apppaths::Data());
+    if (a == "--jukebox-list") {   // (with each length: measured, waited for)
+      jukebox::MeasureLengths(lib);
+      for (size_t k = 0; k < lib.tracks.size(); ++k) {
+        double len;
+        while ((len = jukebox::TrackLength(lib.tracks[k])) < 0) SDL_Delay(20);
+        std::printf("%2zu %-12s %2d %s (%d:%02d)\n", k, jukebox::GameName(lib.tracks[k].game), lib.tracks[k].number,
+                    lib.tracks[k].title.c_str(), int(len) / 60, int(len) % 60);
+      }
+      jukebox::Shutdown();
+      for (const std::string& m : lib.missing)
+        if (!m.empty()) std::printf("missing: %s\n", m.c_str());
+      return 0;
+    }
+    const std::string v = a.substr(14);
+    const size_t c1 = v.find(':'), c2 = v.find(':', c1 + 1);
+    const int n = std::atoi(v.substr(0, c1).c_str());
+    if (c1 == std::string::npos || c2 == std::string::npos || n < 0 || n >= int(lib.tracks.size())) return 2;
+    std::string err;
+    const uint64_t t0 = SDL_GetTicks();
+    const bool ok = jukebox::RenderWav(lib.tracks[size_t(n)], v.substr(c2 + 1), std::atof(v.substr(c1 + 1, c2 - c1 - 1).c_str()), &err);
+    std::fprintf(stderr, "jukebox wav: %s in %.1f s %s\n", ok ? "ok" : "FAILED", (SDL_GetTicks() - t0) / 1000.0, err.c_str());
+    return ok ? 0 : 1;
+  }
 #ifdef _WIN32
   SetProcessDPIAware();
 #endif
   // The Deck: the pad must reach the launcher after a Steam game even before it has input focus (see bg_ok).
   if (UnderWine()) SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+  winstart::Prepare();   // (window_start.h: the Mac's fullscreen without a Space, as the games)
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
     std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
     return 1;
@@ -1339,6 +1394,12 @@ int main(int argc, char** argv) {
   SDL_SetRenderVSync(ren, 1);
   SDL_HideCursor();   // pad / keyboard only
   if (settings::Num("fullscreen", 1) != 0) SDL_SetWindowFullscreen(win, true);
+#ifdef __APPLE__
+  // (as the games, 3d51d33) started straight into fullscreen the window came to the front but never got the keyboard /
+  // pad until a click: let the move to the fullscreen space finish, then make it the key window
+  SDL_SyncWindow(win);
+  SDL_RaiseWindow(win);
+#endif
 
   // the art: art\ next to the program (the play folder), else the repo's art\panels (build\tempest.exe)
   const fs::path art = fs::exists(res / "art") ? res / "art" : res / ".." / "art" / "panels";
@@ -1396,6 +1457,8 @@ int main(int argc, char** argv) {
   bool deck_seen = false, bg_ok = true;
   int deck_misses = 0;
   float stick_y = 0.f;
+  float juke_lt = 0.f, juke_rt = 0.f;
+  bool juke_resume = false;   // paused for a game: plays on when nothing runs or starts any more   // the jukebox page's triggers (pressed past half way)
   bool running = true;
   uint64_t last_frame = 0;
   int frames = 0;
@@ -1408,6 +1471,15 @@ int main(int argc, char** argv) {
   };
   auto start = [&](int i) {
     const Game& g = games[i];
+    // the launcher's fullscreen, for a game whose own settings don't say (window_start.h)
+    {
+      const bool fs_on = (SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN) != 0;
+#ifdef _WIN32
+      SetEnvironmentVariableW(L"TEMPEST_LAUNCHER_FULLSCREEN", fs_on ? L"1" : L"0");
+#else
+      setenv("TEMPEST_LAUNCHER_FULLSCREEN", fs_on ? "1" : "0", 1);
+#endif
+    }
     starting_i = i;
     message.clear();
     child_window_exe = nullptr;
@@ -1635,6 +1707,183 @@ int main(int argc, char** argv) {
     else if (!SDL_OpenURL(url.c_str())) { more_msg = "could not open " + url; return; }
     more_msg = m.app ? "opening the Steam page..." : "opening the project page...";
   };
+  // ---- TEMPEST JUKEBOX (src/jukebox.h): the page (A on its panel); the music goes on behind the list until a game
+  // starts. The tracks are found when the page opens; TxK's music is decrypted once (Y) by txk --export-music.
+  bool juke_open = false;
+  int juke_sel = 0, juke_playing = -1;
+  std::string juke_msg;
+  jukebox::Library juke_lib;
+  jukebox::Playlist juke_list;
+  juke_list.SetShuffle(settings::Num("jukebox_shuffle", 0) != 0);
+  {
+    const std::string r = settings::Str("jukebox_repeat", "off");
+    juke_list.repeat = r == "track" ? jukebox::Playlist::kTrack : r == "list" ? jukebox::Playlist::kList : jukebox::Playlist::kOff;
+  }
+  SDL_Process* juke_prep = nullptr;   // txk --export-music, running
+  // (kept in launcher_settings.txt by name, game/TITLE: a track's place changes when TxK's music arrives)
+  auto juke_key = [&](size_t i) {
+    static const char* const games[] = {"t2k", "t3k", "txk"};
+    return std::string(games[int(juke_lib.tracks[i].game)]) + "/" + juke_lib.tracks[i].title;
+  };
+  bool juke_restored = false;
+  auto juke_scan = [&] {
+    const size_t had = juke_lib.tracks.size();
+    juke_lib = jukebox::Scan(base);
+    jukebox::MeasureLengths(juke_lib);
+    juke_list.Resize(juke_lib.tracks.size());
+    // the tracks taken out last time (and, first time, any that only now came: TxK after its decryption)
+    const std::string out = ";" + settings::Str("jukebox_out", "") + ";";
+    for (size_t i = juke_restored ? had : 0; i < juke_lib.tracks.size(); ++i)
+      if (out.find(";" + juke_key(i) + ";") != std::string::npos) juke_list.Set(i, false);
+    juke_restored = true;
+    juke_sel = std::clamp(juke_sel, 0, std::max(0, int(juke_lib.tracks.size()) - 1));
+  };
+  auto juke_save_list = [&] {
+    std::string out;
+    for (size_t i = 0; i < juke_lib.tracks.size(); ++i)
+      if (!juke_list.In(i)) out += (out.empty() ? "" : ";") + juke_key(i);
+    settings::Save("jukebox_out", out);
+  };
+  auto juke_play = [&](int i) {
+    juke_playing = -1;
+    if (i < 0 || i >= int(juke_lib.tracks.size())) { jukebox::Stop(); return; }
+    std::string err;
+    if (jukebox::Play(juke_lib.tracks[size_t(i)], &err)) {
+      juke_playing = i;
+      if (settings::Str("jukebox_track", "") != juke_key(size_t(i))) settings::Save("jukebox_track", juke_key(size_t(i)));
+    } else {
+      juke_msg = juke_lib.tracks[size_t(i)].title + ": " + err;
+    }
+  };
+  auto juke_start = [&] {   // nothing playing: the track last played (if it is in the list), else the list's first
+    if (juke_playing >= 0 || juke_lib.tracks.empty()) return;
+    int t = -1;
+    const std::string last = settings::Str("jukebox_track", "");
+    for (size_t i = 0; i < juke_lib.tracks.size(); ++i)
+      if (juke_list.In(i) && juke_key(i) == last) t = int(i);
+    if (t < 0) t = juke_list.Next(-1, true);
+    if (t < 0) return;
+    juke_sel = t;
+    juke_play(t);
+  };
+  auto juke_open_page = [&] {
+    juke_open = true;
+    juke_msg.clear();
+    juke_scan();
+    juke_start();
+  };
+  auto juke_move = [&](int d) {
+    juke_sel = std::clamp(juke_sel + d, 0, std::max(0, int(juke_lib.tracks.size()) - 1));
+    juke_msg.clear();
+  };
+  // The pad's up / down held (d-pad or stick): one row at once, then after a pause rows keep coming (the keyboard's
+  // arrows repeat by themselves).
+  int juke_hold = 0;
+  uint64_t juke_hold_next = 0;
+  auto juke_press = [&](int d) {
+    juke_move(d);
+    juke_hold = d;
+    juke_hold_next = SDL_GetTicksNS() + 400000000ull;
+  };
+  auto juke_skip = [&](int d) {   // previous (from the start of the track, when it is a few seconds in) / next
+    if (d < 0 && juke_playing >= 0 && jukebox::Position() > 3) { juke_play(juke_playing); return; }
+    const int n = d < 0 ? juke_list.Prev(juke_playing) : juke_list.Next(juke_playing, true);
+    if (n < 0) { juke_msg = "no tracks in the list: X adds the one under the cursor"; return; }
+    juke_sel = n;
+    juke_play(n);
+  };
+  auto juke_toggle = [&] {
+    if (juke_sel < int(juke_lib.tracks.size())) juke_list.Set(size_t(juke_sel), !juke_list.In(size_t(juke_sel)));
+    juke_save_list();
+  };
+  auto juke_quick = [&](int d) {   // LB / RB: ALL, T2K, T3K, TxK in turn
+    const int now = juke_list.Matches(juke_lib);
+    const int at = now >= -1 ? now + 1 : 0;   // (-1 ALL .. 2 TxK as 0 .. 3)
+    const int next = ((at + d) % 4 + 4) % 4;
+    juke_list.Only(juke_lib, next - 1);
+    juke_msg.clear();
+    juke_save_list();
+  };
+  auto juke_quick_to = [&](int game) {
+    juke_list.Only(juke_lib, game);
+    juke_msg.clear();
+    juke_save_list();
+  };
+  auto juke_shuffle = [&] {
+    juke_list.SetShuffle(!juke_list.shuffle());
+    settings::Save("jukebox_shuffle", juke_list.shuffle() ? "1" : "0");
+  };
+  auto juke_repeat = [&] {
+    juke_list.repeat = (juke_list.repeat + 1) % 3;
+    const char* const names[3] = {"off", "list", "track"};
+    settings::Save("jukebox_repeat", names[juke_list.repeat]);
+  };
+  int juke_last = -1;   // the track last played (the mini player shows it while stopped)
+  auto juke_stop_play = [&] {   // RB on the picker: stop, or play (on from where it was paused / the track last played)
+    if (juke_playing >= 0 && !jukebox::Paused()) {
+      juke_last = juke_playing;
+      jukebox::Stop();
+      juke_playing = -1;
+    } else if (juke_playing >= 0) {
+      jukebox::SetPaused(false);
+    } else {
+      if (juke_lib.tracks.empty()) juke_scan();
+      juke_start();
+    }
+  };
+  auto juke_track = [&](int d) {   // LT / RT on the picker
+    if (juke_lib.tracks.empty()) juke_scan();
+    const bool stopped = juke_playing < 0;
+    if (stopped && juke_last >= 0) juke_playing = juke_last;   // (on from the track it stopped on)
+    juke_skip(d);
+    if (stopped && !jukebox::Active()) juke_playing = -1;   // (nothing to play: still stopped)
+  };
+  // LT / RT on the picker and MORE LLAMASOFT: the previous / next track (a press = past half way); true = handled
+  auto juke_trigger = [&](const SDL_Event& e, bool live) {
+    if (e.type != SDL_EVENT_GAMEPAD_AXIS_MOTION ||
+        (e.gaxis.axis != SDL_GAMEPAD_AXIS_LEFT_TRIGGER && e.gaxis.axis != SDL_GAMEPAD_AXIS_RIGHT_TRIGGER))
+      return false;
+    const bool left = e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER;
+    float& was = left ? juke_lt : juke_rt;
+    const float v = e.gaxis.value / 32767.f;
+    if (live && v > 0.5f && was <= 0.5f) juke_track(left ? -1 : 1);
+    was = v;
+    return true;
+  };
+  auto juke_pause = [&] {
+    if (juke_playing < 0) { juke_play(juke_sel); return; }
+    jukebox::SetPaused(!jukebox::Paused());
+  };
+  auto juke_prepare = [&] {   // Y: decrypt TxK's music out of its game folder (once)
+    if (juke_prep || juke_lib.txk_game.empty()) return;
+#ifdef _WIN32
+    const std::string txk = PathUtf8(progs / "txk.exe");   // (SDL_CreateProcess takes UTF-8)
+#else
+    const std::string txk = PathUtf8(progs / "txk");
+#endif
+    const std::string arg = "--export-music=" + PathUtf8(juke_lib.txk_music);
+    const char* args[] = {txk.c_str(), arg.c_str(), nullptr};
+    juke_prep = SDL_CreateProcess(args, false);
+    juke_msg = juke_prep ? "decrypting TxK's music..." : std::string("could not start txk: ") + SDL_GetError();
+  };
+  auto juke_state = [&] {
+    lview::JukeState st;
+    for (const jukebox::Track& t : juke_lib.tracks)
+      st.rows.push_back({int(t.game), t.number, t.title, juke_list.In(st.rows.size()), jukebox::TrackLength(t)});
+    for (int g = 0; g < jukebox::kGames; ++g) st.missing[g] = juke_lib.missing[g];
+    st.sel = juke_sel;
+    st.playing = juke_playing;
+    st.paused = jukebox::Paused();
+    st.pos = jukebox::Position();
+    st.len = jukebox::Length();
+    if (st.len < 0 && juke_playing >= 0) st.len = jukebox::TrackLength(juke_lib.tracks[size_t(juke_playing)]);
+    st.shuffle = juke_list.shuffle();
+    st.repeat = juke_list.repeat;
+    st.only = juke_list.Matches(juke_lib);
+    st.can_prepare = !juke_lib.txk_game.empty() && !juke_prep;
+    st.message = juke_msg;
+    return st;
+  };
   const fs::path steam_art = fs::exists(res / "steam_art") ? res / "steam_art" : res / ".." / "art" / "steam";
   steamsc::Shortcut shortcut;
   uint64_t steam_confirm_until = 0;   // "press Y again" (Steam is running and has to close)
@@ -1725,6 +1974,9 @@ int main(int argc, char** argv) {
   int iso_links = 1;
   std::unique_ptr<t3kc::Job> job;
   auto go = [&](int i) {   // the start warp, then the game
+    // the jukebox pauses for the game and goes on where it was when the launcher is back (owner, 2026-12-28)
+    juke_resume = juke_playing >= 0 && !jukebox::Paused();
+    if (juke_resume) jukebox::SetPaused(true);
     pending = i;
     lview::StartWarp(i);
     lsound::Launch(games[i].id);
@@ -1803,6 +2055,10 @@ int main(int argc, char** argv) {
   auto request_start = [&](int i) {
     if (pending >= 0) return;
     const Game& g = games[i];
+    if (g.kind == Kind::Promo && std::strcmp(g.id, "jukebox") == 0) {
+      juke_open_page();
+      return;
+    }
     if (g.kind == Kind::Promo) {
       more_open = true;
       more_msg.clear();
@@ -1870,6 +2126,9 @@ int main(int argc, char** argv) {
     p.Choice("Even out the games' loudness", "even_loudness", {"1", "0"}, {"On", "Off"});
     p.Choice("Launcher sounds", "sting_volume", {"0", "0.25", "0.5", "0.75", "1"}, {"Off", "25%", "50%", "75%", "Full"})
         ->def_value = "1";
+    p.Choice("Play the jukebox on start", "jukebox_autoplay", {"1", "0"}, {"On", "Off"})->def_value = "0";
+    p.Choice("Jukebox volume", "jukebox_volume", {"0.2", "0.4", "0.6", "0.8", "1"}, {"20%", "40%", "60%", "80%", "Full"})
+        ->def_value = "0.8";
     p.Header("LAUNCHER");
     p.Button("Fullscreen", menu::kToggleFullscreen);
     p.Choice("Background motion", "motion", {"full", "reduced", "still"}, {"Full", "Reduced", "Still"});
@@ -1917,6 +2176,7 @@ int main(int argc, char** argv) {
   std::string hide_was = settings::Str("hide_missing", "0");
   auto apply_settings = [&] {   // every frame: what the menu may have changed
     lsound::SetVolume(float(settings::Num("sting_volume", 1) * settings::Num("master_volume", 1)));
+    jukebox::SetVolume(float(settings::Num("jukebox_volume", 0.8) * settings::Num("master_volume", 1)));
     const std::string m = settings::Str("motion", "full");
     lview::SetMotion(m == "still" ? 0.f : m == "reduced" ? 0.35f : 1.f);
     const std::string hide = settings::Str("hide_missing", "0");
@@ -1937,6 +2197,13 @@ int main(int argc, char** argv) {
     ask_game = t3k_index();
   };
   if (menu_test) open_menu();
+  if (jukebox_test) juke_open_page();
+  // the jukebox on start (settings: "Play the jukebox on start"; not in tests: --shot only with --jukebox)
+  else if (jukebox_play_test ||
+           (settings::Num("jukebox_autoplay", 0) != 0 && shot.empty() && !SDL_getenv("LAUNCHER_DRY_URL"))) {
+    juke_scan();
+    juke_start();
+  }
   if (more_test >= 0) {
     more_open = true;
     more_sel = std::min(more_test, int(std::size(kMore)) - 1);
@@ -2133,6 +2400,59 @@ int main(int argc, char** argv) {
       if (e.type == SDL_EVENT_QUIT) running = false;
       else if (e.type == SDL_EVENT_GAMEPAD_ADDED) SDL_OpenGamepad(e.gdevice.which);
       else if (menu::IsOpen()) {   // the menu reads the held state itself (below)
+      } else if (juke_open) {   // TEMPEST JUKEBOX (lview::DrawJukebox's hint rows)
+        if (e.type == SDL_EVENT_KEY_DOWN && live) {
+          switch (e.key.scancode) {
+            case SDL_SCANCODE_UP: juke_move(-1); break;
+            case SDL_SCANCODE_DOWN: juke_move(1); break;
+            case SDL_SCANCODE_PAGEUP: juke_move(-10); break;
+            case SDL_SCANCODE_PAGEDOWN: juke_move(10); break;
+            case SDL_SCANCODE_LEFT: juke_skip(-1); break;
+            case SDL_SCANCODE_RIGHT: juke_skip(1); break;
+            case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: case SDL_SCANCODE_SPACE: juke_play(juke_sel); break;
+            case SDL_SCANCODE_X: juke_toggle(); break;
+            case SDL_SCANCODE_P: juke_pause(); break;
+            case SDL_SCANCODE_S: juke_shuffle(); break;
+            case SDL_SCANCODE_R: juke_repeat(); break;
+            case SDL_SCANCODE_Y: juke_prepare(); break;
+            case SDL_SCANCODE_1: juke_quick_to(-1); break;
+            case SDL_SCANCODE_2: juke_quick_to(0); break;
+            case SDL_SCANCODE_3: juke_quick_to(1); break;
+            case SDL_SCANCODE_4: juke_quick_to(2); break;
+            case SDL_SCANCODE_ESCAPE: case SDL_SCANCODE_BACKSPACE: juke_open = false; break;
+            default: break;
+          }
+        } else if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && live) {
+          switch (e.gbutton.button) {
+            case SDL_GAMEPAD_BUTTON_DPAD_UP: juke_press(-1); break;
+            case SDL_GAMEPAD_BUTTON_DPAD_DOWN: juke_press(1); break;
+            case SDL_GAMEPAD_BUTTON_DPAD_LEFT: juke_skip(-1); break;
+            case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: juke_skip(1); break;
+            case SDL_GAMEPAD_BUTTON_SOUTH: juke_play(juke_sel); break;
+            case SDL_GAMEPAD_BUTTON_WEST: juke_toggle(); break;
+            case SDL_GAMEPAD_BUTTON_NORTH: juke_prepare(); break;
+            case SDL_GAMEPAD_BUTTON_START: juke_pause(); break;
+            case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: juke_quick(-1); break;
+            case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: juke_quick(1); break;
+            case SDL_GAMEPAD_BUTTON_EAST: case SDL_GAMEPAD_BUTTON_BACK: juke_open = false; break;
+            default: break;
+          }
+        } else if (e.type == SDL_EVENT_GAMEPAD_BUTTON_UP &&
+                   (e.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_UP || e.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_DOWN)) {
+          juke_hold = 0;
+        } else if (e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && live &&
+                   (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)) {
+          const bool left = e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER;   // a press = past half way
+          float& was = left ? juke_lt : juke_rt;
+          const float v = e.gaxis.value / 32767.f;
+          if (v > 0.5f && was <= 0.5f) left ? juke_shuffle() : juke_repeat();
+          was = v;
+        } else if (e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY && live) {
+          const float v = e.gaxis.value / 32767.f;   // a push past half way = a press; back under a third lets go
+          if ((v > 0.5f && stick_y <= 0.5f) || (v < -0.5f && stick_y >= -0.5f)) juke_press(v > 0 ? 1 : -1);
+          else if (std::fabs(v) < 0.33f) juke_hold = 0;
+          stick_y = v;
+        }
       } else if (more_open) {   // the MORE LLAMASOFT list: up / down, A opens the page, B / Back / Esc closes
         if (e.type == SDL_EVENT_KEY_DOWN && live) {
           switch (e.key.scancode) {
@@ -2144,12 +2464,15 @@ int main(int argc, char** argv) {
           }
         } else if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && live) {
           switch (e.gbutton.button) {
+            case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: juke_shuffle(); break;     // the mini player (top right)
+            case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: juke_stop_play(); break;
             case SDL_GAMEPAD_BUTTON_DPAD_UP: more_move(-1); break;
             case SDL_GAMEPAD_BUTTON_DPAD_DOWN: more_move(1); break;
             case SDL_GAMEPAD_BUTTON_SOUTH: more_link(); break;
             case SDL_GAMEPAD_BUTTON_EAST: case SDL_GAMEPAD_BUTTON_BACK: more_open = false; break;
             default: break;
           }
+        } else if (juke_trigger(e, live)) {
         } else if (e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY && live) {
           const float v = e.gaxis.value / 32767.f;   // one row per push past half way
           if ((v > 0.5f && stick_y <= 0.5f) || (v < -0.5f && stick_y >= -0.5f)) more_move(v > 0 ? 1 : -1);
@@ -2222,8 +2545,11 @@ int main(int argc, char** argv) {
           case SDL_GAMEPAD_BUTTON_WEST: toggle_card(); break;
           case SDL_GAMEPAD_BUTTON_EAST: running = false; break;
           case SDL_GAMEPAD_BUTTON_BACK: if (pending < 0) open_menu(); break;
+          case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: juke_shuffle(); break;     // the mini player (top right)
+          case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: juke_stop_play(); break;
           default: break;
         }
+      } else if (juke_trigger(e, live)) {
       } else if (e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY && live) {
         const float v = e.gaxis.value / 32767.f;   // one flavour change per push past half way
         if ((v > 0.5f && stick_y <= 0.5f) || (v < -0.5f && stick_y >= -0.5f)) variant(v > 0 ? 1 : -1);
@@ -2332,11 +2658,57 @@ int main(int argc, char** argv) {
       start(i);
       continue;
     }
+    if (juke_resume && !child && !steam_wait && !deck_exe && pending < 0) {   // back from the game
+      juke_resume = false;
+      if (juke_playing >= 0) jukebox::SetPaused(false);
+    }
+    if (juke_playing >= 0 && jukebox::Finished()) {   // the track played out: the next in the list (or the end)
+      const int was = juke_playing, n = juke_list.Next(juke_playing, false);
+      if (n >= 0) juke_play(n);
+      else { jukebox::Stop(); juke_playing = -1; }
+      if (n >= 0 && juke_sel == was) juke_sel = n;   // (the cursor follows the music when it was on it)
+    }
+    if (juke_prep) {   // txk --export-music finished: TxK's tracks join the list
+      int code = -1;
+      if (SDL_WaitProcess(juke_prep, false, &code)) {
+        SDL_DestroyProcess(juke_prep);
+        juke_prep = nullptr;
+        juke_scan();
+        juke_msg = code == 0 ? "TxK's music is ready" : "TxK's music could not be decrypted (txk exit " + std::to_string(code) + ")";
+      }
+    }
+    if (!juke_open) juke_hold = 0;
+    if (juke_hold && SDL_GetTicksNS() >= juke_hold_next) {   // up / down held: the next row every 70 ms
+      juke_move(juke_hold);
+      juke_hold_next += 70000000ull;
+    }
+    lview::SetJukeboxLevel(jukebox::Level());
+    {
+      lview::JukeNow now;
+      if (juke_playing >= 0) juke_last = juke_playing;
+      const int shown = juke_playing >= 0 ? juke_playing : juke_last;
+      now.shuffle = juke_list.shuffle();
+      now.lt = juke_lt > 0.5f;
+      now.rt = juke_rt > 0.5f;
+      if (shown >= 0 && shown < int(juke_lib.tracks.size())) {
+        const jukebox::Track& t = juke_lib.tracks[size_t(shown)];
+        now.on = true;
+        now.stopped = juke_playing < 0;
+        now.game = int(t.game);
+        now.title = t.title;
+        now.paused = jukebox::Paused();
+        now.pos = jukebox::Position();
+        now.len = jukebox::Length();
+        if (now.len < 0) now.len = jukebox::TrackLength(t);
+      }
+      lview::SetJukeboxNow(now);
+    }
     const uint64_t now_ns = SDL_GetTicksNS();
     const double dt = last_frame ? (now_ns - last_frame) / 1e9 : 1.0 / 60;
     last_frame = now_ns;
     lview::Draw(ren, sel, shot.empty() ? dt : 1.0 / 60, message);
     if (more_open) lview::DrawMore(ren, more_sel, shot.empty() ? dt : 1.0 / 60, more_msg);
+    if (juke_open) lview::DrawJukebox(ren, juke_state(), shot.empty() ? dt : 1.0 / 60);
     if (card >= 0 && card < int(games.size())) card_scroll = lview::DrawCard(ren, card, card_scroll);
     if (ask != Ask::None) {
       char mb[96];
@@ -2408,6 +2780,8 @@ int main(int argc, char** argv) {
     }
     SDL_RenderPresent(ren);
   }
+  if (juke_prep) SDL_DestroyProcess(juke_prep);   // (txk goes on and finishes by itself)
+  jukebox::Shutdown();
   lview::Shutdown();
   lsound::Shutdown();
   SDL_DestroyRenderer(ren);

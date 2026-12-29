@@ -1,0 +1,6 @@
+TEMPEST JUKEBOX art
+===================
+
+The jukebox drawn on the launcher's TEMPEST JUKEBOX panel and page is "Jukebox" from Openclipart
+(https://openclipart.org), released into the public domain (CC0 1.0). tools/jukebox_art.py turns it into the
+launcher's pictures (art/panels/jukebox*.png).

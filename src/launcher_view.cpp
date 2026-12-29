@@ -30,7 +30,10 @@ const Style kStyles[] = {
     {"t3k", {1.f, 80 / 255.f, 1.f}, 0.8f},          {"sg", {120 / 255.f, 1.f, 120 / 255.f}, 1.0f},
     {"txk", {80 / 255.f, 200 / 255.f, 1.f}, 0.3f},  {"t4k", {80 / 255.f, 120 / 255.f, 1.f}, 0.45f},
     {"more", {1.f, 190 / 255.f, 60 / 255.f}, 0.35f},   // MORE LLAMASOFT: llama gold
+    {"jukebox", {1.f, 110 / 255.f, 60 / 255.f}, 0.5f},  // TEMPEST JUKEBOX: neon tube orange
 };
+// The jukebox's three games, in their own panels' colours (the jukebox page's headings, ticks and lights).
+const char* const kJukeGames[3] = {"t2k", "t3k", "txk"};
 const Style& StyleOf(const std::string& id) {
   for (const Style& s : kStyles)
     if (id == s.id) return s;
@@ -88,6 +91,15 @@ std::vector<SDL_Texture*> g_more_art;
 int g_more_ours = -1;
 float g_more_scroll = 0.f;
 bool g_more_snap = true;   // the first frame jumps to the selection
+// the TEMPEST JUKEBOX page
+SDL_Texture* g_juke_machine = nullptr;   // <art dir>/jukebox_machine.png (tools/jukebox_art.py)
+float g_juke_machine_aspect = 0.58f;
+float g_juke_level = 0.f, g_juke_glow = 0.f;   // the music's loudness, and the lights' (eased)
+float g_juke_scroll = 0.f;
+JukeNow g_juke_now;
+float g_juke_show = 0.f;   // the mini player on the other screens (eased in / out)
+float g_juke_bars = 0.f;   // their level bars (while music plays)
+bool g_juke_snap = true;
 double g_warp_t = 0.0;
 int g_w = 0, g_h = 0;
 
@@ -543,6 +555,126 @@ void BgMore(float t, float a) {   // Llamasoft's rainbow: soft colour bands drif
   }
 }
 
+// TEMPEST JUKEBOX: a jukebox's neon tubes - arches of rainbow light rising from the bottom, and a row of level bars
+// that move with the music (SetJukeboxLevel; still when nothing plays).
+// The level bars along the bottom, moving with the music.
+void JukeBars(float t, float a) {
+  const float lit = 0.35f + 0.65f * g_juke_glow;
+  const int bars = 32;
+  const float bw = W() / bars;
+  for (int i = 0; i < bars; ++i) {
+    const float wob = 0.5f + 0.5f * std::sin(t * (2.1f + 0.37f * (i % 7)) + i * 1.7f);
+    const float bh = H() * (0.02f + 0.16f * g_juke_glow * wob);
+    Fill(i * bw + bw * 0.15f, H() - bh, bw * 0.7f, bh, Hsl(i * 360.f / bars + t * 20, 1, 0.55f), a * 0.35f * lit,
+         SDL_BLENDMODE_ADD);
+  }
+}
+
+// The small player in the top right corner of the other screens: the game, the track, a progress bar, the time.
+void NowPlaying() {
+  if (g_juke_show < 0.01f || g_juke_now.title.empty()) return;
+  const float w = W(), h = H(), u = std::max(1.5f, h / 330.f) * 0.7f, a = g_juke_show;
+  static const char* const names[3] = {"TEMPEST 2000", "TEMPEST 3000", "TxK"};
+  static const char* const ids[3] = {"t2k", "t3k", "txk"};
+  const Col gc = StyleOf(ids[std::clamp(g_juke_now.game, 0, 2)]).accent, dim{0.7f, 0.72f, 0.8f};
+  const Col jc = StyleOf("jukebox").accent;
+  const std::string head = g_juke_now.stopped ? std::string("JUKEBOX - STOPPED")
+                                                : std::string(g_juke_now.paused ? "II " : "JUKEBOX - ") +
+                                                      names[std::clamp(g_juke_now.game, 0, 2)];
+  char tm[40];
+  const int p = int(g_juke_now.pos), l = int(g_juke_now.len);
+  if (g_juke_now.stopped) std::snprintf(tm, sizeof tm, "-:--");
+  else if (g_juke_now.len > 0) std::snprintf(tm, sizeof tm, "%d:%02d / %d:%02d", p / 60, p % 60, l / 60, l % 60);
+  else std::snprintf(tm, sizeof tm, "%d:%02d", p / 60, p % 60);
+  const float bw = std::min(w * 0.3f, std::max({TextWidth(head, u), TextWidth(g_juke_now.title, u), TextWidth(tm, u)}) + u * 12);
+  const float bh = u * 37, bx = w - bw - h * 0.025f, by = h * 0.025f;
+  Fill(bx, by, bw, bh, {3 / 255.f, 2 / 255.f, 10 / 255.f}, 0.75f * a);
+  const float gl = std::max(1.f, h / 900);
+  Glow(bx, by, bx + bw, by, gl, jc, 0.6f * a, 3);
+  Glow(bx + bw, by, bx + bw, by + bh, gl, jc, 0.6f * a, 3);
+  Glow(bx + bw, by + bh, bx, by + bh, gl, jc, 0.6f * a, 3);
+  Glow(bx, by + bh, bx, by, gl, jc, 0.6f * a, 3);
+  const float tx = bx + u * 6, tw = bw - u * 12;
+  Text(head, tx, by + u * 5, Fit(head, u, tw), gc, a, -1, 0.8f);
+  Text(g_juke_now.title, tx, by + u * 14, Fit(g_juke_now.title, u, tw), {1, 1, 1}, a, -1, 0.4f);
+  const float py = by + u * 24;
+  Fill(tx, py, tw, u * 1.5f, {1, 1, 1}, 0.12f * a);
+  if (g_juke_now.len > 0 && !g_juke_now.stopped)
+    Fill(tx, py, tw * float(std::clamp(g_juke_now.pos / g_juke_now.len, 0.0, 1.0)), u * 1.5f, gc, 0.9f * a);
+  Text(tm, bx + bw - u * 6, py + u * 4, u * 0.8f, dim, 0.9f * a, 1, 0.2f);
+  // its controls under it, small, as a tape deck's: LT |<<  >>| RT  [] or > RB  (shuffle) LB - the RB icon is what the
+  // next press does; shuffle lit from behind while on (the picker and MORE LLAMASOFT: launcher.cpp juke_*)
+  const Col kc{120 / 255.f, 200 / 255.f, 1};
+  const float ku = u * 0.7f, s = ku * 7, ka = 0.85f * a;   // (s: an icon's size = a letter's height)
+  enum Icon { kPrev, kNext, kStop, kPlay, kShuffle };
+  struct Part { const char* text; int icon; };
+  const Part parts[] = {{"LT", -1}, {nullptr, kPrev}, {" ", -1}, {nullptr, kNext}, {"RT", -1}, {"  ", -1},
+                        {nullptr, g_juke_now.stopped ? kPlay : kStop}, {"RB", -1}, {"  ", -1}, {nullptr, kShuffle},
+                        {"LB", -1}};
+  auto width = [&](const Part& pt) { return pt.text ? TextWidth(pt.text, ku) : pt.icon == kShuffle ? s * 1.5f : s * 1.3f; };
+  float total = 0;
+  for (const Part& pt : parts) total += width(pt);
+  float x = bx + bw - total;
+  const float y = by + bh + u * 3;
+  auto tri = [&](float x0, float y0, float x1, float y1, float x2, float y2, Col c) {
+    const SDL_FColor fc{c.r, c.g, c.b, ka};
+    const SDL_Vertex v[3] = {{{x0, y0}, fc, {0, 0}}, {{x1, y1}, fc, {0, 0}}, {{x2, y2}, fc, {0, 0}}};
+    SDL_RenderGeometry(g_ren, nullptr, v, 3, nullptr, 0);
+  };
+  for (const Part& pt : parts) {
+    const float pw = width(pt), cx = x + pw / 2, cy = y + s / 2, r = s / 2;
+    // lit from behind: shuffle while on, |<< / >>| while their trigger is held
+    const bool lit = !pt.text && ((pt.icon == kShuffle && g_juke_now.shuffle) || (pt.icon == kPrev && g_juke_now.lt) ||
+                                  (pt.icon == kNext && g_juke_now.rt));
+    if (lit) {
+      Fill(x - ku, y - ku * 1.5f, pw + ku * 2, s + ku * 3, kc, 0.35f * a);
+      Sprite(g_radial, x - s * 0.5f, y - s * 0.5f, pw + s, s * 2, kc, 0.5f * a);
+    }
+    const Col ic = lit ? Col{1, 1, 1} : kc;
+    if (pt.text) {
+      Text(pt.text, x, y, ku, kc, ka, -1, 0.3f);
+    } else if (pt.icon == kPrev || pt.icon == kNext) {   // |<< and >>|: a bar and two triangles
+      const float d = pt.icon == kNext ? 1.f : -1.f, h = r * 0.8f, tw = r * 0.75f;
+      const float x0 = cx - d * tw;   // the first triangle's flat side
+      tri(x0, cy - h, x0, cy + h, x0 + d * tw, cy, ic);
+      tri(x0 + d * tw, cy - h, x0 + d * tw, cy + h, x0 + d * 2 * tw, cy, ic);
+      Fill(d > 0 ? cx + tw : cx - tw - ku * 1.4f, cy - h, ku * 1.4f, 2 * h, ic, ka);   // the bar at the far end
+    } else if (pt.icon == kStop) {
+      Fill(cx - r * 0.7f, cy - r * 0.7f, r * 1.4f, r * 1.4f, kc, ka);
+    } else if (pt.icon == kPlay) {
+      tri(cx - r * 0.6f, cy - r * 0.8f, cx - r * 0.6f, cy + r * 0.8f, cx + r * 0.8f, cy, ic);
+    } else if (pt.icon == kShuffle) {   // two crossing arrows
+      const float l = x + ku, rr = x + pw - ku * 2.2f, t = cy - r * 0.55f, b = cy + r * 0.55f, lw = ku * 1.1f;
+      Glow(l, b, rr, t, lw * 0.5f, ic, ka, 1.5f);
+      Glow(l, t, rr, b, lw * 0.5f, ic, ka, 1.5f);
+      const SDL_FColor fc{ic.r, ic.g, ic.b, ka};
+      for (float ay : {t, b}) {   // the arrowheads at the right
+        const SDL_Vertex v[3] = {{{rr + ku * 2.2f, ay}, fc, {0, 0}}, {{rr - ku * 0.4f, ay - ku * 1.8f}, fc, {0, 0}},
+                                 {{rr - ku * 0.4f, ay + ku * 1.8f}, fc, {0, 0}}};
+        SDL_RenderGeometry(g_ren, nullptr, v, 3, nullptr, 0);
+      }
+    }
+    x += pw;
+  }
+}
+
+void BgJukebox(float t, float a) {
+  Fill(0, 0, W(), H(), {8 / 255.f, 3 / 255.f, 16 / 255.f}, 0.85f * a);
+  const float lit = 0.35f + 0.65f * g_juke_glow, lw = std::max(1.f, H() / 600);
+  const float cx = W() / 2, cy = H() * 1.05f;
+  for (int k = 0; k < 7; ++k) {   // the arches: half ellipses, a hue each, breathing
+    const float rx = W() * (0.22f + 0.07f * k), ry = H() * (0.55f + 0.08f * k) * (1 + 0.02f * std::sin(t * 1.3f + k));
+    const Col c = Hsl(k * 48.f + t * 10, 1, 0.55f);
+    const int seg = 48;
+    for (int j = 0; j < seg; ++j) {
+      const float a0 = 3.14159f * j / seg, a1 = 3.14159f * (j + 1) / seg;
+      Glow(cx - rx * std::cos(a0), cy - ry * std::sin(a0), cx - rx * std::cos(a1), cy - ry * std::sin(a1), lw * 1.5f, c,
+           a * lit * 0.35f, 5);
+    }
+  }
+  JukeBars(t, a);
+}
+
 void Background(size_t i, float t, float a, float dt) {
   const std::string& id = g_entries[i].id;
   if (id == "t81") BgT81(t, a);
@@ -551,6 +683,7 @@ void Background(size_t i, float t, float a, float dt) {
   else if (id == "sg") BgSG(g_art[i], t, a, dt);
   else if (id == "txk") BgTxK(t, a);
   else if (id == "more") BgMore(t, a);
+  else if (id == "jukebox") BgJukebox(t, a);
   else BgT4K(t, a);
 }
 
@@ -606,6 +739,11 @@ bool Init(SDL_Renderer* ren, const fs::path& art_dir) {
     const float d = std::sqrt((x - 0.5f) * (x - 0.5f) + (y - 0.5f) * (y - 0.5f)) * 2;
     return std::clamp(1 - d, 0.f, 1.f);
   }, {1, 1, 1}, SDL_BLENDMODE_BLEND);
+  if (SDL_Surface* m = LoadRGBA(g_dir / "jukebox_machine.png")) {
+    g_juke_machine = MakeTexture(m, SDL_BLENDMODE_BLEND);
+    g_juke_machine_aspect = float(m->w) / float(m->h);
+    SDL_DestroySurface(m);
+  }
   return true;
 }
 
@@ -618,9 +756,9 @@ void Shutdown() {
   for (SDL_Texture* t : g_more_art)
     if (t) SDL_DestroyTexture(t);
   g_more_art.clear();
-  for (SDL_Texture* t : {g_dot, g_beam, g_vignette, g_radial})
+  for (SDL_Texture* t : {g_dot, g_beam, g_vignette, g_radial, g_juke_machine})
     if (t) SDL_DestroyTexture(t);
-  g_dot = g_beam = g_vignette = g_radial = nullptr;
+  g_dot = g_beam = g_vignette = g_radial = g_juke_machine = nullptr;
   pixfont::Shutdown();
 }
 
@@ -695,6 +833,7 @@ void Draw(SDL_Renderer* ren, int sel, double dt_in, const std::string& message) 
     Background(size_t(i), float(g_time) * (0.25f + m), a * (0.5f + 0.5f * m), dt * g_motion);
   }
   Sprite(g_vignette, 0, 0, w, h, {1, 1, 1}, 1.f);
+  if (g_juke_bars > 0.01f && g_entries[sel].id != "jukebox") JukeBars(float(g_time) * 0.6f, g_juke_bars);
 
   // panels, the far ones first
   const float ph = h * 0.54f, pw = ph * 0.75f, gap = pw * 0.18f, cy = h * 0.4f;
@@ -799,6 +938,7 @@ void Draw(SDL_Renderer* ren, int sel, double dt_in, const std::string& message) 
   float hu = u * 0.8f;   // (smaller when the row is wider than the screen: the Deck's 16:10 with the PC beta's X hint)
   if (const float tw = TextWidth(hints, hu); tw > w * 0.96f) hu *= w * 0.96f / tw;
   Text(hints, w / 2, h - h * 0.04f, hu, {120 / 255.f, 200 / 255.f, 1}, 0.8f);
+  NowPlaying();
 
   // the start warp: beams rushing out of the panel, then white
   if (g_warp >= 0) {
@@ -873,6 +1013,7 @@ void DrawMore(SDL_Renderer* ren, int sel, double dt_in, const std::string& messa
   const int n = int(g_more.size());
   sel = std::clamp(sel, 0, n - 1);
   Fill(0, 0, w, h, {3 / 255.f, 2 / 255.f, 10 / 255.f}, 0.97f);
+  if (g_juke_bars > 0.01f) JukeBars(float(g_time) * 0.6f, g_juke_bars);
   BgMore(float(g_time) * 0.6f, 0.6f);
   auto fit = [&](const std::string& s, float size, float width) {
     return std::min(size, width / std::max(1.f, float(s.size()) * 6.f));
@@ -923,6 +1064,170 @@ void DrawMore(SDL_Renderer* ren, int sel, double dt_in, const std::string& messa
   SDL_SetRenderClipRect(ren, nullptr);
   if (!message.empty()) Text(message, w / 2, h - h * 0.075f, u * 0.8f, {1, 1, 0.3f}, 1);
   Text("^ v  CHOOSE     A  OPEN THE PAGE     B  BACK", w / 2, h - h * 0.04f, u * 0.8f, {120 / 255.f, 200 / 255.f, 1}, 0.8f);
+  NowPlaying();
+}
+
+// (once a frame) the lights: quick to rise, slow to fall
+void SetJukeboxLevel(float level) {
+  g_juke_level = std::clamp(level, 0.f, 1.f);
+  g_juke_glow += (g_juke_level - g_juke_glow) * (g_juke_level > g_juke_glow ? 0.5f : 0.06f);
+  g_juke_show += ((g_juke_now.on ? 1.f : 0.f) - g_juke_show) * 0.08f;
+  g_juke_bars += ((g_juke_now.on && !g_juke_now.stopped ? 1.f : 0.f) - g_juke_bars) * 0.08f;
+}
+
+void SetJukeboxNow(const JukeNow& now) { g_juke_now = now; }
+
+void DrawJukebox(SDL_Renderer* ren, const JukeState& st, double dt_in) {
+  SDL_GetRenderOutputSize(ren, &g_w, &g_h);
+  const float dt = float(std::min(dt_in, 0.05));
+  const float w = W(), h = H(), u = std::max(1.5f, h / 330.f);
+  const Col ac = StyleOf("jukebox").accent, dim{0.7f, 0.72f, 0.8f}, hint{120 / 255.f, 200 / 255.f, 1};
+  Fill(0, 0, w, h, {3 / 255.f, 2 / 255.f, 10 / 255.f}, 0.97f);
+  BgJukebox(float(g_time) * 0.6f, 0.7f);
+  // the machine on the left (when the screen is wide enough), its glow following the music
+  float lx = w * 0.04f;
+  const float mh = h * 0.8f, mw = mh * g_juke_machine_aspect;
+  if (g_juke_machine && w > h * 1.1f) {
+    const float mx = w * 0.04f, my = (h - mh) / 2;
+    Sprite(g_radial, mx - mw * 0.35f, my - mh * 0.1f, mw * 1.7f, mh * 1.2f, ac, 0.15f + 0.45f * g_juke_glow);
+    Sprite(g_juke_machine, mx, my, mw, mh, {1, 1, 1}, 1);
+    lx = mx + mw + w * 0.04f;
+  }
+  const float lw = w - lx - w * 0.04f, cx = lx + lw / 2;
+  // the heading and the quick buttons
+  float y = h * 0.04f;
+  const std::string h1 = "TEMPEST JUKEBOX";
+  const float hu = Fit(h1, u * 2.2f, lw);
+  Text(h1, cx, y, hu, ac, 1, 0, 1.4f);
+  y += hu * 7 + u * 6;
+  {
+    const char* rep[3] = {"REPEAT: OFF", "REPEAT: LIST", "REPEAT: TRACK"};
+    const std::string labels[6] = {"ALL", "T2K", "T3K", "TxK", "SHUFFLE", rep[std::clamp(st.repeat, 0, 2)]};
+    const bool on[6] = {st.only == -1, st.only == 0, st.only == 1, st.only == 2, st.shuffle, st.repeat != 0};
+    float total = 0;
+    const float bu = std::min(u * 0.85f, lw / (6.f * 50));
+    for (const std::string& l : labels) total += TextWidth(l, bu) + bu * 10;
+    float bx = cx - total / 2;
+    for (int i = 0; i < 6; ++i) {
+      const float tw = TextWidth(labels[i], bu), bwid = tw + bu * 8;
+      const Col c = i >= 1 && i <= 3 ? StyleOf(kJukeGames[i - 1]).accent : i == 0 ? Col{1, 1, 1} : hint;
+      if (on[i]) Fill(bx, y - bu * 2, bwid, bu * 11, c, 0.18f);
+      const float gl = std::max(1.f, h / 900);
+      Glow(bx, y - bu * 2, bx + bwid, y - bu * 2, gl, c, on[i] ? 0.9f : 0.25f, 4);
+      Glow(bx, y + bu * 9, bx + bwid, y + bu * 9, gl, c, on[i] ? 0.9f : 0.25f, 4);
+      Text(labels[i], bx + bwid / 2, y, bu, c, on[i] ? 1.f : 0.45f, 0, on[i] ? 1.f : 0.3f);
+      bx += bwid + bu * 2;
+    }
+    y += bu * 11 + u * 6;
+  }
+  // the list: each game's heading, then its tracks (or why it has none)
+  struct Item { int kind; int game; int row; };   // kind 0 heading, 1 note, 2 track
+  std::vector<Item> items;
+  for (int g = 0; g < 3; ++g) {
+    items.push_back({0, g, -1});
+    bool any = false;
+    for (int r = 0; r < int(st.rows.size()); ++r)
+      if (st.rows[r].game == g) {
+        items.push_back({2, g, r});
+        any = true;
+      }
+    if (!any) items.push_back({1, g, -1});
+  }
+  const float top = y, bottom = h * 0.80f, view = bottom - top;
+  const float ru = std::min(u * 0.95f, lw / (6.f * 44)), rh = ru * 11;
+  float sel_y = 0, total = 0;
+  for (const Item& it : items) {
+    if (it.kind == 0 && total > 0) total += rh * 0.6f;
+    if (it.kind == 2 && it.row == st.sel) sel_y = total;
+    total += rh;
+  }
+  const float target = std::clamp(sel_y + rh / 2 - view / 2, 0.f, std::max(0.f, total - view));
+  if (g_juke_snap) g_juke_scroll = target, g_juke_snap = false;
+  g_juke_scroll += (target - g_juke_scroll) * (1 - std::pow(0.0005f, dt));
+  const SDL_Rect clip{0, int(top), g_w, int(view)};
+  SDL_SetRenderClipRect(ren, &clip);
+  float ry = top - g_juke_scroll;
+  bool first = true;
+  for (const Item& it : items) {
+    if (it.kind == 0 && !first) ry += rh * 0.6f;
+    first = false;
+    const Col gc = StyleOf(kJukeGames[it.game]).accent;
+    if (ry + rh >= top && ry <= bottom) {
+      if (it.kind == 0) {
+        static const char* const names[3] = {"TEMPEST 2000 - 1994", "TEMPEST 3000 - 2000", "TxK - 2014"};
+        Text(names[it.game], lx, ry + ru * 2, ru * 1.1f, gc, 1, -1, 1.0f);
+        Glow(lx, ry + rh - ru, lx + lw, ry + rh - ru, std::max(1.f, h / 900), gc, 0.35f, 3);
+      } else if (it.kind == 1) {
+        const std::string& note = st.missing[it.game];
+        Text(note.empty() ? "NO TRACKS FOUND" : note, lx + ru * 4, ry + ru * 2, Fit(note, ru * 0.8f, lw - ru * 4), dim, 0.8f, -1,
+             0.2f);
+      } else {
+        const JukeRow& r = st.rows[size_t(it.row)];
+        const bool on = it.row == st.sel, now = it.row == st.playing;
+        if (on) {   // the cursor: a lit band
+          Fill(lx - ru * 2, ry, lw + ru * 4, rh, gc, 0.12f);
+          const float gl = std::max(1.f, h / 600) * 1.2f;
+          Glow(lx - ru * 2, ry, lx + lw + ru * 2, ry, gl, gc, 0.8f, 5);
+          Glow(lx - ru * 2, ry + rh, lx + lw + ru * 2, ry + rh, gl, gc, 0.8f, 5);
+        }
+        const float ty = ry + ru * 2;
+        // the tick box
+        const float bs = ru * 6, bx = lx + ru;
+        const float gl = std::max(1.f, h / 900);
+        Glow(bx, ty, bx + bs, ty, gl, gc, 0.7f, 2);
+        Glow(bx + bs, ty, bx + bs, ty + bs, gl, gc, 0.7f, 2);
+        Glow(bx + bs, ty + bs, bx, ty + bs, gl, gc, 0.7f, 2);
+        Glow(bx, ty + bs, bx, ty, gl, gc, 0.7f, 2);
+        if (r.in_list) Fill(bx + ru * 1.5f, ty + ru * 1.5f, bs - ru * 3, bs - ru * 3, gc, 0.9f);
+        char num[8];
+        std::snprintf(num, sizeof num, "%02d", r.number);
+        const float nx = bx + bs + ru * 5;
+        Text(num, nx, ty, ru, dim, r.in_list ? 0.9f : 0.4f, -1, 0.2f);
+        const float tx = nx + ru * 6 * 3;
+        const Col tc = now ? gc : Col{1, 1, 1};
+        char len[24] = "";
+        if (r.length >= 0) std::snprintf(len, sizeof len, " (%d:%02d)", int(r.length) / 60, int(r.length) % 60);
+        const float tu = Fit(r.title + len, ru, lw - (tx - lx) - ru * 8);
+        Text(r.title, tx, ty, tu, tc, r.in_list || on ? 1.f : 0.45f, -1, now ? 1.2f : on ? 0.6f : 0.2f);
+        if (*len) Text(len, tx + TextWidth(r.title, tu), ty, tu, dim, r.in_list || on ? 0.8f : 0.35f, -1, 0.2f);
+        if (now) {   // the playing row: a pulsing marker at the right
+          const float pulse = st.paused ? 0.5f : 0.6f + 0.4f * std::sin(float(g_time) * 6);
+          Text(st.paused ? "II" : ">>", lx + lw, ty, ru, gc, pulse, 1, 1.2f);
+        }
+      }
+    }
+    ry += rh;
+  }
+  SDL_SetRenderClipRect(ren, nullptr);
+  // now playing: the title, a progress bar, the time
+  {
+    const float by = h * 0.82f;
+    std::string what = "NOTHING PLAYING - A PLAYS THE TRACK UNDER THE CURSOR";
+    Col c = dim;
+    if (st.playing >= 0 && st.playing < int(st.rows.size())) {
+      static const char* const names[3] = {"TEMPEST 2000", "TEMPEST 3000", "TxK"};
+      const JukeRow& r = st.rows[size_t(st.playing)];
+      what = std::string(st.paused ? "PAUSED: " : "NOW PLAYING: ") + names[r.game] + " - " + r.title;
+      c = StyleOf(kJukeGames[r.game]).accent;
+    }
+    Text(what, cx, by, Fit(what, u * 0.95f, lw), c, 1, 0, 0.8f);
+    const float py = by + u * 11, pw = lw * 0.8f, px = cx - pw / 2;
+    Fill(px, py, pw, u * 2, {1, 1, 1}, 0.12f);
+    if (st.playing >= 0 && st.len > 0) Fill(px, py, pw * float(std::clamp(st.pos / st.len, 0.0, 1.0)), u * 2, c, 0.9f);
+    if (st.playing >= 0) {
+      char tm[48];
+      const int p = int(st.pos);
+      if (st.len > 0) std::snprintf(tm, sizeof tm, "%d:%02d / %d:%02d", p / 60, p % 60, int(st.len) / 60, int(st.len) % 60);
+      else std::snprintf(tm, sizeof tm, "%d:%02d", p / 60, p % 60);
+      Text(tm, cx, py + u * 5, u * 0.7f, dim, 0.9f, 0, 0.3f);
+    }
+  }
+  if (!st.message.empty()) Text(st.message, w / 2, h - h * 0.085f, Fit(st.message, u * 0.8f, w * 0.94f), {1, 1, 0.3f}, 1);
+  std::string keys = "A  PLAY     X  IN / OUT     < >  PREVIOUS / NEXT     START  PAUSE     B  BACK";
+  std::string keys2 = "LB RB  ALL / T2K / T3K / TxK     LT  SHUFFLE     RT  REPEAT";
+  if (st.can_prepare) keys2 += "     Y  DECRYPT TxK'S MUSIC";
+  Text(keys, w / 2, h - h * 0.055f, Fit(keys, u * 0.75f, w * 0.96f), hint, 0.8f);
+  Text(keys2, w / 2, h - h * 0.03f, Fit(keys2, u * 0.75f, w * 0.96f), hint, 0.8f);
 }
 
 void DrawStarting(SDL_Renderer* ren, int i, const std::string& text) {
