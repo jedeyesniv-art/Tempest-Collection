@@ -2,6 +2,13 @@
 
 # Tempest Collection
 
+## New in 2.1
+
+- **A native Mac app** (Apple Silicon): Tempest, Tempest 2000 / 2500, Tempest 3000 and TxK (PS Vita), attached to
+  each release. By memory.
+- **Tempest Jukebox**: the soundtracks of Tempest 2000, Tempest 3000, TxK and TxK's PC beta, played in the launcher.
+  Also by memory.
+
 ## 2.0 highlights
 
 - **Tempest 2000 goes native.** Frogacuda's native PC port of Tempest 2000, which we have worked on together, is now

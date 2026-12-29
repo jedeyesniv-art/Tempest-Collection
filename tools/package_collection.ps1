@@ -62,13 +62,15 @@ Copy-Item (Join-Path $build "COPYING") (Join-Path $dist "libsndfile COPYING.txt"
 $panels = Join-Path $repo "art\panels"
 if (Test-Path $panels) {
     New-Item -ItemType Directory -Force (Join-Path $dist "art") | Out-Null
-    foreach ($id in @("t81", "t2k", "t2500", "t3k", "sg", "txk", "txk_pc", "t4k", "more")) {
+    foreach ($id in @("t81", "t2k", "t2500", "t3k", "sg", "txk", "txk_pc", "t4k", "jukebox", "more")) {
         foreach ($f in @("$id.png", "${id}_logo.png")) {
             if (Test-Path (Join-Path $panels $f)) { Copy-Item (Join-Path $panels $f) (Join-Path $dist "art") }
         }
     }
     # MORE LLAMASOFT's list pictures (tools/more_art.py)
     Get-ChildItem $panels -Filter "more_*.png" | Copy-Item -Destination (Join-Path $dist "art")
+    # TEMPEST JUKEBOX's page (tools/jukebox_art.py)
+    Copy-Item (Join-Path $panels "jukebox_machine.png") (Join-Path $dist "art")
 } else {
     Write-Warning "no art\panels (run tools\launcher_art.py): the launcher will show placeholders"
 }
@@ -398,6 +400,9 @@ STEAM DECK (desktop mode, then play in game mode):
       logo           right-click the banner again > Set Custom Logo > logo.png (right-click > Adjust Logo Position)
       icon           Properties > the square icon next to the name > icon_256.png
 
+MAC: Apple Silicon Macs have a native app of their own, TempestCollection-<version>-macOS.zip on the release page (without
+Space Giraffe, Tempest 4000 and the TxK PC beta's game). This folder is for CrossOver:
+
 MAC (CrossOver 24 or later):
  1. Unzip, and put your game files in game\ (or later: the bottle's "Open C: Drive" > Tempest Collection > game).
  2. Double-click "Install in CrossOver.tie" (CrossOver marks it "Untrusted": it is not from CodeWeavers' list)
@@ -419,6 +424,9 @@ PAD (each game's menu can remap its buttons)
  Launcher: left / right choose, up / down the version (Tempest 2000: native / Jaguar / TEMPEST 2500; Tempest Tubes;
            TxK PS Vita / PC beta; Space Giraffe's Acid / Nuxx), A start, X info (history + controls),
            Y Steam, B quit.
+ Tempest Jukebox (its panel in the launcher): the music of Tempest 2000, Tempest 3000 and TxK from your game files,
+           and of the TxK PC beta (included). A play, X in / out of the list, Start pause, LB / RB which game,
+           LT shuffle, RT repeat, Y decrypt TxK's music (once). It pauses while a game runs.
  Tempest (1981): left stick / d-pad spin, A / RT fire, B / RB / X Superzapper, Y coin, Start start.
  Tempest 2000: A fire, X / RT jump, B / RB Superzapper, Y Option, Start pause, LB camera view.
  Tempest 3000: left stick claw, A fire, B Superzapper, RB jump (Nuon R), X / Y as the Nuon C-left / C-up,
