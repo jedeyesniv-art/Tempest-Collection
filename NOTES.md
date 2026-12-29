@@ -2402,6 +2402,16 @@ with stand-in programs (not the real games). logs\port1225.
 - NOT TESTED: a real level 100 finish with Steam in (the achievement, the score upload on the way out - the game over
   screen's own code), survival / normal mode's pages, the keyboard's Enter.
 
+## T2K: Infinite Superzapper (2026-12-29; issue #45 and later reports: "not infinite, more immediate")
+
+- The cheat held the game's inf_zap ($E9C6): zappit then does not use up _sz, so ONE zap kills everything at once; the
+  zaps left are szap_avail ($CA68: 1 = a full one, 0 = the one-enemy one, -1 = none until the next level), untouched.
+- Now szap_avail is put back to 1 whenever it is below 1 (t2k.cpp BeforeFrame, collection_window.h); inf_zap is left to
+  the game. Held button = zap after zap. Measured with five presses in normal levels: native 2 zaps -> 5, emulated every
+  press; cheat off as before. Not tried with two players.
+- Tests: --quit-after counts the loaded state's own clock (a state ends the run at once); bonus rounds have no zapper;
+  the emulated press name of the zapper is y.
+
 ## Recipes and lessons
 
 ### Porting recipe (learned on Tempest 2000, 2026-11-09; for Defender 2000 and later)

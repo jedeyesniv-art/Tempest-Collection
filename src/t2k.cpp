@@ -37,7 +37,7 @@ constexpr uint32_t kDrawOo = 0x802E26;       // level select's main loop routine
 constexpr uint32_t kHudObject = 0xDB7A + 64;   // beasties+64: 14(a0) ObType, 16(a0) screen3
 // Cheats (menu CHEATS; RAM flags held before each frame).
 constexpr uint32_t kChenable = 0xEAA4;  // keypad cheats (normally keypad 1+4+7+A on game select)
-constexpr uint32_t kInfZap = 0xE9C6;    // infinite Superzapper (cleared at every game start)
+constexpr uint32_t kSzapAvail = 0xCA68; // Superzappers left: 1 = a full one, 0 = the one-enemy one, -1 = none till the next level
 constexpr uint32_t kSysflags = 0x80B0;  // byte: bit 2 = Beastly mode earned
 constexpr uint32_t kT2kMax = 0xE9EE;    // highest start level reached, Tempest 2000 / Traditional
 constexpr uint32_t kTradMax = 0xE9F2;
@@ -429,7 +429,9 @@ bool MenuTick() {
 void BeforeFrame(const Pad& pad) {
   if (!g_installed) return;
   if (settings::Num("cheat_keys", 0) != 0) W16(kChenable, 1);
-  if (settings::Num("cheat_inf_zap", 0) != 0) W16(kInfZap, 1);
+  // Infinite Superzapper: always a full one left. (Not the game's inf_zap, $E9C6, used before: with it a zap kills all
+  // at once instead of one enemy after another, and is still used up - player reports, issue #45.)
+  if (settings::Num("cheat_inf_zap", 0) != 0 && int16_t(R16(kSzapAvail)) < 1) W16(kSzapAvail, 1);
   if (settings::Num("cheat_beastly", 0) != 0) jagMemSpace[kSysflags] |= 4;
   // Bonus round height (NOTES.md "T2K bonus round height"): pushing stops at +-40 in the original (iycon limits
   // +-$1400000, vp_y = v >> 3) while rings go up to +-112; Full range = +-120. Written every frame (static data, the
