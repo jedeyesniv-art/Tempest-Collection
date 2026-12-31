@@ -2447,6 +2447,16 @@ The launcher's jukebox panel (before MORE LLAMASOFT) plays three soundtracks fro
   (clipped). Volume: jukebox_volume x master_volume (settings menu "Jukebox volume").
 - Playlist: all tracks, in order; X ticks one in / out; LB / RB = ALL / T2K / T3K / TxK; LT shuffle, RT repeat off /
   list / track (both kept in launcher_settings.txt). The music goes on behind the game list; a game's start pauses it.
+- 2026-12-30 (branch njm/jukebox-tweaks, by memory): X on the playing track goes on to the one Next() would
+  have played after it (stops at the list's end with repeat off; kept paused if it was); LB / RB / 1-5 cutting the
+  list to a game moves music from outside it to the list's first track (shuffled: a random one; a game with no
+  tracks leaves it playing); START (P) held 5 s = juke_reset (stopped, every track in, ALL, shuffle / repeat off,
+  jukebox_track cleared; a countdown in the message line from 1 s). The page's SHUFFLE / REPEAT buttons, key hints,
+  now-playing line and playing-row marker use the mini player's glyphs (launcher_view.cpp Glyph / Bits; repeat =
+  a loop, "1" in it for one track; START's shows what it does now, pause or play; a d-pad with left / right lit for previous / next). Key hints:
+  a playback row (START, d-pad, LT, RT) over a list row (A, X, LB RB, hold START, B), spread to one width. Picture checked without a
+  window: SDL_VIDEO_DRIVER=dummy SDL_AUDIO_DRIVER=dummy tempest --jukebox --shot=f.bmp (the offscreen driver
+  wants EGL on macOS).
 - Tests: `tempest --jukebox-list`, `--jukebox-wav=N:S:out.wav` (track N, S seconds, 0 = all), `--jukebox` (page open
   at start, for --shot; it plays: SDL_AUDIO_DRIVER=dummy for silence). Art: tools/jukebox_art.py from
   tools/jukebox/Jukebox.svg (Openclipart, CC0) -> art/panels/jukebox.png, jukebox_logo.png, jukebox_machine.png.
