@@ -412,9 +412,11 @@ std::string PrepareT4K(const fs::path& base, const fs::path& own = {}) {
     break;
   }
   char nums[200];
-  std::snprintf(nums, sizeof(nums), "mouse = %.2f\nmouse_reverse = %d\nmouse_top_speed = %.0f\nskip_intro = %d\n",
+  std::snprintf(nums, sizeof(nums), "mouse = %.2f\nmouse_reverse = %d\nmouse_top_speed = %.0f\nskip_intro = %d\n"
+                "camera = %d\n",
                 settings::Num("t4k_mouse", 1), settings::Num("t4k_mouse_reverse", 0) != 0 ? 1 : 0,
-                settings::Num("t4k_mouse_speed", 0), settings::Num("t4k_skip_intro", 0) != 0 ? 1 : 0);
+                settings::Num("t4k_mouse_speed", 0), settings::Num("t4k_skip_intro", 0) != 0 ? 1 : 0,
+                settings::Num("t4k_camera", 1) != 0 ? 1 : 0);
   std::string text = std::string("# Written by the Tempest Collection launcher.\n") + nums;
   for (const auto& [key, def] : {std::pair<const char*, const char*>{"mouse_left", "fire"}, {"mouse_right", "jump"},
                                  {"mouse_middle", "zap"}, {"mouse_x1", "none"}, {"mouse_x2", "none"}})
@@ -1168,7 +1170,8 @@ std::vector<std::string> CardFor(const std::string& id, const std::string& varia
             "Here: your own copy (Steam, or another store's), started with a small helper that adds spinner / mouse "
             "controls (set up in this launcher's settings, BACK) and keeps the launcher's pad when you come back.",
             "# CONTROLS",
-            "|PAD: the game's own: left stick moves the claw; A fires; B is the Superzapper; RT jumps.",
+            "|PAD: the game's own: left stick moves the claw; A fires; B is the Superzapper; RT jumps. "
+            "RB swaps the camera: close, or the game's own far one.",
             "|KEYBOARD: the game's own keys. To change them, hold SHIFT while the game starts: its start-up "
             "window comes back, with Configure Keyboard.",
             "|SPINNER / MOUSE: turns the claw; left click fires, right click jumps, middle click is the "
@@ -2143,6 +2146,9 @@ int main(int argc, char** argv) {
 #ifdef _WIN32
     p.Header("TEMPEST 4000");   // (its helper reads them at the game's start: t4k_helper.txt)
     p.Choice("Skip the Atari video", "t4k_skip_intro", {"0", "1"}, {"Off", "On"});
+    // As close as TxK's and following the claw (kept on screen), or the game's own: far back, all but still. The
+    // one the game starts with: RB swaps them in play.
+    p.Choice("Camera (RB swaps in play)", "t4k_camera", {"1", "0"}, {"Close (as TxK)", "Original"})->def_value = "1";
     // A USB spinner / trackball / mouse turns the claw, with the pad. Mouse buttons: left fire, right jump, middle
     // Superzapper.
     p.Number("Spinner / mouse (0 = off)", "t4k_mouse", 0, 5, 0.05, "%.2fx", 1);

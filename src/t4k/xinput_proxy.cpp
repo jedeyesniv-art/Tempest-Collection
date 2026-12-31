@@ -535,6 +535,8 @@ ULONGLONG g_start_ms = 0;
 
 double Seconds() { return double(GetTickCount64() - g_start_ms) / 1000.0; }
 
+int g_test_web = -1;   // (T4K_TEST_WEB=n: every web built is level n's, 1 .. 100; needs T4K_TEST_ENDING: no Steam)
+
 void ParseTestSwitches() {
   if (const char* s = std::getenv("T4K_TEST_PAD")) {
     g_test_pad = true;   // ("none": no pad at all)
@@ -576,6 +578,8 @@ void ParseTestSwitches() {
   }
   if (const char* s = std::getenv("T4K_TEST_GAME")) g_test_game = std::strtoul(s, nullptr, 16);
   if (const char* s = std::getenv("T4K_TEST_ENDING")) g_test_ending = std::atof(s);
+  if (const char* s = std::getenv("T4K_TEST_WEB"))
+    if (g_test_ending > 0) g_test_web = std::max(1, std::min(100, std::atoi(s))) - 1;
 }
 
 void TestDumps() {
@@ -677,6 +681,7 @@ const char* const kActionNames[] = {"none", "fire", "jump", "zap", "pause", "men
 const char* const kButtonKeys[] = {"mouse_left", "mouse_right", "mouse_middle", "mouse_x1", "mouse_x2"};
 int g_mouse_action[5] = {kFire, kJump, kZap, kNone, kNone};
 bool g_skip_intro = false;         // skip_intro = 1: no Atari video at the start
+bool g_close_camera = true;        // camera = 1: as close as TxK's, following the claw; 0: the game's own; RB swaps (PatchCamera)
 volatile LONG g_mouse_dx = 0;      // counts since the last claw update
 volatile LONG g_mouse_buttons = 0; // 1 left, 2 right, 4 middle
 bool g_mouse_pressed_once = false; // a mouse button seen: may stand in for a pad
@@ -810,6 +815,7 @@ void ReadHelperSettings() {
           for (int a = 0; a < 6; ++a)
             if (std::strcmp(text, kActionNames[a]) == 0) g_mouse_action[b] = a;
       if (std::strcmp(key, "skip_intro") == 0) g_skip_intro = v != 0;
+      if (std::strcmp(key, "camera") == 0) g_close_camera = v != 0;
       if (std::strcmp(key, "mouse") == 0) g_mouse_rate = std::max(0.0, std::min(5.0, v));
       if (std::strcmp(key, "mouse_reverse") == 0) g_mouse_reverse = v != 0;
       if (std::strcmp(key, "mouse_top_speed") == 0) g_mouse_top_speed = std::max(0.0, std::min(1000.0, v));
@@ -824,6 +830,341 @@ void ReadHelperSettings() {
   Log("mouse buttons: left %s, right %s, middle %s, side %s / %s; Atari video %s\n", kActionNames[g_mouse_action[0]],
       kActionNames[g_mouse_action[1]], kActionNames[g_mouse_action[2]], kActionNames[g_mouse_action[3]],
       kActionNames[g_mouse_action[4]], g_skip_intro ? "skipped" : "shown");
+}
+
+// ---- The camera (2026-12-31; owner: "pulled too far back in this game compared to the other Tempests ... TxK has a
+// more dynamic, close camera that follows the claw"). The game's own code, the same in both builds. In play the eye is
+// (0x43f1e2) x = claw x / 2 x the level's follow (record + 0xa4) x [game + 0x108b4], y alike (+ 0xa8), z = claw z - 0.45.
+// TxK (its PC beta, 0x4339eb) has the same sum with the same numbers a level, but no [+ 0x108b4], and stands 0.15 back.
+// And the pass that draws the web and all on it steps back 1.0 more (0x43fcaa: eye z - 1), TxK's (0x4340fc) does not.
+// Eye to rim 3.65 against TxK's 2.35: level 1's web 34% of the screen's width, TxK's 53% (measured, both 45 degrees).
+// T4K's extra factor starts a level at 0.9 and sinks 0.01 a frame to 0.2, so the camera all but stops following; only
+// the claw's death ([+ 0x108ab]) takes it back up to 1. Close camera: the factor reads as 1 throughout (CameraStub, at
+// its one use) and the distance is TxK's (the three places that make z read our number; the pass's step back is 0).
+// RB swaps the two in play (owner), gliding over kCamSwap seconds (g_cam_mix: 0 the game's own, 1 close); camera = 0 / 1
+// is the one the game starts with. At 0 every number is the game's own: factor x 1 + 0, its 0.45, its 1.0, no shift. The
+// game reads RB (0x20) nowhere in play, but its menus take it as "right": only live play (screen flags 0; 1 = paused)
+// counts. Bonus rounds have their own camera (0x441690) and never come here. Tests: T4K_CAM_FOLLOW=<0.2 .. 1>, T4K_CAM_BACK=<distance>, T4K_CAM_PASS=<step back> in
+// place of 1, 0.15 and 0.
+float g_cam_scale = 1, g_cam_base = 0;   // factor = the game's x scale + base (close: its 0.2 .. 1 -> follow .. 1)
+double g_cam_back = 0.45, g_cam_pass = 1;
+struct CamNumbers { double scale, base, back, pass; };
+CamNumbers g_cam_far = {1, 0, 0.45, 1}, g_cam_close = {0, 1, 0.15, 0};   // (far's distances: read from the game)
+constexpr double kCamSwap = 0.4;
+double g_cam_mix = 0;
+void SetCamMix(double mix) {
+  g_cam_mix = mix;
+  const double m = mix * mix * (3 - 2 * mix);   // (eased at both ends; exactly 0 and 1 there)
+  const auto at = [m](double a, double b) { return m <= 0 ? a : m >= 1 ? b : a + (b - a) * m; };
+  g_cam_scale = float(at(g_cam_far.scale, g_cam_close.scale));
+  g_cam_base = float(at(g_cam_far.base, g_cam_close.base));
+  g_cam_back = at(g_cam_far.back, g_cam_close.back);
+  g_cam_pass = at(g_cam_far.pass, g_cam_close.pass);
+}
+// Once a frame of play: RB pressed swaps the camera; the glide between the two.
+void CameraSwap(const BYTE* game, double dt) {
+  static bool was = false;
+  DWORD held, flags;
+  std::memcpy(&held, game + kGameHeld, 4);
+  std::memcpy(&flags, game + kGameFlags, 4);
+  const bool rb = (held & 0x20) != 0;
+  if (rb && !was && flags == 0) {
+    g_close_camera = !g_close_camera;
+    Log("camera: RB, %s (%.1f s)\n", g_close_camera ? "close" : "the game's own", Seconds());
+  }
+  was = rb;
+  const double goal = g_close_camera ? 1 : 0, step = dt / kCamSwap;
+  if (g_cam_mix != goal)
+    SetCamMix(goal > g_cam_mix ? std::min(goal, g_cam_mix + step) : std::max(goal, g_cam_mix - step));
+}
+uintptr_t g_camera_return = 0;
+__declspec(naked) void CameraStub() {   // in place of movss xmm2,[edi+0x108b4]
+  __asm {
+    movss xmm2, dword ptr [edi + 0x108b4]
+    mulss xmm2, dword ptr [g_cam_scale]
+    addss xmm2, dword ptr [g_cam_base]
+    jmp dword ptr [g_camera_return]
+  }
+}
+// Keep the claw in view (as the TxK PC beta's helper: 5% from the edge, soft, gliding). That close, the claw left the
+// screen on 15 of the 100 webs (all worked out with the game's own web builder, 0x47f680; 36 the worst). Once a
+// frame, the eye just made (0x43f46a, before the look target is made from it), the claw's span on the web is projected
+// as the game draws it: look-at from the eye to eye x record (+ 0xac / + 0xb0), 6 ahead; the monitor's eye 2 further
+// back; 45 degrees high x [game + 0x102d4]. The eye moves by just enough. The game makes a new eye every frame, so
+// nothing of ours has to be taken out again.
+// The claw: [game + 0x61b0], position (a double, lanes) + 0x28: it spans the web's rim from that vertex to the next; it
+// stands proud of the rim (1.2 x out from the web's centre, 0.2 of a lane past each side: measured on TxK's, the same
+// claw), and its tip 0.75 of a lane straight out from the lane's middle, whichever side it is on (on a flat web - level
+// 59's plank - the centre is on the rim itself, and 1.2 x out missed the tip). The rim: doubles x, y, z at
+// [game + 0x6490]. The eye stands 0.35 before the claw's own depth, jumps included.
+constexpr int kGameClaw = 0x61b0, kGameRim = 0x6490, kClawState = 0x104, kClawZ = 0x38;
+constexpr double kClawOut = 1.2, kClawSpread = 0.2, kClawTip = 0.75, kSoftZone = 0.2, kGlide = 0.35, kMonitorBack = 2.0;
+double g_cam_margin = 0.05;   // of the screen at each edge; 0 = off (test: T4K_CAM_MARGIN)
+double g_cam_glide[2] = {0, 0};
+uintptr_t g_eye_return = 0;
+
+// The claw's span on the rim, 5 points (x, y); false when it is not on a web (dying, flying in or away).
+bool ClawSpan(const BYTE* game, double pts[5][2]) {
+  const BYTE* claw = *reinterpret_cast<const BYTE* const*>(game + kGameClaw);
+  const BYTE* rec = *reinterpret_cast<const BYTE* const*>(game + kGameWeb);
+  if (!claw || !rec || *reinterpret_cast<const int*>(claw + kClawState) == 3) return false;
+  const double z = *reinterpret_cast<const double*>(claw + kClawZ), pos = *reinterpret_cast<const double*>(claw + kClawPos);
+  const int n = *reinterpret_cast<const int*>(rec);
+  if (!(z > -4 && z < -0.8) || n < 3 || n > 35 || !(pos > -1000 && pos < 1000)) return false;
+  const auto rim = [&](int k, int axis) {
+    return *reinterpret_cast<const double*>(game + kGameRim + 24 * (((k % n) + n) % n) + 8 * axis);
+  };
+  const int i = int(std::floor(pos));
+  const double f = pos - i;
+  double mid[2], lane[2];
+  for (int a = 0; a < 2; ++a) {
+    double c = 0;
+    for (int k = 0; k < n; ++k) c += rim(k, a) / n;
+    const double p0 = rim(i, a) + (rim(i + 1, a) - rim(i, a)) * f;
+    const double p1 = rim(i + 1, a) + (rim(i + 2, a) - rim(i + 1, a)) * f;
+    const double side = (p1 - p0) * kClawSpread, ends[3] = {p0 - side, (p0 + p1) / 2, p1 + side};
+    for (int s = 0; s < 3; ++s) {
+      pts[s][a] = c + (ends[s] - c) * kClawOut;
+      if (!(std::fabs(pts[s][a]) < 100)) return false;
+    }
+    mid[a] = ends[1];
+    lane[a] = p1 - p0;
+  }
+  for (int s = 0; s < 2; ++s) {
+    pts[3 + s][0] = mid[0] + (s ? -lane[1] : lane[1]) * kClawTip;
+    pts[3 + s][1] = mid[1] + (s ? lane[0] : -lane[0]) * kClawTip;
+  }
+  return true;
+}
+
+extern "C" void __cdecl KeepClawC(BYTE* game) {
+  __try {
+    auto* eye = reinterpret_cast<float*>(game + 0x108b8);
+    const double bx[2] = {eye[0], eye[1]};
+    static LARGE_INTEGER last{}, freq{};
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    if (!freq.QuadPart) QueryPerformanceFrequency(&freq);
+    const double dt = last.QuadPart ? std::min(0.1, double(now.QuadPart - last.QuadPart) / double(freq.QuadPart)) : 0;
+    last = now;
+    double pts[5][2], want[2] = {0, 0};
+    int w = 0, h = 0;
+    if (g_cam_margin > 0 && g_cam_mix > 0 && ClawSpan(game, pts) && ReadScreenSize(&w, &h)) {
+      const BYTE* rec = *reinterpret_cast<const BYTE* const*>(game + kGameWeb);
+      const double look[2] = {*reinterpret_cast<const float*>(rec + 0xac), *reinterpret_cast<const float*>(rec + 0xb0)};
+      const double t = std::tan(*reinterpret_cast<const float*>(game + 0x102d4) * 0.39269908);
+      const double scale[2] = {1 / (t * w / h), 1 / t};
+      const double depth = g_cam_back + 0.2 + g_cam_pass;   // eye to claw (the game's own 0.2 with ours)
+      // Screen position (-1 .. 1) of the span with the eye moved by d.
+      const auto span = [&](const double d[2], double lo[2], double hi[2]) {
+        const double e[2] = {bx[0] + d[0], bx[1] + d[1]};
+        double z[3] = {e[0] * look[0] - e[0], e[1] * look[1] - e[1], 6 + g_cam_pass};
+        const double len = std::sqrt(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]);
+        for (double& v : z) v /= len;
+        const double side = std::sqrt(z[0] * z[0] + z[2] * z[2]);   // (x = across the screen, y = down it)
+        const double x[3] = {z[2] / side, 0, -z[0] / side};
+        const double y[3] = {z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]};
+        lo[0] = lo[1] = 1e9;
+        hi[0] = hi[1] = -1e9;
+        for (const auto& p : pts) {
+          const double q[3] = {p[0] - e[0], p[1] - e[1], depth};
+          const double back = q[0] * z[0] + q[1] * z[1] + q[2] * z[2] + kMonitorBack;
+          if (back < 0.1) return false;
+          const double sc[2] = {(q[0] * x[0] + q[2] * x[2]) * scale[0] / back,
+                                (q[0] * y[0] + q[1] * y[1] + q[2] * y[2]) * scale[1] / back};
+          for (int k = 0; k < 2; ++k) { lo[k] = std::min(lo[k], sc[k]); hi[k] = std::max(hi[k], sc[k]); }
+        }
+        return true;
+      };
+      const double lim = 1 - 2 * g_cam_margin, lim_in = lim - kSoftZone;
+      // Squeezed softly towards the line once inside the zone: no kink where it starts, never past the line.
+      const auto squeeze = [&](double v) { return lim_in + kSoftZone * std::tanh((v - lim_in) / kSoftZone); };
+      double lo0[2], hi0[2], d[2] = {0, 0};
+      if (span(d, lo0, hi0)) {
+        // 1 = the far edge (right / bottom) is held, -1 the near one, 2 = the middle (a claw wider than the screen: the
+        // lane across the gap of a closed web whose ends don't meet, levels 55, 57 and 59)
+        int edge[2] = {0, 0};
+        double goal[2] = {0, 0};
+        for (int k = 0; k < 2; ++k) {
+          if (hi0[k] - lo0[k] > 2 * lim) edge[k] = 2;
+          else if (hi0[k] > lim_in && hi0[k] >= -lo0[k]) { edge[k] = 1; goal[k] = squeeze(hi0[k]); }
+          else if (lo0[k] < -lim_in) { edge[k] = -1; goal[k] = -squeeze(-lo0[k]); }
+        }
+        for (int iter = 0; iter < 5 && (edge[0] || edge[1]); ++iter) {   // (Newton steps, the rate measured each time)
+          for (int k = 0; k < 2; ++k) {
+            if (!edge[k]) continue;
+            double lo[2], hi[2], lo2[2], hi2[2], d2[2] = {d[0], d[1]};
+            d2[k] += 0.01;
+            if (!span(d, lo, hi) || !span(d2, lo2, hi2)) break;
+            const auto held = [&](const double* l, const double* r) {
+              return edge[k] == 2 ? (l[k] + r[k]) / 2 : edge[k] > 0 ? r[k] : l[k];
+            };
+            const double at = held(lo, hi), rate = (held(lo2, hi2) - at) / 0.01;
+            if (std::fabs(rate) > 1e-3) d[k] += (goal[k] - at) / rate;
+          }
+        }
+        for (int k = 0; k < 2; ++k) want[k] = std::max(-3.0, std::min(3.0, d[k]));
+      }
+      if (g_test_pad) {   // (test: twice a second, where the claw is on screen without and with the shift)
+        static double next = 0;
+        double lo[2], hi[2];
+        if (Seconds() >= next && span(g_cam_glide, lo, hi)) {
+          next = Seconds() + 0.5;
+          Log("%.2f s: claw on screen x %.2f .. %.2f, y %.2f .. %.2f (unshifted x %.2f .. %.2f, y %.2f .. %.2f), "
+              "web %d\n", Seconds(), lo[0], hi[0], lo[1], hi[1], lo0[0], hi0[0], lo0[1], hi0[1],
+              *reinterpret_cast<const int*>(game + 0x6470) + 1);
+        }
+      }
+    }
+    const double blend = 1 - std::exp(-dt / kGlide);
+    for (int k = 0; k < 2; ++k) {
+      g_cam_glide[k] += (want[k] - g_cam_glide[k]) * blend;
+      if (g_cam_mix > 0) eye[k] = float(bx[k] + g_cam_glide[k] * std::min(1.0, g_cam_mix));
+    }
+    CameraSwap(game, dt);   // (last: this frame's eye was made with the numbers as they were)
+  } __except (EXCEPTION_EXECUTE_HANDLER) {
+  }
+}
+
+// In place of mov eax,[edi+0x6474] where the look target is made (edi = game; ebx = 0: the frame's first pass, the
+// only one that made a new eye). Keeps every register, as ClawStub.
+__declspec(naked) void EyeStub() {
+  __asm {
+    test ebx, ebx
+    jnz done
+    pushad
+    sub esp, 128
+    movdqu xmmword ptr [esp], xmm0
+    movdqu xmmword ptr [esp + 16], xmm1
+    movdqu xmmword ptr [esp + 32], xmm2
+    movdqu xmmword ptr [esp + 48], xmm3
+    movdqu xmmword ptr [esp + 64], xmm4
+    movdqu xmmword ptr [esp + 80], xmm5
+    movdqu xmmword ptr [esp + 96], xmm6
+    movdqu xmmword ptr [esp + 112], xmm7
+    push edi
+    call KeepClawC
+    add esp, 4
+    movdqu xmm0, xmmword ptr [esp]
+    movdqu xmm1, xmmword ptr [esp + 16]
+    movdqu xmm2, xmmword ptr [esp + 32]
+    movdqu xmm3, xmmword ptr [esp + 48]
+    movdqu xmm4, xmmword ptr [esp + 64]
+    movdqu xmm5, xmmword ptr [esp + 80]
+    movdqu xmm6, xmmword ptr [esp + 96]
+    movdqu xmm7, xmmword ptr [esp + 112]
+    add esp, 128
+    popad
+  done:
+    mov eax, dword ptr [edi + 0x6474]
+    jmp dword ptr [g_eye_return]
+  }
+}
+void PatchCamera() {
+  auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+  auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+  const uintptr_t lo = uintptr_t(base), hi = lo + nt->OptionalHeader.SizeOfImage;
+  auto* sec = IMAGE_FIRST_SECTION(nt);
+  BYTE* text = nullptr;
+  size_t size = 0;
+  for (int i = 0; i < nt->FileHeader.NumberOfSections; ++i)
+    if (std::memcmp(sec[i].Name, ".text", 6) == 0) { text = base + sec[i].VirtualAddress; size = sec[i].Misc.VirtualSize; }
+  if (!text) return;
+  // movss xmm2,[edi+0x108b4] ; movss xmm0,[eax+0xa4]
+  static const BYTE kFactor[16] = {0xF3, 0x0F, 0x10, 0x97, 0xB4, 0x08, 0x01, 0x00,
+                                   0xF3, 0x0F, 0x10, 0x80, 0xA4, 0x00, 0x00, 0x00};
+  // movss xmm0,[edi+0x108c0] ; cvtps2pd xmm0,xmm0 ; subsd xmm0,[1.0]
+  static const BYTE kPass[15] = {0xF3, 0x0F, 0x10, 0x87, 0xC0, 0x08, 0x01, 0x00, 0x0F, 0x5A, 0xC0,
+                                 0xF2, 0x0F, 0x5C, 0x05};
+  // mov eax,[edi+0x6474] ; movss xmm0,[eax+0xac]
+  static const BYTE kLook[14] = {0x8B, 0x87, 0x74, 0x64, 0x00, 0x00, 0xF3, 0x0F, 0x10, 0x80, 0xAC, 0x00, 0x00, 0x00};
+  BYTE* site = nullptr;
+  BYTE* look = nullptr;
+  BYTE* back[3] = {};
+  BYTE* pass = nullptr;
+  int sites = 0, backs = 0, passes = 0, looks = 0;
+  for (size_t i = 0; i + 19 <= size; ++i) {
+    BYTE* p = text + i;
+    if (std::memcmp(p, kFactor, sizeof(kFactor)) == 0) { site = p; ++sites; }
+    if (std::memcmp(p, kLook, sizeof(kLook)) == 0) { look = p; ++looks; }
+    if (std::memcmp(p, kPass, sizeof(kPass)) == 0) {
+      uintptr_t d;
+      std::memcpy(&d, p + 15, 4);
+      if (d >= lo && d + 8 <= hi && *reinterpret_cast<const double*>(d) == 1.0) { pass = p + 15; ++passes; }
+    }
+    // movsd xmmN,[claw+0x248] ; subsd xmmN,[0.45]
+    if (p[0] == 0xF2 && p[1] == 0x0F && p[2] == 0x10 && (p[3] & 0xC0) == 0x80 && p[4] == 0x48 && p[5] == 0x02 &&
+        p[6] == 0 && p[7] == 0 && p[8] == 0xF2 && p[9] == 0x0F && p[10] == 0x5C && (p[11] & 0xC7) == 0x05) {
+      uintptr_t d;
+      std::memcpy(&d, p + 12, 4);
+      if (d < lo || d + 8 > hi || std::fabs(*reinterpret_cast<const double*>(d) - 0.45) > 1e-6) continue;
+      if (backs < 3) back[backs] = p + 12;
+      ++backs;
+    }
+  }
+  if (sites != 1 || backs != 3 || passes != 1 || looks != 1) {
+    Log("camera: follow %d found, distance %d, step back %d, look %d - not patched\n", sites, backs, passes, looks);
+    return;
+  }
+  double follow = 1;
+  if (const char* e = std::getenv("T4K_CAM_FOLLOW")) follow = std::max(0.2, std::min(1.0, std::atof(e)));
+  if (const char* e = std::getenv("T4K_CAM_BACK")) g_cam_close.back = std::atof(e);
+  if (const char* e = std::getenv("T4K_CAM_PASS")) g_cam_close.pass = std::atof(e);
+  if (const char* e = std::getenv("T4K_CAM_MARGIN")) g_cam_margin = std::max(0.0, std::min(0.3, std::atof(e)));
+  g_cam_close.scale = (1 - follow) / 0.8;
+  g_cam_close.base = 1 - (1 - follow) / 0.8;
+  const double* own;
+  std::memcpy(&own, back[0], 4);
+  g_cam_far.back = *own;
+  std::memcpy(&own, pass, 4);
+  g_cam_far.pass = *own;
+  SetCamMix(g_close_camera ? 1 : 0);
+  g_camera_return = uintptr_t(site + 8);
+  const auto write = [](BYTE* at, const void* what, size_t n) {
+    DWORD old = 0;
+    VirtualProtect(at, n, PAGE_EXECUTE_READWRITE, &old);
+    std::memcpy(at, what, n);
+    VirtualProtect(at, n, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), at, n);
+  };
+  BYTE jump[8] = {0xE9, 0, 0, 0, 0, 0x90, 0x90, 0x90};
+  const int32_t rel = int32_t(reinterpret_cast<uintptr_t>(&CameraStub) - uintptr_t(site + 5));
+  std::memcpy(jump + 1, &rel, 4);
+  write(site, jump, sizeof(jump));
+  const double* ours = &g_cam_back;
+  for (BYTE* b : back) write(b, &ours, 4);
+  const double* step = &g_cam_pass;
+  write(pass, &step, 4);
+  g_eye_return = uintptr_t(look + 6);
+  BYTE jump2[6] = {0xE9, 0, 0, 0, 0, 0x90};
+  const int32_t rel2 = int32_t(reinterpret_cast<uintptr_t>(&EyeStub) - uintptr_t(look + 5));
+  std::memcpy(jump2 + 1, &rel2, 4);
+  write(look, jump2, sizeof(jump2));
+  Log("camera: %s, RB swaps (close: follow %.2f at %08x, distance %.2f, step back %.2f, the claw kept %.0f%% from the "
+      "edges; the game's own: %.2f, %.2f)\n", g_close_camera ? "close" : "the game's own", follow,
+      unsigned(uintptr_t(site)), g_cam_close.back, g_cam_close.pass, g_cam_margin * 100, g_cam_far.back, g_cam_far.pass);
+}
+
+// (test: T4K_TEST_WEB) The web builder's table (mov eax,[edx*4+table], one place) filled with one level's record.
+void PatchTestWeb() {
+  auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+  auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+  auto* text = base + IMAGE_FIRST_SECTION(nt)->VirtualAddress;
+  const size_t size = IMAGE_FIRST_SECTION(nt)->Misc.VirtualSize;
+  for (size_t i = 0; i + 14 <= size; ++i) {
+    const BYTE* p = text + i;   // mov eax,[edx*4+table] ; mov byte [esi+0x16e0],0
+    if (p[0] != 0x8B || p[1] != 0x04 || p[2] != 0x95 || p[7] != 0xC6 || p[8] != 0x86 || p[9] != 0xE0 || p[10] != 0x16)
+      continue;
+    DWORD** table;
+    std::memcpy(&table, p + 3, 4);
+    DWORD old = 0;
+    VirtualProtect(table, 400, PAGE_READWRITE, &old);
+    DWORD* const web = table[g_test_web];
+    for (int k = 0; k < 100; ++k) table[k] = web;
+    VirtualProtect(table, 400, old, &old);
+    Log("test: every web is level %d's\n", g_test_web + 1);
+    return;
+  }
 }
 
 // The lanes to add to this update's claw step. Runs on the game thread, from ClawStub.
@@ -896,8 +1237,10 @@ extern "C" double __cdecl ClawMouseC(const BYTE* claw) {
       const double pos = *reinterpret_cast<const double*>(claw + kClawPos);
       if (dx || add != 0 || Seconds() >= next) {
         next = Seconds() + 0.5;
-        Log("%.2f s: claw %.4f, mouse %ld, add %.4f, travel left %.4f, %s web, step %.3f\n", Seconds(), pos, dx, add,
-            g_travel, closed ? "closed" : "open", double(step));
+        const auto f = [&](int o) { return double(*reinterpret_cast<const float*>(game + o)); };
+        Log("%.2f s: claw %.4f, mouse %ld, add %.4f, travel left %.4f, %s web, step %.3f; eye %.3f %.3f %.3f, follow "
+            "point %.3f %.3f %.3f, factor %.2f\n", Seconds(), pos, dx, add, g_travel, closed ? "closed" : "open",
+            double(step), f(0x108b8), f(0x108bc), f(0x108c0), f(0x2138), f(0x213c), f(0x2140), f(0x108b4));
       }
     }
   } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -1476,6 +1819,8 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
     PatchWideViews();
     PatchClawStep();
     PatchEnding();
+    PatchCamera();
+    if (g_test_web >= 0) PatchTestWeb();
   }
   return TRUE;
 }

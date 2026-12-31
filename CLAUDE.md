@@ -82,6 +82,10 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
 ## Where we are (2026-12-11)
+- 2026-12-31, UNRELEASED: T4K's camera as close as TxK's + following the claw, kept on screen (helper PatchCamera /
+  KeepClawC; launcher TEMPEST 4000 > Camera, default Close; RB swaps close / original in play). The game's own code held it back, not us. NOTES.md "T4K's
+  camera". Owner to try by hand; play folder refreshed (launcher + T4K helper, .2026-12-31.bak); to be merged into the Museum (xinput_proxy.cpp + the
+  launcher's t4k_camera -> "camera = 1").
 - Released: **v2.1.0 (2026-12-29)** = the Mac .app + TEMPEST JUKEBOX (PRs below). Play folder = this release (all .bak files
   outside userdata deleted, owner; the files it replaced: logs\play_before_2.1.0). package_collection.ps1 copies art\panels
   by NAME: a new panel's pictures must be added there (the jukebox's were missing from the first package).

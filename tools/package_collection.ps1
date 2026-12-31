@@ -205,6 +205,9 @@ counts a lane), mouse 1 (left) = fire, mouse 2 (right) = jump, mouse 3 (middle) 
 top speed, what each mouse button does, and skipping the Atari video at the start: the launcher's settings (Back >
 TEMPEST 4000), kept in t4k_helper.txt next to the game's program ("mouse = 0" turns the mouse off).
 
+And a close camera that follows the claw, as TxK's; the pad's RB swaps it with the game's own far one while playing
+("camera = 0" in t4k_helper.txt, or Camera in the launcher's settings, starts with the game's own).
+
 And it mends the game's ending: after level 100 the game says "press Start to return to title page", but nothing did
 that and the game had to be closed. Now A on that page, or the pad's Start button, goes back to the title.
 

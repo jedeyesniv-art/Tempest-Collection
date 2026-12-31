@@ -338,6 +338,8 @@ CrossOver's Quit All Applications) and it has crashed between levels.
   mouse turns the claw; left click fires, middle click zaps, right click jumps. In the launcher's settings (Back),
   TEMPEST 4000: on / off, sensitivity, direction, top speed (15 - 90 lanes a second, or Unlocked, the default) and
   what each of five mouse buttons does. Works with Steam Input (the Steam Controller's trackpad and its clicks).
+- A close camera that follows the claw, as TxK's (the game's own stands far back and hardly moves), with the
+  claw always kept on screen. RB swaps the two while playing; Camera in the launcher's settings is the one it starts with.
 - Skip the Atari video at start-up (launcher settings).
 - The ending can be left: after level 100 the game says "press Start to return to title page", but nothing did
   that and the game had to be closed. Now A on that page, or the pad's Start button, goes back to the title.

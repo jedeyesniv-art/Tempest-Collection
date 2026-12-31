@@ -2399,6 +2399,36 @@ The Llamasoft Museum has a copy of these programs; what was fixed there since v2
 Tested here: ctest 6/6, smoke 8/8 (no menu windows), two other states loaded in the PC beta (one from the Deck), a deep folder, both Steam helpers
 with stand-in programs (not the real games). logs\port1225.
 
+### T4K's camera: far back, all but still (2026-12-31; owner: "pulled too far back in this game compared to the other Tempests") - FIXED, UNRELEASED
+- NOT OURS: the game's own code, the same in Win10 and Win7-8 (camera = 0 leaves it untouched). T4K has TxK's follow
+  camera, down to a follow fraction a level (record + 0xa4 / + 0xa8, 0.1 .. 1.2, all 100 levels), then holds it back
+  three times over TxK's (PC beta 0x4339eb):
+  1. x and y times [game + 0x108b4]: 0.9 at a level's start, sinking 0.01 a frame to 0.2 (0x43f192); only the claw's
+     death (flag + 0x108ab, set at 0x41d37d) takes it back up to 1. TxK has no such factor.
+  2. eye z = claw z - 0.2 - 0.45 (0x41bf01, 0x41c288, 0x41c302); TxK - 0.2 - 0.15 (0x418cd1).
+  3. the playfield pass draws from eye z - 1.0 (0x43fcaa); TxK's (0x4340fc) from eye z.
+  Why Llamasoft did it is not known (nothing in the patch notes). Both have the same monitor eye, 45 degrees.
+- MEASURED, level 1's web, 16:9, 45 degrees: T4K 34% of the screen's width, TxK PC 53% (fov set to 45), T4K with the fix
+  52.6%. Eye to rim 3.65 -> 2.35.
+- FIX (src/t4k/xinput_proxy.cpp PatchCamera, all found by pattern, nothing patched unless every one is there): the factor
+  reads 1, the distance 0.15, the step back 0. Launcher TEMPEST 4000 > Camera (t4k_camera -> camera in t4k_helper.txt):
+  Close (as TxK) = default, also with no file; Original.
+- RB SWAPS THE TWO IN PLAY (owner; CameraSwap): a 0.4 s glide (g_cam_mix), so both cameras are always patched in and
+  "Original" is the same code with the game's own numbers (0.45 and 1.0 read from the exe, factor x 1): its eye matches
+  an unpatched run's in the log. RB (game button 0x20) is read nowhere in play, but the menus take 0x220 (RB / right)
+  as "right", so it counts only with the screen flags [game + 0x212c] = 0 (1 = paused); not in bonus rounds. The
+  launcher's setting is the camera a game starts with; a swap is not saved.
+- KEEP THE CLAW IN VIEW (KeepClawC, as the TxK PC helper's: 5%, soft zone 0.2, glide 0.35 s): that close, the claw was
+  cut on 15 levels (36 the worst, 1.32 of the way to the edge; 52, 48, 92, 21 ...). Worked out for all 100 webs with the
+  game's own web builder (0x47f680) run in an emulator (unicorn) and the projection checked against shots; with the keep
+  none passes 0.90. The claw = [game + 0x61b0], + 0x28 = lane (it spans that rim vertex to the next; the camera's follow
+  point is the vertex, half a lane off), + 0x104 state (3 = dying); rim = doubles at [game + 0x6490].
+- TESTS: T4K_CAM_FOLLOW / _BACK / _PASS / _MARGIN; T4K_TEST_WEB=n (every web is level n's; only with T4K_TEST_ENDING =
+  no Steam). logs\t4k_cam_run.py runs a copy (saves backed up + restored). Seen: Win10 levels 1 + 59 + a death, Win7-8
+  level 36, RB both ways + in the pause menu.
+- NOT TESTED: feel by hand, a jump, the flight between levels, a 16:10 screen / the Deck. Bonus rounds have their own
+  camera (0x441690): not changed.
+
 ### T4K's ending could not be left (2026-12-26, from the Museum; owner: "on completing level 100, you get stuck in the ending screen") - FIXED, UNRELEASED
 - Known among Tempest players (few get there): after level 100 the only way on was to close the game. Both builds
   (the ending's code is the same bytes at the same addresses in Win10 and Win7-8).
