@@ -1991,11 +1991,39 @@ int main(int argc, char** argv) {
   double iso_mb = 0;
   int iso_links = 1;
   std::unique_ptr<t3kc::Job> job;
+  // The game started last (until the launcher is back) and its "Jukebox plays during gameplay" switch (JukeboxInGame),
+  // read again every half second while it runs: switched on there, the jukebox plays; off, it pauses till the game ends.
+  std::string juke_game;
+  bool juke_game_on = false;
+  uint64_t juke_game_check = 0;
+  auto juke_play_for_game = [&] {   // the switch is on: the jukebox plays (on where it was, or the track last played)
+    if (juke_playing >= 0) jukebox::SetPaused(false);
+    else {
+      if (juke_lib.tracks.empty()) juke_scan();
+      juke_start();
+    }
+    juke_resume = false;
+  };
+  auto juke_watch_game = [&] {   // (in the loops that wait for the game)
+    if (juke_game.empty() || SDL_GetTicksNS() < juke_game_check) return;
+    juke_game_check = SDL_GetTicksNS() + 500000000ull;
+    const bool on = JukeboxInGame(udir, juke_game);
+    if (on == juke_game_on) return;
+    juke_game_on = on;
+    if (on) juke_play_for_game();
+    else if (juke_playing >= 0 && !jukebox::Paused()) {
+      jukebox::SetPaused(true);
+      juke_resume = true;   // (on again when the launcher is back)
+    }
+  };
   auto go = [&](int i) {   // the start warp, then the game
     // the jukebox pauses for the game and goes on where it was when the launcher is back (owner, 2026-12-28) - or
-    // plays on over it, when the game's menu says so (JukeboxInGame)
-    juke_resume = juke_playing >= 0 && !jukebox::Paused() && !JukeboxInGame(udir, games[i].id);
+    // plays over it, when the game's menu says so (it starts if nothing was playing)
+    juke_game = games[i].id;
+    juke_game_on = JukeboxInGame(udir, juke_game);
+    juke_resume = !juke_game_on && juke_playing >= 0 && !jukebox::Paused();
     if (juke_resume) jukebox::SetPaused(true);
+    if (juke_game_on) juke_play_for_game();
     pending = i;
     lview::StartWarp(i);
     lsound::Launch(games[i].id);
@@ -2290,6 +2318,7 @@ int main(int argc, char** argv) {
         if (e.type == SDL_EVENT_GAMEPAD_ADDED) SDL_OpenGamepad(e.gdevice.which);
       }
       juke_advance();   // (the jukebox may play on over the game)
+      juke_watch_game();
       continue;
     }
 #else
@@ -2388,6 +2417,7 @@ int main(int argc, char** argv) {
         if (e.type == SDL_EVENT_GAMEPAD_ADDED) SDL_OpenGamepad(e.gdevice.which);
       }
       juke_advance();   // (the jukebox may play on over the game)
+      juke_watch_game();
       continue;
     }
     if (deck_exe && SDL_GetTicksNS() - deck_check > 1000000000ull) {   // the Deck: is the Steam game still running?
@@ -2680,6 +2710,7 @@ int main(int argc, char** argv) {
       start(i);
       continue;
     }
+    if (!child && !steam_wait && !deck_exe && pending < 0) juke_game.clear();   // (no game running)
     if (juke_resume && !child && !steam_wait && !deck_exe && pending < 0) {   // back from the game
       juke_resume = false;
       if (juke_playing >= 0) jukebox::SetPaused(false);
