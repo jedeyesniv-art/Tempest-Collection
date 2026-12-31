@@ -573,9 +573,9 @@ void JukeBars(float t, float a) {
 
 // The jukebox's control glyphs, as a tape deck's (the mini player's controls, the jukebox page's buttons and key
 // hints): s = their height (a letter's, 7 font pixels), (x, y) = the top left.
-// DpadLR: a d-pad, its left and right lit (a little taller than a letter).
-enum class Gl { Prev, Next, Play, Pause, Stop, Shuffle, Repeat, RepeatOne, DpadLR };
-float GlyphWidth(Gl g, float s) { return g == Gl::DpadLR ? s * 1.7f : g >= Gl::Shuffle ? s * 1.5f : s * 1.3f; }
+// DpadLR / DpadUD: a d-pad, its left and right (up and down) lit (a little taller than a letter).
+enum class Gl { Prev, Next, Play, Pause, Stop, Shuffle, Repeat, RepeatOne, DpadLR, DpadUD };
+float GlyphWidth(Gl g, float s) { return g >= Gl::DpadLR ? s * 1.7f : g >= Gl::Shuffle ? s * 1.5f : s * 1.3f; }
 void Tri(float x0, float y0, float x1, float y1, float x2, float y2, Col c, float a) {
   const SDL_FColor fc{c.r, c.g, c.b, a};
   const SDL_Vertex v[3] = {{{x0, y0}, fc, {0, 0}}, {{x1, y1}, fc, {0, 0}}, {{x2, y2}, fc, {0, 0}}};
@@ -620,17 +620,19 @@ void Glyph(Gl g, float x, float y, float s, Col c, float a) {
       if (g == Gl::RepeatOne) Text("1", cx, cy - ku * 1.75f, ku * 0.5f, c, a, 0, 0.3f);
       break;
     }
-    case Gl::DpadLR: {   // a cross's outline, an arrow in each arm: left / right bright, up / down faint
+    case Gl::DpadLR:
+    case Gl::DpadUD: {   // a cross's outline, an arrow in each arm: the lit pair bright, the other faint
       const float R = s * 0.75f, w = R * 0.4f, lw = std::max(ku * 0.5f, 0.6f);
       const float px[12] = {-w, w, w, R, R, w, w, -w, -w, -R, -R, -w};
       const float py[12] = {-R, -R, -w, -w, w, w, R, R, w, w, -w, -w};
       for (int k = 0; k < 12; ++k)
         Glow(cx + px[k], cy + py[k], cx + px[(k + 1) % 12], cy + py[(k + 1) % 12], lw, c, a * 0.8f, 1.5f);
       const float t0 = R * 0.9f, t1 = R * 0.3f, hw = w * 0.7f;   // an arrow: its tip, its base, half its base
-      Tri(cx - t0, cy, cx - t1, cy - hw, cx - t1, cy + hw, c, a);
-      Tri(cx + t0, cy, cx + t1, cy - hw, cx + t1, cy + hw, c, a);
-      Tri(cx, cy - t0, cx - hw, cy - t1, cx + hw, cy - t1, c, a * 0.3f);
-      Tri(cx, cy + t0, cx - hw, cy + t1, cx + hw, cy + t1, c, a * 0.3f);
+      const float lr = g == Gl::DpadLR ? a : a * 0.3f, ud = g == Gl::DpadUD ? a : a * 0.3f;
+      Tri(cx - t0, cy, cx - t1, cy - hw, cx - t1, cy + hw, c, lr);
+      Tri(cx + t0, cy, cx + t1, cy - hw, cx + t1, cy + hw, c, lr);
+      Tri(cx, cy - t0, cx - hw, cy - t1, cx + hw, cy - t1, c, ud);
+      Tri(cx, cy + t0, cx - hw, cy + t1, cx + hw, cy + t1, c, ud);
       break;
     }
   }
@@ -1313,6 +1315,7 @@ void DrawJukebox(SDL_Renderer* ren, const JukeState& st, double dt_in) {
   // playback, then the list
   const KeyRow play = {{{"START  "}, {"", start}},
                        {{"", Gl::DpadLR}, {"  "}, {"", Gl::Prev}, {" "}, {"", Gl::Next}},
+                       {{"", Gl::DpadUD}, {"  VOLUME " + (st.volume ? std::to_string(st.volume) + "%" : std::string("OFF"))}},
                        {{"LT  "}, {"", Gl::Shuffle}},
                        {{"RT  "}, {"", Gl::Repeat}}};
   KeyRow list = {{{"A  JUMP TO TRACK"}}, {{"X  IN / OUT"}}, {{"LB RB  GAME FILTER"}}, {{"HOLD START  RESET"}},

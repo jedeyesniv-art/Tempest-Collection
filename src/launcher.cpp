@@ -1777,7 +1777,7 @@ int main(int argc, char** argv) {
     juke_sel = std::clamp(juke_sel + d, 0, std::max(0, int(juke_lib.tracks.size()) - 1));
     juke_msg.clear();
   };
-  // The pad's up / down held (d-pad or stick): one row at once, then after a pause rows keep coming (the keyboard's
+  // The left stick's up / down held: one row at once, then after a pause rows keep coming (the keyboard's
   // arrows repeat by themselves).
   int juke_hold = 0;
   uint64_t juke_hold_next = 0;
@@ -1785,6 +1785,10 @@ int main(int argc, char** argv) {
     juke_move(d);
     juke_hold = d;
     juke_hold_next = SDL_GetTicksNS() + 400000000ull;
+  };
+  auto juke_volume = [&](int d) {   // d-pad up / down (+ / - keys): the jukebox's volume, 10% a step, saved
+    const int v = std::clamp(int(std::lround(settings::Num("jukebox_volume", 0.8) * 10)) + d, 0, 10);
+    settings::Save("jukebox_volume", v == 10 ? "1" : v == 0 ? "0" : "0." + std::to_string(v));
   };
   auto juke_skip = [&](int d) {   // previous (from the start of the track, when it is a few seconds in) / next
     if (d < 0 && juke_playing >= 0 && jukebox::Position() > 3) { juke_play(juke_playing); return; }
@@ -1926,6 +1930,7 @@ int main(int argc, char** argv) {
     st.repeat = juke_list.repeat;
     st.only = juke_list.Matches(juke_lib);
     st.can_prepare = !juke_lib.txk_game.empty() && !juke_prep;
+    st.volume = std::clamp(int(std::lround(settings::Num("jukebox_volume", 0.8) * 100)), 0, 100);
     st.message = juke_msg;
     return st;
   };
@@ -2172,8 +2177,9 @@ int main(int argc, char** argv) {
     p.Choice("Launcher sounds", "sting_volume", {"0", "0.25", "0.5", "0.75", "1"}, {"Off", "25%", "50%", "75%", "Full"})
         ->def_value = "1";
     p.Choice("Play the jukebox on start", "jukebox_autoplay", {"1", "0"}, {"On", "Off"})->def_value = "0";
-    p.Choice("Jukebox volume", "jukebox_volume", {"0.2", "0.4", "0.6", "0.8", "1"}, {"20%", "40%", "60%", "80%", "Full"})
-        ->def_value = "0.8";
+    p.Choice("Jukebox volume", "jukebox_volume", {"0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1"},
+             {"Off", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "Full"})
+        ->def_value = "0.8";   // (the jukebox page's d-pad up / down steps through the same values)
     p.Header("LAUNCHER");
     p.Button("Fullscreen", menu::kToggleFullscreen);
     p.Choice("Background motion", "motion", {"full", "reduced", "still"}, {"Full", "Reduced", "Still"});
@@ -2454,6 +2460,8 @@ int main(int argc, char** argv) {
             case SDL_SCANCODE_PAGEDOWN: juke_move(10); break;
             case SDL_SCANCODE_LEFT: juke_skip(-1); break;
             case SDL_SCANCODE_RIGHT: juke_skip(1); break;
+            case SDL_SCANCODE_EQUALS: case SDL_SCANCODE_KP_PLUS: juke_volume(1); break;
+            case SDL_SCANCODE_MINUS: case SDL_SCANCODE_KP_MINUS: juke_volume(-1); break;
             case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: case SDL_SCANCODE_SPACE: juke_play(juke_sel); break;
             case SDL_SCANCODE_X: juke_toggle(); break;
             case SDL_SCANCODE_P: if (!e.key.repeat) juke_start_press(); break;
@@ -2470,8 +2478,8 @@ int main(int argc, char** argv) {
           }
         } else if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && live) {
           switch (e.gbutton.button) {
-            case SDL_GAMEPAD_BUTTON_DPAD_UP: juke_press(-1); break;
-            case SDL_GAMEPAD_BUTTON_DPAD_DOWN: juke_press(1); break;
+            case SDL_GAMEPAD_BUTTON_DPAD_UP: juke_volume(1); break;   // (the list: the left stick)
+            case SDL_GAMEPAD_BUTTON_DPAD_DOWN: juke_volume(-1); break;
             case SDL_GAMEPAD_BUTTON_DPAD_LEFT: juke_skip(-1); break;
             case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: juke_skip(1); break;
             case SDL_GAMEPAD_BUTTON_SOUTH: juke_play(juke_sel); break;
@@ -2486,9 +2494,6 @@ int main(int argc, char** argv) {
         } else if ((e.type == SDL_EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == SDL_GAMEPAD_BUTTON_START) ||
                    (e.type == SDL_EVENT_KEY_UP && e.key.scancode == SDL_SCANCODE_P)) {
           juke_start_release();
-        } else if (e.type == SDL_EVENT_GAMEPAD_BUTTON_UP &&
-                   (e.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_UP || e.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_DOWN)) {
-          juke_hold = 0;
         } else if (e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && live &&
                    (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)) {
           const bool left = e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER;   // a press = past half way

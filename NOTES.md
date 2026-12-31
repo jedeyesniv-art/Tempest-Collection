@@ -2453,8 +2453,9 @@ The launcher's jukebox panel (before MORE LLAMASOFT) plays three soundtracks fro
   tracks leaves it playing); START (P) held 5 s = juke_reset (stopped, every track in, ALL, shuffle / repeat off,
   jukebox_track cleared; a countdown in the message line from 1 s). The page's SHUFFLE / REPEAT buttons, key hints,
   now-playing line and playing-row marker use the mini player's glyphs (launcher_view.cpp Glyph / Bits; repeat =
-  a loop, "1" in it for one track; START's shows what it does now, pause or play; a d-pad with left / right lit for previous / next). Key hints:
-  a playback row (START, d-pad, LT, RT) over a list row (A, X, LB RB, hold START, B), spread to one width. Picture checked without a
+  a loop, "1" in it for one track; START's shows what it does now, pause or play; a d-pad with left / right lit for previous / next, up / down lit for volume). D-pad up / down (+ / - keys) = jukebox_volume in 10% steps,
+  saved (the menu's choice has the same 11 values); the list moves with the left stick (keyboard: the arrows). Key hints:
+  a playback row (START, d-pad, volume, LT, RT) over a list row (A, X, LB RB, hold START, B), spread to one width. Picture checked without a
   window: SDL_VIDEO_DRIVER=dummy SDL_AUDIO_DRIVER=dummy tempest --jukebox --shot=f.bmp (the offscreen driver
   wants EGL on macOS).
 - Tests: `tempest --jukebox-list`, `--jukebox-wav=N:S:out.wav` (track N, S seconds, 0 = all), `--jukebox` (page open
