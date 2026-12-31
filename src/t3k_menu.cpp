@@ -44,8 +44,6 @@ void Install(bool from_launcher,bool profile_mode) {
   menu::Page p;
   p.Button("Resume", menu::kClose, true);
   p.Header("GAME");
-  p.Choice("Volume", "volume", {"0", "0.25", "0.5", "0.75", "1", "1.25", "1.5"},
-           {"Off", "25%", "50%", "75%", "100%", "125%", "150%"})->def_value = "1";
   p.Button("Restart the game", kRestart, true);
   // Level progress (t3k_main.cpp keepProgress): the game's own password levels 17, 19 .. 129; applied at the main menu.
   p.Choice("Remember furthest level", "t3k_keep_progress", {"1", "0"}, {"On", "Off"});
@@ -74,6 +72,11 @@ void Install(bool from_launcher,bool profile_mode) {
   p.Choice("Spinner / mouse direction", "t3k_mouse_reverse", {"0", "1"}, {"Normal", "Reversed"})->when =
       [] { return settings::Str("controller","auto")=="mouse" || settings::Num("t3k_pad_mouse",1) > 0; };
   p.Binds();
+  p.Header("AUDIO");
+  p.Choice("Volume", "volume", {"0", "0.25", "0.5", "0.75", "1", "1.25", "1.5"},
+           {"Off", "25%", "50%", "75%", "100%", "125%", "150%"})->def_value = "1";
+  // the launcher's jukebox plays on over the game, the game's own music off (launcher.cpp JukeboxInGame)
+  p.Choice("Jukebox plays during gameplay", "jukebox_in_game", {"0", "1"}, {"Off", "On"});
   if(profile_mode){
     p.Header("TIMING");
     p.Button("Restart to apply timing", kRestart, true)->when=tempest_native::timing_changes_pending;

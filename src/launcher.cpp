@@ -699,6 +699,17 @@ void SaveFileSetting(const fs::path& file, const std::string& key, const std::st
   std::ofstream o(file, std::ios::binary | std::ios::trunc);
   for (const auto& line : lines) o << line << "\n";
 }
+// "Jukebox plays during gameplay" (the game's own menu, AUDIO; jukebox_in_game in its settings file): arcade Tempest,
+// native T2K / TEMPEST 2500, Tempest 3000 and the TxK PC beta leave their music out and the jukebox plays on.
+bool JukeboxInGame(const fs::path& udir, const std::string& id) {
+  fs::path f;
+  if (id == "t81") f = udir / "t81_settings.txt";
+  else if (id == "t2k" && T2kVersion() != "jaguar") f = udir / "settings.txt";
+  else if (id == "t3k") f = udir / "t3k_settings.txt";
+  else if (id == "txk" && TxkPcChosen()) f = udir / "txkpc_settings.txt";
+  else return false;
+  return FileSetting(f, "jukebox_in_game", "0") != "0";
+}
 // Arcade Tempest's version: t81.exe's own setting (userdata\t81_settings.txt "version"; its menu has it too), chosen
 // on the launcher's tile with UP / DOWN (owner, 2026-12-04): tempest = rev 3, temptube = Tempest Tubes.
 fs::path T81Settings(const fs::path& base) { return base / "userdata" / "t81_settings.txt"; }
@@ -1963,6 +1974,13 @@ int main(int argc, char** argv) {
   };
 
   int pending = -1;   // a game to start once the start warp has played
+  auto juke_advance = [&] {   // the track played out: the next in the list (or the end); also while a game runs
+    if (juke_playing < 0 || !jukebox::Finished()) return;
+    const int was = juke_playing, n = juke_list.Next(juke_playing, false);
+    if (n >= 0) juke_play(n);
+    else { jukebox::Stop(); juke_playing = -1; }
+    if (n >= 0 && juke_sel == was) juke_sel = n;   // (the cursor follows the music when it was on it)
+  };
   // ---- Tempest 3000's disc: on starting it, compress the .iso (asked once), then delete the .iso (asked once) ----
   enum class Ask { None, Compress, Compressing, Delete };
   Ask ask = Ask::None;
@@ -1974,8 +1992,9 @@ int main(int argc, char** argv) {
   int iso_links = 1;
   std::unique_ptr<t3kc::Job> job;
   auto go = [&](int i) {   // the start warp, then the game
-    // the jukebox pauses for the game and goes on where it was when the launcher is back (owner, 2026-12-28)
-    juke_resume = juke_playing >= 0 && !jukebox::Paused();
+    // the jukebox pauses for the game and goes on where it was when the launcher is back (owner, 2026-12-28) - or
+    // plays on over it, when the game's menu says so (JukeboxInGame)
+    juke_resume = juke_playing >= 0 && !jukebox::Paused() && !JukeboxInGame(udir, games[i].id);
     if (juke_resume) jukebox::SetPaused(true);
     pending = i;
     lview::StartWarp(i);
@@ -2270,6 +2289,7 @@ int main(int argc, char** argv) {
       while (SDL_PollEvent(&e)) {
         if (e.type == SDL_EVENT_GAMEPAD_ADDED) SDL_OpenGamepad(e.gdevice.which);
       }
+      juke_advance();   // (the jukebox may play on over the game)
       continue;
     }
 #else
@@ -2367,6 +2387,7 @@ int main(int argc, char** argv) {
       while (SDL_PollEvent(&e)) {
         if (e.type == SDL_EVENT_GAMEPAD_ADDED) SDL_OpenGamepad(e.gdevice.which);
       }
+      juke_advance();   // (the jukebox may play on over the game)
       continue;
     }
     if (deck_exe && SDL_GetTicksNS() - deck_check > 1000000000ull) {   // the Deck: is the Steam game still running?
@@ -2663,12 +2684,7 @@ int main(int argc, char** argv) {
       juke_resume = false;
       if (juke_playing >= 0) jukebox::SetPaused(false);
     }
-    if (juke_playing >= 0 && jukebox::Finished()) {   // the track played out: the next in the list (or the end)
-      const int was = juke_playing, n = juke_list.Next(juke_playing, false);
-      if (n >= 0) juke_play(n);
-      else { jukebox::Stop(); juke_playing = -1; }
-      if (n >= 0 && juke_sel == was) juke_sel = n;   // (the cursor follows the music when it was on it)
-    }
+    juke_advance();
     if (juke_prep) {   // txk --export-music finished: TxK's tracks join the list
       int code = -1;
       if (SDL_WaitProcess(juke_prep, false, &code)) {

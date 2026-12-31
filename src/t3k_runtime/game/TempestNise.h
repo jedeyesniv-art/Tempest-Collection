@@ -43,6 +43,9 @@ inline bool pan(CommandMemory& m,const std::array<uint32_t,64>& mono,uint32_t pa
     }return true;
 }
 }
+// (collection) The launcher's jukebox plays over the game (menu "Jukebox plays during gameplay"): the music stream's
+// gain 0 while it is set. Output only: the stream's cursor and boundaries go on as before.
+inline bool& nise_mute_stream(){static bool on=false;return on;}
 inline bool mix_nise_block(CommandMemory& m,NiseBlockResult& result){
     using namespace nise_detail;uint32_t masterAddress;
     if(!m.read32(0x20101010,masterAddress)||!copy(m,masterAddress,0x20101040,48))return false;
@@ -51,7 +54,7 @@ inline bool mix_nise_block(CommandMemory& m,NiseBlockResult& result){
     if(master[1]&0x80){
         // 20301440: streamed stereo ring, independently scaled by the upper
         // half of master volume. Its cursor belongs to the original mixer.
-        uint32_t gain=(master[4]>>16)<<14;
+        uint32_t gain=nise_mute_stream()?0:(master[4]>>16)<<14;
         for(unsigned i=0;i<64;++i){uint32_t a;if(!m.read32(master[5]+i*4,a))return false;uint32_t l=short_mul(a,gain),r=short_mul(a<<16,gain);if(!m.write32(0x201015D0+i*4,(l&0xffff0000)|(r>>16)))return false;}
         master[5]+=256;if(master[5]==master[2]+(master[3]>>1))result.streamBoundary=1;
         if(master[5]==master[2]+master[3]){master[5]=master[2];result.streamBoundary=2;}

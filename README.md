@@ -130,7 +130,9 @@ tracker), Tempest 3000 (the disc's 19 tracks), TxK (its 21 tracks) and TxK's 201
 same; included, in the Mac app too), from the game files: the whole list in
 order by default, or one game's (LB / RB), shuffle (LT), repeat the list or a track (RT); X takes a track in or out
 of the list. TxK's music is encrypted in its game folder: Y on the jukebox page decrypts it once into
-`jukebox\txk` beside the game folder. The music plays on behind the game list, pauses while a game runs and goes on after it. "Play the jukebox on
+`jukebox\txk` beside the game folder. The music plays on behind the game list, pauses while a game runs and goes on after it, or plays on over the game: "Jukebox plays during gameplay" (AUDIO in
+the game's own menu, off by default) in arcade Tempest, native Tempest 2000 / TEMPEST 2500, Tempest 3000 and the TxK PC
+beta turns the game's music off. "Play the jukebox on
 start" (off by default) starts it with the launcher.
 
 The last panel, **More Llamasoft**, lists Jeff Minter's games on Steam, our other collections and Frogacuda's

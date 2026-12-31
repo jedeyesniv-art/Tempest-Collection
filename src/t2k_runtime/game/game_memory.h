@@ -36,6 +36,7 @@ struct NativeEffects {
     std::array<EffectVoice,16> voices{};
     uint64_t serial=0;
     bool enabled=false,spatial=true;
+    bool mute_music=false;   // (collection) the launcher's jukebox plays over the game: the tracker's music not heard
     unsigned limit=16;
     EffectVoice* lowest_priority(){
         EffectVoice* lowest=nullptr;

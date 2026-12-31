@@ -2447,6 +2447,14 @@ The launcher's jukebox panel (before MORE LLAMASOFT) plays three soundtracks fro
   (clipped). Volume: jukebox_volume x master_volume (settings menu "Jukebox volume").
 - Playlist: all tracks, in order; X ticks one in / out; LB / RB = ALL / T2K / T3K / TxK; LT shuffle, RT repeat off /
   list / track (both kept in launcher_settings.txt). The music goes on behind the game list; a game's start pauses it.
+- 2026-12-31 (branch njm/jukebox-ingame, by memory): "Jukebox plays during gameplay" (jukebox_in_game, each game's
+  own settings file; a new AUDIO section in T81 / T3K / TxK PC beta menus, Volume moved there too; native T2K's AUDIO
+  has it): the launcher's go() reads it (JukeboxInGame: t81, t2k when not jaguar, t3k, txk when the PC beta) and
+  leaves the music playing; juke_advance now runs in the child-wait loops too. The games' music off, effects kept:
+  native T2K mix_effects zeroes the tracker's sample (NativeEffects::mute_music, not in states); T3K mix_nise_block's
+  stream gain 0 (nise_mute_stream; the ring's cursor unchanged); TxK PC beta helper: the music channel's 4 setVolume
+  calls (0x4014d5, 0x477272, 0x480b27, 0x480bc3, same in DK2 / Desktop) through MusicSetVolume (0 while set; the last
+  channel set again on a change). T81 has no music. NOT tried: the PC beta's patch (not built here: a Windows DLL).
 - Tests: `tempest --jukebox-list`, `--jukebox-wav=N:S:out.wav` (track N, S seconds, 0 = all), `--jukebox` (page open
   at start, for --shot; it plays: SDL_AUDIO_DRIVER=dummy for silence). Art: tools/jukebox_art.py from
   tools/jukebox/Jukebox.svg (Openclipart, CC0) -> art/panels/jukebox.png, jukebox_logo.png, jukebox_machine.png.

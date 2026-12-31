@@ -28,8 +28,6 @@ void Install(bool from_launcher) {
   menu::Page p;
   p.Button("Resume", menu::kClose, true);
   p.Header("GAME");
-  p.Choice("Volume", "volume", {"0", "0.25", "0.5", "0.75", "1", "1.25", "1.5"},
-           {"Off", "25%", "50%", "75%", "100%", "125%", "150%"})->def_value = "1";
   // MAME's sets in tempest.zip (t81_main.cpp kVersions); the switch happens when the menu closes
   p.Choice("Version (changes when the menu closes)", "version", {"tempest", "temptube"},
            {VersionName("tempest"), VersionName("temptube")});
@@ -45,6 +43,11 @@ void Install(bool from_launcher) {
   auto mouse_on = [] { return settings::Num("t81_mouse", 1) > 0; };
   p.Choice("  Spinner direction", "t81_mouse_reverse", {"0", "1"}, {"Normal", "Reversed"})->when = mouse_on;
   p.Binds();
+  p.Header("AUDIO");
+  p.Choice("Volume", "volume", {"0", "0.25", "0.5", "0.75", "1", "1.25", "1.5"},
+           {"Off", "25%", "50%", "75%", "100%", "125%", "150%"})->def_value = "1";
+  // the launcher's jukebox plays on over the game, the game's own music off (launcher.cpp JukeboxInGame)
+  p.Choice("Jukebox plays during gameplay", "jukebox_in_game", {"0", "1"}, {"Off", "On"});
   p.Header("PICTURE");
   p.Button("Fullscreen", menu::kToggleFullscreen);
   // our beams (Remaster) or MAME's rasterised picture (Emulation), named as in T2K / T3K

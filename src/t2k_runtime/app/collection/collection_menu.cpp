@@ -27,8 +27,6 @@ void Install(bool from_launcher,bool enhanced_available,bool tempest2500) {
   p.Choice("Save slot", "state_slot", {"1","2","3","4","5"}, {"1","2","3","4","5"});
   p.Button("Save state",menu::kSaveState,true)->slot_info=true;
   p.Button("Load state",menu::kLoadState,true)->slot_info=true;
-  p.Choice("Volume", "volume", {"0", "0.25", "0.5", "0.75", "1", "1.25", "1.5"},
-           {"Off", "25%", "50%", "75%", "100%", "125%", "150%"})->def_value = "1";
   p.Button("Return to title", menu::kReturnToTitle, true);
   p.Choice("Camera view", "camera_view", {"0", "1", "2"}, {"Standard", "Whole web", "Close-up"});
   // (collection) as t2k_menu.cpp: the original stops pushing at +-40 though rings go up to +-112
@@ -58,6 +56,10 @@ void Install(bool from_launcher,bool enhanced_available,bool tempest2500) {
   p.Choice("  Spinner direction", "t2k_mouse_reverse", {"0", "1"}, {"Normal", "Reversed"})->when = mouse_on;
   p.Binds();
   p.Header("AUDIO");
+  p.Choice("Volume", "volume", {"0", "0.25", "0.5", "0.75", "1", "1.25", "1.5"},
+           {"Off", "25%", "50%", "75%", "100%", "125%", "150%"})->def_value = "1";
+  // the launcher's jukebox plays on over the game, the game's own music off (launcher.cpp JukeboxInGame)
+  p.Choice("Jukebox plays during gameplay", "jukebox_in_game", {"0", "1"}, {"Off", "On"});
   p.Choice("3D sound", "t2k_spatial_audio", {"1","0"}, {"On","Off"});
   p.Choice("Two-effect limit", "t2k_two_effects", {"0","1"}, {"Off","On"});
   p.Header(enhanced_available?"PICTURE":"PICTURE - ORIGINAL GRAPHICS");
