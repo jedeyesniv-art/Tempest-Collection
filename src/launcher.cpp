@@ -1832,6 +1832,7 @@ int main(int argc, char** argv) {
   // starts. The tracks are found when the page opens; TxK's music is decrypted once (Y) by txk --export-music.
   bool juke_open = false;
   int juke_sel = 0, juke_playing = -1;
+  int juke_last = -1;   // the track last played (the mini player shows it while stopped)
   std::string juke_msg;
   jukebox::Library juke_lib;
   jukebox::Playlist juke_list;
@@ -1897,7 +1898,7 @@ int main(int argc, char** argv) {
     juke_sel = std::clamp(juke_sel + d, 0, std::max(0, int(juke_lib.tracks.size()) - 1));
     juke_msg.clear();
   };
-  // The pad's up / down held (d-pad or stick): one row at once, then after a pause rows keep coming (the keyboard's
+  // The left stick's up / down held: one row at once, then after a pause rows keep coming (the keyboard's
   // arrows repeat by themselves).
   int juke_hold = 0;
   uint64_t juke_hold_next = 0;
@@ -1906,6 +1907,10 @@ int main(int argc, char** argv) {
     juke_hold = d;
     juke_hold_next = SDL_GetTicksNS() + 400000000ull;
   };
+  auto juke_volume = [&](int d) {   // d-pad up / down (+ / - keys): the jukebox's volume, 10% a step, saved
+    const int v = std::clamp(int(std::lround(settings::Num("jukebox_volume", 0.8) * 10)) + d, 0, 10);
+    settings::Save("jukebox_volume", v == 10 ? "1" : v == 0 ? "0" : "0." + std::to_string(v));
+  };
   auto juke_skip = [&](int d) {   // previous (from the start of the track, when it is a few seconds in) / next
     if (d < 0 && juke_playing >= 0 && jukebox::Position() > 3) { juke_play(juke_playing); return; }
     const int n = d < 0 ? juke_list.Prev(juke_playing) : juke_list.Next(juke_playing, true);
@@ -1913,9 +1918,31 @@ int main(int argc, char** argv) {
     juke_sel = n;
     juke_play(n);
   };
-  auto juke_toggle = [&] {
-    if (juke_sel < int(juke_lib.tracks.size())) juke_list.Set(size_t(juke_sel), !juke_list.In(size_t(juke_sel)));
+  auto juke_toggle = [&] {   // X; taking out the track that plays goes on to the one that would follow it (or stops)
+    if (juke_sel >= int(juke_lib.tracks.size())) return;
+    const size_t i = size_t(juke_sel);
+    const bool out = juke_list.In(i), was_playing = out && juke_sel == juke_playing;
+    const int n = was_playing ? juke_list.Next(juke_playing, juke_list.repeat == jukebox::Playlist::kTrack) : -1;
+    juke_list.Set(i, !out);
     juke_save_list();
+    if (!was_playing) return;
+    const bool paused = jukebox::Paused();
+    if (n >= 0 && n != juke_playing) {
+      juke_play(n);
+      if (paused) jukebox::SetPaused(true);
+    } else {
+      jukebox::Stop();
+      juke_playing = -1;
+    }
+  };
+  auto juke_follow = [&] {   // the list cut to one game (LB / RB, 1-5): music from outside it moves to the list's first
+    if (juke_playing < 0 || juke_list.In(size_t(juke_playing))) return;   // track (shuffled: a random one)
+    const int n = juke_list.Next(-1, true);
+    if (n < 0) return;   // (a game with no tracks: plays on)
+    const bool paused = jukebox::Paused();
+    if (juke_sel == juke_playing) juke_sel = n;   // (the cursor follows the music when it was on it)
+    juke_play(n);
+    if (paused) jukebox::SetPaused(true);
   };
   auto juke_quick = [&](int d) {   // LB / RB: ALL, T2K, T3K, TxK, TxK PC in turn
     const int now = juke_list.Matches(juke_lib);
@@ -1924,11 +1951,13 @@ int main(int argc, char** argv) {
     juke_list.Only(juke_lib, next - 1);
     juke_msg.clear();
     juke_save_list();
+    juke_follow();
   };
   auto juke_quick_to = [&](int game) {
     juke_list.Only(juke_lib, game);
     juke_msg.clear();
     juke_save_list();
+    juke_follow();
   };
   auto juke_shuffle = [&] {
     juke_list.SetShuffle(!juke_list.shuffle());
@@ -1939,7 +1968,6 @@ int main(int argc, char** argv) {
     const char* const names[3] = {"off", "list", "track"};
     settings::Save("jukebox_repeat", names[juke_list.repeat]);
   };
-  int juke_last = -1;   // the track last played (the mini player shows it while stopped)
   auto juke_stop_play = [&] {   // RB on the picker: stop, or play (on from where it was paused / the track last played)
     if (juke_playing >= 0 && !jukebox::Paused()) {
       juke_last = juke_playing;
@@ -1975,6 +2003,27 @@ int main(int argc, char** argv) {
     if (juke_playing < 0) { juke_play(juke_sel); return; }
     jukebox::SetPaused(!jukebox::Paused());
   };
+  auto juke_reset = [&] {   // START held 5 s: as at first - nothing playing, every track in, shuffle and repeat off
+    jukebox::Stop();
+    juke_playing = juke_last = -1;
+    juke_list.Only(juke_lib, -1);
+    juke_save_list();
+    juke_list.SetShuffle(false);
+    settings::Save("jukebox_shuffle", "0");
+    juke_list.repeat = jukebox::Playlist::kOff;
+    settings::Save("jukebox_repeat", "off");
+    settings::Save("jukebox_track", "");
+    juke_sel = 0;
+  };
+  uint64_t juke_start_down = 0;   // when START (or P) went down on the page; 0 = not held
+  auto juke_start_press = [&] {
+    juke_pause();
+    juke_start_down = SDL_GetTicksNS();
+  };
+  auto juke_start_release = [&] {
+    if (juke_start_down && juke_msg.rfind("keep holding", 0) == 0) juke_msg.clear();
+    juke_start_down = 0;
+  };
   auto juke_prepare = [&] {   // Y: decrypt TxK's music out of its game folder (once)
     if (juke_prep || juke_lib.txk_game.empty()) return;
 #ifdef _WIN32
@@ -2002,6 +2051,7 @@ int main(int argc, char** argv) {
     st.repeat = juke_list.repeat;
     st.only = juke_list.Matches(juke_lib);
     st.can_prepare = !juke_lib.txk_game.empty() && !juke_prep;
+    st.volume = std::clamp(int(std::lround(settings::Num("jukebox_volume", 0.8) * 100)), 0, 100);
     st.message = juke_msg;
     return st;
   };
@@ -2248,8 +2298,9 @@ int main(int argc, char** argv) {
     p.Choice("Launcher sounds", "sting_volume", {"0", "0.25", "0.5", "0.75", "1"}, {"Off", "25%", "50%", "75%", "Full"})
         ->def_value = "1";
     p.Choice("Play the jukebox on start", "jukebox_autoplay", {"1", "0"}, {"On", "Off"})->def_value = "0";
-    p.Choice("Jukebox volume", "jukebox_volume", {"0.2", "0.4", "0.6", "0.8", "1"}, {"20%", "40%", "60%", "80%", "Full"})
-        ->def_value = "0.8";
+    p.Choice("Jukebox volume", "jukebox_volume", {"0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1"},
+             {"Off", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "Full"})
+        ->def_value = "0.8";   // (the jukebox page's d-pad up / down steps through the same values)
     p.Header("LAUNCHER");
     p.Button("Fullscreen", menu::kToggleFullscreen);
     p.Choice("Background motion", "motion", {"full", "reduced", "still"}, {"Full", "Reduced", "Still"});
@@ -2538,9 +2589,11 @@ int main(int argc, char** argv) {
             case SDL_SCANCODE_PAGEDOWN: juke_move(10); break;
             case SDL_SCANCODE_LEFT: juke_skip(-1); break;
             case SDL_SCANCODE_RIGHT: juke_skip(1); break;
+            case SDL_SCANCODE_EQUALS: case SDL_SCANCODE_KP_PLUS: juke_volume(1); break;
+            case SDL_SCANCODE_MINUS: case SDL_SCANCODE_KP_MINUS: juke_volume(-1); break;
             case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: case SDL_SCANCODE_SPACE: juke_play(juke_sel); break;
             case SDL_SCANCODE_X: juke_toggle(); break;
-            case SDL_SCANCODE_P: juke_pause(); break;
+            case SDL_SCANCODE_P: if (!e.key.repeat) juke_start_press(); break;
             case SDL_SCANCODE_S: juke_shuffle(); break;
             case SDL_SCANCODE_R: juke_repeat(); break;
             case SDL_SCANCODE_Y: juke_prepare(); break;
@@ -2554,22 +2607,22 @@ int main(int argc, char** argv) {
           }
         } else if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && live) {
           switch (e.gbutton.button) {
-            case SDL_GAMEPAD_BUTTON_DPAD_UP: juke_press(-1); break;
-            case SDL_GAMEPAD_BUTTON_DPAD_DOWN: juke_press(1); break;
+            case SDL_GAMEPAD_BUTTON_DPAD_UP: juke_volume(1); break;   // (the list: the left stick)
+            case SDL_GAMEPAD_BUTTON_DPAD_DOWN: juke_volume(-1); break;
             case SDL_GAMEPAD_BUTTON_DPAD_LEFT: juke_skip(-1); break;
             case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: juke_skip(1); break;
             case SDL_GAMEPAD_BUTTON_SOUTH: juke_play(juke_sel); break;
             case SDL_GAMEPAD_BUTTON_WEST: juke_toggle(); break;
             case SDL_GAMEPAD_BUTTON_NORTH: juke_prepare(); break;
-            case SDL_GAMEPAD_BUTTON_START: juke_pause(); break;
+            case SDL_GAMEPAD_BUTTON_START: juke_start_press(); break;
             case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: juke_quick(-1); break;
             case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: juke_quick(1); break;
             case SDL_GAMEPAD_BUTTON_EAST: case SDL_GAMEPAD_BUTTON_BACK: juke_open = false; break;
             default: break;
           }
-        } else if (e.type == SDL_EVENT_GAMEPAD_BUTTON_UP &&
-                   (e.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_UP || e.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_DOWN)) {
-          juke_hold = 0;
+        } else if ((e.type == SDL_EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == SDL_GAMEPAD_BUTTON_START) ||
+                   (e.type == SDL_EVENT_KEY_UP && e.key.scancode == SDL_SCANCODE_P)) {
+          juke_start_release();
         } else if (e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && live &&
                    (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)) {
           const bool left = e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER;   // a press = past half way
@@ -2807,7 +2860,17 @@ int main(int argc, char** argv) {
         juke_msg = code == 0 ? "TxK's music is ready" : "TxK's music could not be decrypted (txk exit " + std::to_string(code) + ")";
       }
     }
-    if (!juke_open) juke_hold = 0;
+    if (!juke_open) juke_hold = 0, juke_start_down = 0;
+    if (juke_start_down) {   // START held on the page: a countdown from 1 s, the reset at 5 s
+      const uint64_t held = SDL_GetTicksNS() - juke_start_down;
+      if (held >= 5000000000ull) {
+        juke_reset();
+        juke_start_down = 0;
+        juke_msg = "jukebox reset";
+      } else if (held >= 1000000000ull) {
+        juke_msg = "keep holding START to reset the jukebox: " + std::to_string(5 - held / 1000000000ull);
+      }
+    }
     if (juke_hold && SDL_GetTicksNS() >= juke_hold_next) {   // up / down held: the next row every 70 ms
       juke_move(juke_hold);
       juke_hold_next += 70000000ull;

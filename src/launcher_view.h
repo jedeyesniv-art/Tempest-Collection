@@ -89,6 +89,7 @@ struct JukeState {
   int repeat = 0;                  // 0 off, 1 the list, 2 the track
   int only = -1;                   // the quick button lit: -1 ALL, 0..2 a game, else none
   bool can_prepare = false;        // Y decrypts TxK's music (its game folder is there)
+  int volume = 80;                 // the jukebox's volume, percent (d-pad up / down)
   std::string message;
 };
 // The page over the picker (after Draw).

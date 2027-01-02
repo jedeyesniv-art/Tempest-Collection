@@ -128,8 +128,10 @@ collection adds, and its controls. Above each cover, icons show its players and 
 **Tempest Jukebox** plays the soundtracks of Tempest 2000 (its 7 tracker tunes, played by the native port's own
 tracker), Tempest 3000 (the disc's 19 tracks), TxK (its 21 tracks) and TxK's 2015 PC beta (its own 21, mostly the
 same; included, in the Mac app too), from the game files: the whole list in
-order by default, or one game's (LB / RB), shuffle (LT), repeat the list or a track (RT); X takes a track in or out
-of the list. TxK's music is encrypted in its game folder: Y on the jukebox page decrypts it once into
+order by default, or one game's (LB / RB), shuffle (LT), repeat the list or a track (RT), volume (d-pad up / down;
+the left stick moves through the list); X takes a track in or out
+of the list (the playing one: on to the next). Holding START for 5 seconds puts it back as at first (nothing playing, every track,
+shuffle and repeat off). TxK's music is encrypted in its game folder: Y on the jukebox page decrypts it once into
 `jukebox\txk` beside the game folder. The music plays on behind the game list, pauses while a game runs and goes on after it. "Play the jukebox on
 start" (off by default) starts it with the launcher.
 
