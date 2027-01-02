@@ -82,6 +82,12 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
 ## Where we are (2026-12-11)
+- 2027-01-02, UNRELEASED: PRs #59 (jukebox page: d-pad volume, X / filter move the music on, hold START = reset) and #60
+  ("Jukebox plays during gameplay": T81, native T2K / T2500, T3K, TxK PC beta; off by default) MERGED, both by memory, with
+  our fix: a PC beta save state keeps the music's own volume (it stored the muted 0; a load un-muted it). Tested: smoke
+  13/13, ctest 6/6, the switch's sound measured in the launcher (stub game), native T2K, the PC beta; page keys scripted.
+  Not tried: a pad on the page, T3K's muting here. Known: a game started WITHOUT the launcher with the switch on has no
+  music. Play folder NOT refreshed with these.
 - 2027-01-02, UNRELEASED: the Llamasoft Museum's (C:\therest) fixes since 12-29 brought over: TxK Vita core 0010 - 0014 (CPU
   optimisations really on, web shatter, file locks; core rebuilt), lane clicks with a mouse, warp drift; T4K's better music +
   soundtrack choice; native T2K sensitivity; SG DualSense; PC beta VR on SteamVR's runtime; the Mac's Vulkan copy. NOTES.md

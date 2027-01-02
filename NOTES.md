@@ -2527,7 +2527,9 @@ The launcher's jukebox panel (before MORE LLAMASOFT) plays three soundtracks fro
   native T2K mix_effects zeroes the tracker's sample (NativeEffects::mute_music, not in states); T3K mix_nise_block's
   stream gain 0 (nise_mute_stream; the ring's cursor unchanged); TxK PC beta helper: the music channel's 4 setVolume
   calls (0x4014d5, 0x477272, 0x480b27, 0x480bc3, same in DK2 / Desktop) through MusicSetVolume (0 while set; the last
-  channel set again on a change). T81 has no music. NOT tried: the PC beta's patch (not built here: a Windows DLL).
+  channel set again on a change). T81 has no music. The PC beta's patch was built and
+  measured on Windows at the merge (2027-01-02); its save states keep the game's own music volume (MusicGameVolume) and a
+  load sets the new channel through MusicSetVolume.
 - Tests: `tempest --jukebox-list`, `--jukebox-wav=N:S:out.wav` (track N, S seconds, 0 = all), `--jukebox` (page open
   at start, for --shot; it plays: SDL_AUDIO_DRIVER=dummy for silence). Art: tools/jukebox_art.py from
   tools/jukebox/Jukebox.svg (Openclipart, CC0) -> art/panels/jukebox.png, jukebox_logo.png, jukebox_machine.png.
