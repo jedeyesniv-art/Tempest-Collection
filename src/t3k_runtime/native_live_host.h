@@ -272,6 +272,7 @@ public:
         // Infinite lives: the death phases leave the life count alone (tempest_native::session_infinite_lives). It wrote
         // 3 into $800BAC7C before - the Nuance-era lives word, not the native game's count (player report, 2026-12-12).
         if(!journal.replaying())tempest_native::session_infinite_lives()=settings::Num("cheat_inf_lives",0)!=0;
+        tempest_native::nise_mute_stream()=settings::Num("jukebox_in_game",0)!=0;   // (the music off: the jukebox plays)
         // Sheepie save (TempestSheepieSave.h): the kinds of claw death a ready full Superzapper can save.
         if(!journal.replaying())tempest_native::session_sheepie()=(settings::Num("cheat_sheepie_grab",0)!=0?tempest_native::sheepieGrab:0)|
                                                                   (settings::Num("cheat_sheepie_hit",0)!=0?tempest_native::sheepieHit:0);

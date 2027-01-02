@@ -65,6 +65,7 @@ StereoSample mix_audio_sample(GameMemory& m){
     return mix_frame(m,1,1,true);
 }
 StereoSample HostAudioMixer::mix_effects(GameMemory& m,StereoSample music,uint64_t offset,uint64_t period,bool commit,bool emit){
+    if(m.effects.mute_music)music={};   // (collection) the tracker still runs (its timing drives the game); only silenced
     float left=music.left,right=music.right;
     if(!m.effects.enabled)return music;
     for(unsigned i=0;i<m.effects.voices.size();++i){

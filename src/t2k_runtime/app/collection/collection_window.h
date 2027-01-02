@@ -496,6 +496,7 @@ struct Collection : Window {
         if(menu::IsOpen()){pause_menu(memory);pad=pads::Current();}
         if(quit)return;
         memory.effects.spatial=settings::Num("t2k_spatial_audio",1)!=0;
+        memory.effects.mute_music=settings::Num("jukebox_in_game",0)!=0;   // (the menu's "Jukebox plays during gameplay")
         t2k_vlm::layer().level=memory.read_word(0x83ee);   // (collection) T2.5K: cwave, the light synth's effect
         steer_light_synth(memory);
         memory.effects.limit_effects(settings::Num("t2k_two_effects",0)!=0);

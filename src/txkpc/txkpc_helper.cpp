@@ -510,8 +510,6 @@ void InstallMenu() {
   menu::Page p;
   p.Button("Resume", menu::kClose, true);
   p.Header("GAME");
-  p.Choice("Volume", "volume", {"0", "0.25", "0.5", "0.75", "1", "1.25", "1.5"},
-           {"Off", "25%", "50%", "75%", "100%", "125%", "150%"})->def_value = "1";
   if (g_vr) {   // (in VR the headset is the camera; the rings keep the demo's comfortable pace unless chosen)
     p.Choice("Steering in warps and rings (VR)", "vr_warp_steer", {"0", "2", "1"},
              {"Original (VR demo)", "PS Vita without the drift", "PS Vita (inverted, warp with inertia + drift)"});
@@ -563,6 +561,11 @@ void InstallMenu() {
   }
   p.Header("CONTROLS");
   p.Binds();
+  p.Header("AUDIO");
+  p.Choice("Volume", "volume", {"0", "0.25", "0.5", "0.75", "1", "1.25", "1.5"},
+           {"Off", "25%", "50%", "75%", "100%", "125%", "150%"})->def_value = "1";
+  // the launcher's jukebox plays on over the game, the game's own music off (launcher.cpp JukeboxInGame)
+  p.Choice("Jukebox plays during gameplay", "jukebox_in_game", {"0", "1"}, {"Off", "On"});
   p.Header("CHEATS");
   // (PatchLevelSelect: levels you haven't reached begin with 3 lives; your save keeps only the levels really reached)
   p.Choice("Unlock all levels (level select)", "txkpc_unlock_levels", {"0", "1"}, {"Off", "On: all 100"});
@@ -2052,7 +2055,9 @@ int WINAPI HookSysCreate(void** sys) {
   return r;
 }
 float g_applied_gain = -1.f;
+void ApplyMusicMute();
 void ApplyGain() {
+  ApplyMusicMute();
   if (!g_fmod_system) return;
   const float gain = volume::Gain();
   if (gain == g_applied_gain) return;
@@ -2087,6 +2092,52 @@ int WINAPI SfxSetVolume(void* ch, float v) {
   return (*g_sfx_iat)(ch, v * level);
 }
 void* g_sfx_set_volume = reinterpret_cast<void*>(&SfxSetVolume);   // what the patched calls read
+
+// ---- the music off while the launcher's jukebox plays (menu "Jukebox plays during gameplay", jukebox_in_game) ----
+// The music channel's four setVolume calls (each with its level, 0x576278): 0x4014d5, 0x477272, 0x480b27, 0x480bc3 -
+// the same bytes in TxK-DK2 and TxK-Desktop - go through MusicSetVolume, which gives FMOD 0 while it is set. The
+// channel it last set is set again when the setting changes (ApplyMusicMute, with ApplyGain each frame).
+void* g_music_ch = nullptr;
+float g_music_v = 1.f;
+int g_music_muted = -1;   // as FMOD last heard it (-1 = no music call yet)
+bool MusicMuted() { return settings::Num("jukebox_in_game", 0) != 0; }
+int WINAPI MusicSetVolume(void* ch, float v) {
+  g_music_ch = ch;
+  g_music_v = v;
+  g_music_muted = MusicMuted() ? 1 : 0;
+  return (*g_sfx_iat)(ch, g_music_muted ? 0.f : v);
+}
+void* g_music_set_volume = reinterpret_cast<void*>(&MusicSetVolume);
+void ApplyMusicMute() {
+  const int muted = MusicMuted() ? 1 : 0;
+  if (!g_sfx_iat || !g_music_ch || g_music_muted < 0 || muted == g_music_muted) return;
+  g_music_muted = muted;
+  const int r = (*g_sfx_iat)(g_music_ch, muted ? 0.f : g_music_v);   // (a stopped channel: FMOD refuses the handle)
+  Log("music %s for the jukebox: %d\n", muted ? "off" : "back on", r);
+}
+void PatchMusicVolume() {
+  auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+  const uintptr_t rebase = uintptr_t(base) - 0x400000;
+  const uint32_t demo = uint32_t(0x4d23c0 + rebase), ours = uint32_t(reinterpret_cast<uintptr_t>(&g_music_set_volume));
+  int patched = 0;
+  for (uintptr_t at : {0x4014d5u, 0x477272u, 0x480b27u, 0x480bc3u}) {
+    BYTE* p = base + (at - 0x400000);
+    BYTE made[6] = {0xff, 0x15, 0, 0, 0, 0}, want[6] = {0xff, 0x15, 0, 0, 0, 0};
+    std::memcpy(made + 2, &demo, 4);
+    std::memcpy(want + 2, &ours, 4);
+    if (std::memcmp(p, made, 6) != 0) {
+      Log("music volume: unexpected bytes at %08x: left alone\n", unsigned(at));
+      continue;
+    }
+    DWORD old;
+    if (!VirtualProtect(p, 6, PAGE_EXECUTE_READWRITE, &old)) continue;
+    std::memcpy(p, want, 6);
+    VirtualProtect(p, 6, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), p, 6);
+    ++patched;
+  }
+  Log("music volume: %d of 4 music calls can be silenced for the jukebox\n", patched);
+}
 void PatchSfxVolume() {
   auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
   const uintptr_t rebase = uintptr_t(base) - 0x400000;
@@ -2111,6 +2162,7 @@ void PatchSfxVolume() {
     ++patched;
   }
   Log("SFX volume: %d of 2 effect calls follow the FX slider\n", patched);
+  PatchMusicVolume();
 }
 
 // ---- the menu over the game: D3D11 ----
