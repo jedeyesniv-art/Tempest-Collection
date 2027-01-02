@@ -15,6 +15,8 @@
 //   --setopt=F:key=value                  change a core option at frame F (headless; tests); also button_prompts= / bind_<button>=
 //                                         xbox / playstation (the menu's Button prompts, saved like the menu does)
 //   --reset=F                             restart the game at frame F (headless; tests)
+//   --lose=F, --gpudead=F                 the picture copy of frame F / all from F never answered (a window; the Mac's
+//                                         Vulkan: tests)
 //   --perf=<file.csv>                     per frame: wall ms, retro_run ms, GPU wait ms, picture copy ms (and in a window,
 //                                         upload + present ms), new = the picture differs from the last one (the game's
 //                                         own frame rate); the GPU wait is measured with a glFinish. At the end, the
@@ -74,6 +76,9 @@
 #include "txk_timing.h"
 #include "vita_pkg.h"
 #include "lr_host.h"
+#ifdef LR_VULKAN
+#include "lr_vulkan.h"
+#endif
 
 namespace fs = std::filesystem;
 
@@ -392,6 +397,50 @@ void SyncBoards(const fs::path& udir) {
   SetCoreEnv("VITA3K_NP_ONLINE", name.empty() ? "0" : "1");
 }
 
+// The warp between levels pushes you off its middle: per frame its update (eboot 0x81022aea) adds 0.05 x the stick and
+// 0.15 x the console's lean (G+0x208 / +0x210: the accelerometer in g, ten reads' mean; y against a level kept at
+// G+0x7f9c), and nobody holds a Vita level. A console lying still never pushed. So in the warp (claw state 5) the game
+// gets a pair of hands: a lean that wanders (two sines an axis, other phases each warp) and grows a little the further off
+// the middle one is, a few degrees in all (setting warp_drift = its strength, 0 = none). The game's own code does the rest.
+// The pushes are those of the PC beta's stand-in (txkpc_helper.cpp WarpSteer). TXK_WARPLOG=1: a line every 10 frames.
+bool WarpLean(double* lean_x, double* lean_y) {
+  static auto rd = reinterpret_cast<ReadFn>(lr::CoreProc("llama_vita_read"));
+  static const bool log = std::getenv("TXK_WARPLOG") != nullptr;
+  static int in_warp = 0;   // frames
+  static double ph[4] = {};
+  constexpr uint32_t kG = 0x810E4890;
+  uint32_t claw = 0, owner = 0, state = 0;
+  if (!rd || rd(kG + 0x1fc0, &claw, 4) != 4 || !claw || rd(claw + 0x18, &owner, 4) != 4 || owner != kG ||
+      rd(claw + 0xfc, &state, 4) != 4 || state != 5) {
+    in_warp = 0;
+    return false;
+  }
+  double x = 0, y = 0;
+  rd(claw + 0x190, &x, 8);
+  rd(claw + 0x198, &y, 8);
+  if (in_warp++ == 0) {
+    float tick = 0;   // (the game's clock: another warp, other phases; the same run, the same ones)
+    rd(kG + 0x1d38, &tick, 4);
+    uint64_t r = uint64_t(double(tick) * 1000.0) * 6364136223846793005ull + 1442695040888963407ull;
+    for (double& p : ph) {
+      r = r * 6364136223846793005ull + 1442695040888963407ull;
+      p = double(r >> 11) / double(1ull << 53) * 6.283185307179586;
+    }
+  }
+  const double t = in_warp / 60.0, strength = std::clamp(settings::Num("warp_drift", 1), 0.0, 3.0);
+  // (the game sees both the other way round, and takes its y from the level: so these push outwards)
+  *lean_x = -strength * (0.063 * (0.65 * std::sin(0.83 * t + ph[0]) + 0.35 * std::sin(2.17 * t + ph[1])) + 0.032 * x);
+  *lean_y = strength * (0.063 * (0.65 * std::sin(0.71 * t + ph[2]) + 0.35 * std::sin(1.93 * t + ph[3])) + 0.032 * y);
+  if (log && in_warp % 10 == 1) {
+    double gx = 0, gy = 0;
+    float level = 0, sx = 0, sy = 0;
+    rd(kG + 0x208, &gx, 8); rd(kG + 0x210, &gy, 8); rd(kG + 0x7f9c, &level, 4); rd(kG + 0xe0, &sx, 4); rd(kG + 0xe4, &sy, 4);
+    std::fprintf(stderr, "warp %d: x %.3f y %.3f, lean %.4f %.4f, the game's %.4f %.4f (level %.4f), stick %.2f %.2f\n",
+                 in_warp, x, y, *lean_x, *lean_y, gx, gy, level, sx, sy);
+  }
+  return true;
+}
+
 // Tilt: the pad's accelerometer / gyroscope to the core (setting tilt, default off: a pad
 // leant 10 degrees to a side pushed the ship out of the warp, with nobody touching the stick). SDL's gamepad axes (x right, y up,
 // z toward the player) become the core's as the standalone Vita3K maps a pad's (motion.cpp: x, -z, y); the units
@@ -399,6 +448,11 @@ void SyncBoards(const fs::path& udir) {
 void PadMotion(SDL_Gamepad* pad) {
   static SDL_JoystickID enabled = 0;   // (its ID: a pad plugged in again can come back at the same address)
   float accel[3] = {0.f, 0.f, SDL_STANDARD_GRAVITY}, gyro[3] = {0.f, 0.f, 0.f};
+  double lean_x = 0, lean_y = 0;
+  if (WarpLean(&lean_x, &lean_y)) {
+    accel[0] = float(lean_x * SDL_STANDARD_GRAVITY);
+    accel[1] = float(lean_y * SDL_STANDARD_GRAVITY);
+  }
   if (pad && settings::Num("tilt", 0) != 0 && SDL_GamepadHasSensor(pad, SDL_SENSOR_ACCEL)) {
     if (const SDL_JoystickID id = SDL_GetGamepadID(pad); enabled != id) {
       SDL_SetGamepadSensorEnabled(pad, SDL_SENSOR_ACCEL, true);
@@ -639,6 +693,7 @@ void ClosePerf(FILE* out) {
 // threads: a write may meet its update (one tick of its step or ours lost, nothing worse). The Vita then pulls the
 // claw to the lane's centre itself, as it does after the stick.
 double g_mouse_travel = 0;
+bool g_mouse_speed = false;    // the claw's speed is the mouse's step, one frame's (MouseClaw)
 float g_mouse_last_tick = -1;
 
 // CHEAT "Unlock all levels" (owner, 2026-12-12; as the PC beta's): the level select's limit (0-based, int G+0x80ac;
@@ -688,6 +743,13 @@ void MouseClaw(double counts, int frames) {
   const double top = settings::Num("mouse_speed", 0);
   const bool reverse = settings::Num("mouse_reverse", 0) != 0;
   g_mouse_travel -= counts / 64.0 * rate * (reverse ? -1.0 : 1.0);   // (right = lower, as the stick)
+  auto speed = [&](double v) {
+    uint32_t w[2];
+    std::memcpy(w, &v, 8);
+    wr(claw + 0x3c, &w[1], 4);   // high word first
+    wr(claw + 0x38, &w[0], 4);
+  };
+  if (g_mouse_speed) speed(0), g_mouse_speed = false;   // (the last step's, taken: the mouse has no run-on)
   double add;
   if (top > 0) {
     g_mouse_travel = std::clamp(g_mouse_travel, -3.0, 3.0);
@@ -708,10 +770,19 @@ void MouseClaw(double counts, int frames) {
       if (q != p) g_mouse_travel = 0; else g_mouse_travel -= add;
       p = q;
     }
-    uint32_t w[2];
-    std::memcpy(w, &p, 8);
-    wr(claw + 0x24, &w[1], 4);   // high word first
-    wr(claw + 0x20, &w[0], 4);
+    // The step is the game's own to take: its speed for the next frame, not a place written here (until 2026-12-31) - a
+    // lane's click (tik.wav, its pitch by the lane) is played where the game's step changes int(position) (0x8102381a),
+    // so the mouse was silent (GitHub #30). With the stick let go the step is 0.94 x the speed (+0x38), or the whole of
+    // it where that is over 0.3 (0x810235a0, 0x81023670); it wraps and stops at a web's ends as the stick's does.
+    double step = p - pos;
+    if (closed) step = add;
+    if (std::fabs(step) > 0.3 && std::fabs(step) < 0.3 / 0.94) {   // (no speed gives these: the rest next time)
+      const double most = std::copysign(0.3, step);
+      g_mouse_travel += step - most;
+      step = most;
+    }
+    speed(std::fabs(step) > 0.3 ? step : step / 0.94);
+    g_mouse_speed = true;
     pos = p;
     // The claw's facing (float claw+0x418, -1 / 1): the game sets it from the stick only (the way the position moves)
     // and eases claw+0x414 (0 .. 1) towards it, which picks the claw's end the shots leave from - with the mouse alone
@@ -790,6 +861,7 @@ int main(int argc, char** argv) {
   std::string game, wav, userdata, winshot_file, perf_file, export_music;
   double grid_hz = 0;
   bool headless = false, from_launcher = false;
+  int lose_at = -1, dead_at = -1;
   int frames = -1, menu_test = 0, winshot_at = -1;
   struct SetOpt { int frame; std::string key, value; };
   std::vector<SetOpt> setopts;
@@ -808,6 +880,8 @@ int main(int argc, char** argv) {
     std::string a = argv[i];
     auto val = [&](const char* p) { return a.substr(std::strlen(p)); };
     if (a == "--headless") headless = true;
+    else if (a.rfind("--lose=", 0) == 0) lose_at = std::atoi(a.c_str() + 7);
+    else if (a.rfind("--gpudead=", 0) == 0) dead_at = std::atoi(a.c_str() + 10);
     else if (a.rfind("--export-music=", 0) == 0) export_music = val("--export-music=");
     else if (a == "--from-launcher") from_launcher = true;
     else if (a == "--menu" || a == "--menu=all") menu_test = a == "--menu" ? 1 : 2;
@@ -1062,6 +1136,7 @@ int main(int argc, char** argv) {
           if (auto wr = reinterpret_cast<WriteFn>(lr::CoreProc("llama_vita_write")))
             std::fprintf(stderr, "poke %08X: %zu of %zu bytes\n", pk.addr, wr(pk.addr, pk.bytes.data(), pk.bytes.size()),
                          pk.bytes.size());
+      PadMotion(nullptr);
       lr::RunFrame();
       AddTiming(0, 0);
       MouseClaw(scripted_dx(f), 1);
@@ -1313,7 +1388,18 @@ int main(int argc, char** argv) {
         lr::SetSticks(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX), SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY),
                         SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX), SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY));
       PadMotion(pad);
+#ifdef LR_VULKAN
+      if (frame == lose_at || frame == dead_at) lrvk::LoseCopy(frame == dead_at);
+#endif
       lr::RunFrame();
+#ifdef LR_VULKAN
+      if (lrvk::Dead()) {   // (nothing that waits for the GPU any more: the core's unload would)
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "TxK",
+                                 "The graphics driver stopped answering, so TxK has to close. Start it again to play on.", nullptr);
+        std::fflush(nullptr);
+        std::_Exit(1);
+      }
+#endif
       AddTiming(k, last_present_ns);
       MouseClaw(k == 0 ? double(mouse_dx) + scripted_dx(int(frame)) : scripted_dx(int(frame)), 1);
       UnlockLevels();

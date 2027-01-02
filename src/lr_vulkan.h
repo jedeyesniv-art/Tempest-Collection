@@ -17,6 +17,11 @@ const void* Interface();
 // The image of the last set_image, width x height, into out (XRGB8888, top row first). wait_ns / copy_ns: the GPU
 // copy and its wait, then the CPU's conversion.
 bool Read(unsigned width, unsigned height, std::vector<uint32_t>& out, uint64_t* wait_ns, uint64_t* copy_ns);
+// The GPU gave no answer to two copies, seconds long: it is not coming back in this process (its driver's fault), and a
+// call that waits for it (Close, the core's unload) may never return. The caller says so and ends the process.
+bool Dead();
+// Tests: the next Read's copy is not handed to the GPU, so its answer never comes; for_good: nor any after it.
+void LoseCopy(bool for_good);
 // Our command buffer, fence and read-back buffer (after the core's context_destroy). The core's device and the
 // instance stay: its threads may outlive this, as the core library does.
 void Close();

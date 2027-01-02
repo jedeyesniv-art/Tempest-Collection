@@ -82,6 +82,9 @@ void Install(bool from_launcher) {
   // The pad's motion sensors as the Vita's (the game's between-level screens tilt): pads that have them (DualSense,
   // DualShock 4, Switch Pro, 8BitDo Pro 3 on the Mac, the Steam Deck under SDL).
   p.Choice("Tilt (pad's motion sensors)", "tilt", {"0", "1"}, {"Off", "On"});
+  // The warps between levels push you off their middle, as a Vita in the hands did (txk_main.cpp WarpLean); a pad's real
+  // tilt, when on, takes its place.
+  p.Choice("Warp drift", "warp_drift", {"0", "0.6", "1", "1.5"}, {"Off", "Light", "Normal", "Strong"})->def_value = "1";
   // A USB spinner / trackball / mouse turns the claw, with the pad (txk_main.cpp MouseClaw). The cursor is caught while
   // it is on (Esc / Back opens this menu and lets it go). Off (0), mouse 1 touches the screen where it points, as before.
   p.Header("SPINNER / MOUSE");

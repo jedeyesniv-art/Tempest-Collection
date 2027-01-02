@@ -104,6 +104,8 @@ public:
     virtual std::optional<int32_t> velocity_over(const GameMemory& m,GameAddress claw,double){
         return velocity(m,claw);
     }
+    // (collection) The d-pad's / the keys' speed, whose build-up is the game's own: times this. 1 = the Jaguar's.
+    virtual double digital_speed() const {return 1;}
 };
 enum class DrawBoundary { SpriteScale, BeamY, BeamCameraY, BeamColour, PixelCameraZ };
 class GpuWait {

@@ -58,7 +58,7 @@ void NativePlayer::sample(GameMemory& m,ElapsedMotion& motion){
             if(direction==0 || digital_velocity*direction<0)digital_velocity=0;
             const auto before=digital_velocity;
             digital_velocity=std::clamp(before+direction*int32_t(m.read_long(claw+24))*units,-24576.,24576.);
-            velocity=(before+digital_velocity)*0.5;
+            velocity=(before+digital_velocity)*0.5*(m.claw_input?m.claw_input->digital_speed():1.);
         }
         const auto speed=int32_t(std::lround(velocity));
         const int64_t distance=distance_remainder+int64_t(elapsed)*motion.units()*speed;

@@ -221,7 +221,8 @@ CrossOver's Quit All Applications) and it has crashed between levels.
   CRT looks; frame cap, render resolution and antialiasing settings for slower machines (the Steam Deck holds its
   90 Hz in play).
 - Stick modes: left / right, aim, and direct (the stick's deflection is the claw's speed); spinner / mouse controls,
-  bonus rounds included; Bonus round height and Bonus round steering settings.
+  bonus rounds included; Bonus round height and Bonus round steering settings. Controller sensitivity (0.25x - 2x:
+  the stick, d-pad and keys) and Spinner / mouse sensitivity (up to 10x).
 - Five save-state slots (a state replays the game exactly to where it was saved), 3D sound, button remapping.
 
 *TEMPEST 2500, or Space Horse* (needs `game\VirtualLightMachine.jag`, see above)
@@ -290,6 +291,8 @@ CrossOver's Quit All Applications) and it has crashed between levels.
   direction, top speed 15 - 90 lanes a second or Unlocked, the default). Mouse buttons are remappable to any Vita
   button or to a touch of the screen (left fires, right jumps, middle is the Supertapper). The cursor is caught while
   the game has the focus; Esc / Back lets it go.
+- The warp between levels pushes you off its middle, as a Vita held in the hands did (Controls > Warp drift: Off,
+  Light, Normal, Strong).
 - The touchscreen (Supertapper) is a touch screen's finger, or, with the spinner / mouse off, a left click.
 - Internal resolution option (keep 1x on the Steam Deck); sharp pixel scaling and 16x texture filtering by default.
 - The picture goes to the window on the GPU, and Vita3K's surface sync is off, so the busiest late levels run much
@@ -340,6 +343,9 @@ CrossOver's Quit All Applications) and it has crashed between levels.
   what each of five mouse buttons does. Works with Steam Input (the Steam Controller's trackpad and its clicks).
 - A close camera that follows the claw, as TxK's (the game's own stands far back and hardly moves), with the
   claw always kept on screen. RB swaps the two while playing; Camera in the launcher's settings is the one it starts with.
+- The music at its best: the game has every track twice and plays the rougher copy; the helper has it play the other.
+- Three soundtracks: its own, Tempest 2000's (MOD) and TxK's. Y on the level select swaps them (the game never says
+  so; a line there now does), and the launcher's settings choose the one it starts with.
 - Skip the Atari video at start-up (launcher settings).
 - The ending can be left: after level 100 the game says "press Start to return to title page", but nothing did
   that and the game had to be closed. Now A on that page, or the pad's Start button, goes back to the title.

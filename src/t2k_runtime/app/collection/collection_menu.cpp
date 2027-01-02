@@ -36,6 +36,13 @@ void Install(bool from_launcher,bool enhanced_available,bool tempest2500) {
   p.Header("CONTROLS");
   p.Choice("Controller", "controller", {"auto"}, {"Any (last used)"})->refresh = pads::FillChoice;
   p.Choice("Stick mode", "stick_mode", {"lr", "direct", "aim"}, {"Left / right", "Direct analog", "Aim (point at lane)"});
+  // (collection, a player 2026-12-27) how fast the claw goes: every stick mode, the d-pad and the keys (collection_input.h Speed)
+  p.Number("Controller sensitivity", "t2k_pad_speed", 0.25, 2, 0.05, "%.2fx", 1);
+  // A USB spinner / trackball / mouse (or a Deck trackpad as mouse) turns the claw, with the pad (t2k.cpp g_mouse).
+  // Mouse buttons: left fire, right jump, middle Superzapper.
+  p.Number("Spinner / mouse sensitivity (0 = off)", "t2k_mouse", 0, 10, 0.05, "%.2fx", 1);
+  auto mouse_on = [] { return settings::Num("t2k_mouse", 1) > 0; };
+  p.Choice("  Spinner direction", "t2k_mouse_reverse", {"0", "1"}, {"Normal", "Reversed"})->when = mouse_on;
   p.Sub("Fine-tune stick");
   p.Number("Top speed", "lr_max_speed", 0.20, 0.80, 0.01, "%.2f", 0.20)->when = lr;
   p.Number("Ramp to top speed (frames)", "lr_ramp_frames", 1, 40, 1, "%.0f", 1)->when = lr;
@@ -50,12 +57,7 @@ void Install(bool from_launcher,bool enhanced_available,bool tempest2500) {
   p.Number("Push needed to aim", "aim_threshold", 0.3, 0.9, 0.05, "%.2f", 0.3)->when = aim;
   p.Sub("");
   // (collection) the stick's push in the bonus round, 100% = the Jaguar's (collection_input.h bonus_input)
-  p.Number("Bonus round steering", "t2k_bonus_push", 10, 100, 5, "%.0f%%", 100)->when = [direct] { return !direct(); };
-  // A USB spinner / trackball / mouse (or a Deck trackpad as mouse) turns the claw, with the pad (t2k.cpp g_mouse).
-  // Mouse buttons: left fire, right jump, middle Superzapper.
-  p.Number("Spinner / mouse (0 = off)", "t2k_mouse", 0, 5, 0.05, "%.2fx", 1);
-  auto mouse_on = [] { return settings::Num("t2k_mouse", 1) > 0; };
-  p.Choice("  Spinner direction", "t2k_mouse_reverse", {"0", "1"}, {"Normal", "Reversed"})->when = mouse_on;
+  p.Number("Bonus round steering", "t2k_bonus_push", 10, 200, 5, "%.0f%%", 100)->when = [direct] { return !direct(); };
   p.Binds();
   p.Header("AUDIO");
   p.Choice("3D sound", "t2k_spatial_audio", {"1","0"}, {"On","Off"});

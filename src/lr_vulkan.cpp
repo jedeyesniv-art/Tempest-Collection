@@ -41,6 +41,9 @@ VkDeviceMemory g_memory = VK_NULL_HANDLE;
 VkDeviceSize g_capacity = 0;
 void* g_mapped = nullptr;
 bool g_coherent = false;
+bool g_dead = false;
+int g_lose = 0;   // (LoseCopy: 1 = the next, 2 = all)
+unsigned g_lost = 0;   // copies asked for again
 
 #define VKFN(name) PFN_##name name = nullptr
 VKFN(vkCreateInstance);
@@ -55,6 +58,7 @@ VKFN(vkAllocateCommandBuffers);
 VKFN(vkCreateFence);
 VKFN(vkDestroyFence);
 VKFN(vkWaitForFences);
+VKFN(vkGetFenceStatus);
 VKFN(vkResetFences);
 VKFN(vkResetCommandBuffer);
 VKFN(vkBeginCommandBuffer);
@@ -121,6 +125,30 @@ bool HasExtension(const std::vector<VkExtensionProperties>& list, const char* na
   for (const auto& e : list)
     if (std::strcmp(e.extensionName, name) == 0) return true;
   return false;
+}
+
+void Say(const std::string& what) {
+  std::fprintf(stderr, "lr vulkan: %s\n", what.c_str());
+}
+
+// The copy's fence. Never waited for without an end: on a Galaxy S24 its signal did not come (the Museum's
+// Android TxK, 2026-12-30: two threads on the queue at once, see g_iface.handle), and TxK stood still for good. In
+// short steps, as each new wait looks at the fence afresh.
+bool WaitForCopy(uint64_t limit_ns) {
+  const uint64_t t0 = SDL_GetTicksNS();
+  for (int steps = 1;; ++steps) {
+    const VkResult r = vkWaitForFences(g_device, 1, &g_fence, VK_TRUE, 50000000ull);
+    const uint64_t took = SDL_GetTicksNS() - t0;
+    if (r == VK_SUCCESS) {
+      if (steps > 1) Say("the copy took " + std::to_string(took / 1000000) + " ms (" + std::to_string(steps) + " waits)");
+      return true;
+    }
+    if (r != VK_TIMEOUT) {
+      Say("waiting for the copy failed (" + std::to_string(int(r)) + ")");
+      return false;
+    }
+    if (took >= limit_ns) return false;
+  }
 }
 
 bool SizeBuffer(VkDeviceSize size) {
@@ -229,6 +257,7 @@ bool Create(const void* negotiation, std::string* err) {
   bool ok = Dev(vkCreateCommandPool, "vkCreateCommandPool") && Dev(vkDestroyCommandPool, "vkDestroyCommandPool") &&
             Dev(vkAllocateCommandBuffers, "vkAllocateCommandBuffers") && Dev(vkCreateFence, "vkCreateFence") &&
             Dev(vkDestroyFence, "vkDestroyFence") && Dev(vkWaitForFences, "vkWaitForFences") &&
+            Dev(vkGetFenceStatus, "vkGetFenceStatus") &&
             Dev(vkResetFences, "vkResetFences") && Dev(vkResetCommandBuffer, "vkResetCommandBuffer") &&
             Dev(vkBeginCommandBuffer, "vkBeginCommandBuffer") && Dev(vkEndCommandBuffer, "vkEndCommandBuffer") &&
             Dev(vkCmdPipelineBarrier, "vkCmdPipelineBarrier") &&
@@ -260,7 +289,8 @@ bool Create(const void* negotiation, std::string* err) {
   g_iface = {};
   g_iface.interface_type = RETRO_HW_RENDER_INTERFACE_VULKAN;
   g_iface.interface_version = RETRO_HW_RENDER_INTERFACE_VULKAN_VERSION;
-  g_iface.handle = nullptr;
+  g_iface.handle = &g_iface;   // never null: the core took no queue lock without one (its patch 0012), so its render thread
+                               // and ours submitted at once - on a Galaxy S24 a copy was then lost, and TxK stood still
   g_iface.instance = g_instance;
   g_iface.gpu = g_gpu;
   g_iface.device = g_device;
@@ -281,8 +311,11 @@ bool Create(const void* negotiation, std::string* err) {
 
 const void* Interface() { return g_device ? &g_iface : nullptr; }
 
+bool Dead() { return g_dead; }
+void LoseCopy(bool for_good) { g_lose = for_good ? 2 : 1; }
+
 bool Read(unsigned width, unsigned height, std::vector<uint32_t>& out, uint64_t* wait_ns, uint64_t* copy_ns) {
-  if (!g_device || !g_has_image || !width || !height) return false;
+  if (!g_device || !g_has_image || !width || !height || g_dead) return false;
   const uint64_t t0 = SDL_GetTicksNS();
   const VkDeviceSize bytes = VkDeviceSize(width) * height * 4;
   if (!SizeBuffer(bytes)) return false;
@@ -291,6 +324,7 @@ bool Read(unsigned width, unsigned height, std::vector<uint32_t>& out, uint64_t*
   range.levelCount = 1;
   range.layerCount = 1;
 
+  const auto record = [&] {
   vkResetCommandBuffer(g_cb, 0);
   VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
   bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -316,6 +350,8 @@ bool Read(unsigned width, unsigned height, std::vector<uint32_t>& out, uint64_t*
   vkCmdPipelineBarrier(g_cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0,
                        nullptr, 1, &b);
   vkEndCommandBuffer(g_cb);
+  };
+  record();
 
   // The core's own command buffers (set_command_buffers) go first, in the same submit
   std::vector<VkCommandBuffer> cmds = g_cmds;
@@ -332,13 +368,47 @@ bool Read(unsigned width, unsigned height, std::vector<uint32_t>& out, uint64_t*
   VkResult r;
   {
     std::lock_guard<std::mutex> lock(g_queue_lock);
-    r = vkQueueSubmit(g_queue, 1, &si, g_fence);
+    r = g_lose ? VK_SUCCESS : vkQueueSubmit(g_queue, 1, &si, g_fence);
+    if (g_lose == 1) g_lose = 0;
   }
   g_cmds.clear();
   g_wait.clear();
   g_signal = VK_NULL_HANDLE;
-  if (r != VK_SUCCESS) return false;
-  vkWaitForFences(g_device, 1, &g_fence, VK_TRUE, UINT64_MAX);
+  if (r != VK_SUCCESS) {
+    Say("the copy was refused (" + std::to_string(int(r)) + ")");
+    return false;
+  }
+  if (!WaitForCopy(1000000000ull)) {
+    // Asked for again with a fence and a command buffer of their own (the first ones may still be the GPU's: left)
+    Say("no answer to the copy in a second: asked again (" + std::to_string(++g_lost) + ")");
+    VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+    VkCommandBufferAllocateInfo cbi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    cbi.commandPool = g_pool;
+    cbi.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    cbi.commandBufferCount = 1;
+    const VkFence first = g_fence;
+    if (vkCreateFence(g_device, &fi, nullptr, &g_fence) != VK_SUCCESS ||
+        vkAllocateCommandBuffers(g_device, &cbi, &g_cb) != VK_SUCCESS) {
+      g_dead = true;
+      return false;
+    }
+    record();
+    VkSubmitInfo again{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    again.commandBufferCount = 1;
+    again.pCommandBuffers = &g_cb;
+    {
+      std::lock_guard<std::mutex> lock(g_queue_lock);
+      r = g_lose ? VK_SUCCESS : vkQueueSubmit(g_queue, 1, &again, g_fence);
+    }
+    if (r != VK_SUCCESS || !WaitForCopy(3000000000ull)) {
+      Say("nor to the second one: the GPU has stopped");
+      g_dead = true;
+      return false;
+    }
+    // (which it was: only the first one's signal lost, or all of its work)
+    Say(vkGetFenceStatus(g_device, first) == VK_SUCCESS ? "the second one came, and the first with it"
+                                                        : "the second one came; the first never did");
+  }
   vkResetFences(g_device, 1, &g_fence);
   if (!g_coherent) {
     VkMappedMemoryRange mr{VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE};

@@ -30,7 +30,8 @@ inline std::string ReadBytes(const fs::path& p, size_t max = 1 << 16) {
 }
 
 inline std::string LowerExt(const fs::path& p) {
-  std::string e = p.extension().string();
+  const std::u8string x = p.extension().u8string();   // (any name: string() throws outside the code page)
+  std::string e(x.begin(), x.end());
   for (char& c : e) c = char(std::tolower(static_cast<unsigned char>(c)));
   return e;
 }

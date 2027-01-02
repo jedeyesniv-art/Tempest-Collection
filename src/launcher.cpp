@@ -413,13 +413,13 @@ std::string PrepareT4K(const fs::path& base, const fs::path& own = {}) {
   }
   char nums[200];
   std::snprintf(nums, sizeof(nums), "mouse = %.2f\nmouse_reverse = %d\nmouse_top_speed = %.0f\nskip_intro = %d\n"
-                "camera = %d\n",
+                "camera = %d\nmusic_wav = %d\n",
                 settings::Num("t4k_mouse", 1), settings::Num("t4k_mouse_reverse", 0) != 0 ? 1 : 0,
                 settings::Num("t4k_mouse_speed", 0), settings::Num("t4k_skip_intro", 0) != 0 ? 1 : 0,
-                settings::Num("t4k_camera", 1) != 0 ? 1 : 0);
+                settings::Num("t4k_camera", 1) != 0 ? 1 : 0, settings::Num("t4k_music_wav", 1) != 0 ? 1 : 0);
   std::string text = std::string("# Written by the Tempest Collection launcher.\n") + nums;
-  for (const auto& [key, def] : {std::pair<const char*, const char*>{"mouse_left", "fire"}, {"mouse_right", "jump"},
-                                 {"mouse_middle", "zap"}, {"mouse_x1", "none"}, {"mouse_x2", "none"}})
+  for (const auto& [key, def] : {std::pair<const char*, const char*>{"soundtrack", "t4k"}, {"mouse_left", "fire"},
+                                 {"mouse_right", "jump"}, {"mouse_middle", "zap"}, {"mouse_x1", "none"}, {"mouse_x2", "none"}})
     text += std::string(key) + " = " + settings::Str(std::string("t4k_") + key, def) + "\n";
   const char* cfg = text.c_str();
   for (const fs::path& dir : dirs) {
@@ -734,6 +734,122 @@ bool LinuxOpenXrRuntime() {
   }
   return false;
 }
+// WHICH OPENXR RUNTIME THE PC BETA IN VR USES (from the Llamasoft Museum, 2027-01-02). Windows names one for the whole PC
+// (ActiveRuntime above: whichever headset software last claimed it); a Quest on Steam Link is SteamVR's alone, and with
+// Meta's runtime (or none) named every OpenXR program says there is no headset (the Museum's first VR report,
+// 2026-12-27: the likely cause, not confirmed). The loader takes XR_RUNTIME_JSON first: SteamVR's is given to the program
+// we start, nothing of the PC's changed.
+constexpr const wchar_t* kXrRuntimeVar = L"XR_RUNTIME_JSON";
+
+fs::path SteamVrManifest(const fs::path& steamvr) {
+  std::error_code ec;
+  const fs::path f = steamvr / "steamxr_win64.json";
+  return !steamvr.empty() && fs::exists(f, ec) ? f : fs::path();
+}
+
+// SteamVR's server running (LAUNCHER_FAKE_STEAMVR=<its folder>: tests, as if it ran from there); its folder if told.
+bool SteamVrRunning(fs::path* dir) {
+  if (const wchar_t* t = _wgetenv(L"LAUNCHER_FAKE_STEAMVR")) {
+    *dir = t;
+    return true;
+  }
+  HANDLE h = FindProcess(L"vrserver.exe");
+  if (!h) return false;
+  wchar_t path[1024];
+  DWORD len = 1024;
+  if (QueryFullProcessImageNameW(h, 0, path, &len))   // (SteamVR\bin\win64\vrserver.exe)
+    *dir = fs::path(std::wstring(path, len)).parent_path().parent_path().parent_path();
+  CloseHandle(h);
+  return true;
+}
+
+// Where SteamVR is: the "runtime" list of OpenVR's own openvrpaths.vrpath, else Steam's folder for it.
+fs::path SteamVrInstalled() {
+  if (const wchar_t* local = _wgetenv(L"LOCALAPPDATA")) {
+    const std::string s = ReadFile(fs::path(local) / "openvr" / "openvrpaths.vrpath");
+    size_t i = s.find("\"runtime\"");
+    i = i == std::string::npos ? i : s.find('[', i);
+    std::string one;
+    for (bool in = false; i != std::string::npos && ++i < s.size();) {
+      if (!in && s[i] == ']') break;
+      if (s[i] == '"') {
+        if (in) {
+          if (const fs::path m = SteamVrManifest(fs::path(std::u8string(one.begin(), one.end()))); !m.empty()) return m;
+        }
+        one.clear();
+        in = !in;
+      } else if (in) {
+        if (s[i] == '\\' && i + 1 < s.size()) ++i;
+        one += s[i];
+      }
+    }
+  }
+  return SteamVrManifest(SteamGameDir("250820"));
+}
+
+// The runtime the PC names ("" = none).
+fs::path NamedXrRuntime() {
+  wchar_t buf[1024] = {};
+  DWORD size = sizeof(buf);
+  if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Khronos\\OpenXR\\1", L"ActiveRuntime", RRF_RT_REG_SZ, nullptr, buf,
+                   &size) != ERROR_SUCCESS)
+    return {};
+  return buf;
+}
+
+bool SteamVrHere() {
+  if (UnderWine()) return false;
+  fs::path dir;
+  return (SteamVrRunning(&dir) && !SteamVrManifest(dir).empty()) || !SteamVrInstalled().empty();
+}
+
+// While it lives, programs started get the runtime chosen. SteamVR's when it is running, or when the PC names none that
+// exists; else the PC's own is left. A player's own XR_RUNTIME_JSON is never touched.
+class VrRuntimeForStart {
+ public:
+  explicit VrRuntimeForStart(bool wanted);
+  ~VrRuntimeForStart();
+  VrRuntimeForStart(const VrRuntimeForStart&) = delete;
+  VrRuntimeForStart& operator=(const VrRuntimeForStart&) = delete;
+  const std::string& Say() const { return say_; }   // for the log: what the PC names, SteamVR, the choice
+
+ private:
+  bool set_ = false;
+  std::string say_;
+};
+
+VrRuntimeForStart::VrRuntimeForStart(bool wanted) {
+  if (!wanted) return;
+  if (const wchar_t* own = _wgetenv(kXrRuntimeVar); own && *own) {
+    say_ = "XR_RUNTIME_JSON is set already: " + PathUtf8(own);
+    return;
+  }
+  if (UnderWine()) {
+    say_ = "Proton's own";
+    return;
+  }
+  const fs::path named = NamedXrRuntime();
+  std::error_code ec;
+  const bool named_ok = !named.empty() && fs::exists(named, ec);
+  fs::path dir;
+  const bool running = SteamVrRunning(&dir);
+  fs::path steam = SteamVrManifest(dir);
+  if (steam.empty()) steam = SteamVrInstalled();
+  say_ = "the PC names " + (named.empty() ? std::string("none") : PathUtf8(named) + (named_ok ? "" : " (not there)")) +
+         "; SteamVR " + (running ? "running" : "not running") + (steam.empty() ? ", its runtime not found" : "");
+  if (!steam.empty() && (running || !named_ok)) {
+    set_ = SetEnvironmentVariableW(kXrRuntimeVar, steam.c_str()) != 0;
+    say_ += " -> SteamVR's: " + PathUtf8(steam);
+  } else {
+    say_ += " -> left as it is";
+  }
+}
+
+VrRuntimeForStart::~VrRuntimeForStart() {
+  if (set_) SetEnvironmentVariableW(kXrRuntimeVar, nullptr);
+}
+
+
 bool OpenXrRuntime() {
   // (LAUNCHER_FAKE_OPENXR=reg: only the registry entry is pretended - Proton's - the rest is checked)
   const char* fake = std::getenv("LAUNCHER_FAKE_OPENXR");
@@ -742,7 +858,7 @@ bool OpenXrRuntime() {
   DWORD size = sizeof(buf);
   const bool reg = fake || (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Khronos\\OpenXR\\1", L"ActiveRuntime",
                                          RRF_RT_REG_SZ, nullptr, buf, &size) == ERROR_SUCCESS && buf[0]);
-  if (!reg) return false;
+  if (!reg) return SteamVrHere();   // (none named: SteamVR's is given to it at its start)
   return !UnderWine() || LinuxOpenXrRuntime();
 }
 #else
@@ -1597,6 +1713,7 @@ int main(int argc, char** argv) {
       if (FileSetting(own, "halo", "t4k") == "original" && fs::exists(dir / "Assets" / "TheDot64.dds"))
         cmd += L" --halo \"" + (dir / "Assets" / "TheDot64.dds").wstring() + L"\"";
       if (FileSetting(own, "gameplay_hz", "60") == "75") cmd += L" --gameplay-hz 75";
+      const VrRuntimeForStart runtime(vr);   // (until the start below)
       // Our helper (the menu on Back, the bindings, the volume): xinput1_3.dll into the game copy his launcher makes
       // there (it leaves other files alone); the game loads it from its own folder.
       // userdata\logs\txk_pc_start.log: what this start did (the Deck showed no menu and nothing told why).
@@ -1628,6 +1745,7 @@ int main(int argc, char** argv) {
           start_log += "WINEDLLOVERRIDES=" + PathUtf8(fs::path(b.data())) + "\n";
         else
           start_log += "WINEDLLOVERRIDES not set\n";
+        if (vr) start_log += "VR runtime: " + runtime.Say() + "\n";
         if (vr) start_log += std::string("VR colour: ") + (srgb ? "sRGB (TXK_OPENXR_SRGB=1)" : "his default") + "\n";
         start_log += "run " + PathUtf8(fs::path(cmd)) + "\n";
         std::error_code ec;
@@ -2149,6 +2267,11 @@ int main(int argc, char** argv) {
     // As close as TxK's and following the claw (kept on screen), or the game's own: far back, all but still. The
     // one the game starts with: RB swaps them in play.
     p.Choice("Camera (RB swaps in play)", "t4k_camera", {"1", "0"}, {"Close (as TxK)", "Original"})->def_value = "1";
+    // The game has three soundtracks and tells nowhere of the button that swaps them; and every track twice, the rougher
+    // copy the one Windows plays (src/t4k/xinput_proxy.cpp THE MUSIC; from the Llamasoft Museum).
+    p.Choice("Soundtrack (Y to swap)", "t4k_soundtrack", {"t4k", "mod", "txk"},
+             {"Tempest 4000", "Tempest 2000 (MOD)", "TxK"});
+    p.Choice("Music quality", "t4k_music_wav", {"1", "0"}, {"Best", "As the game picks"});
     // A USB spinner / trackball / mouse turns the claw, with the pad. Mouse buttons: left fire, right jump, middle
     // Superzapper.
     p.Number("Spinner / mouse (0 = off)", "t4k_mouse", 0, 5, 0.05, "%.2fx", 1);

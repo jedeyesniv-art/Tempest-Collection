@@ -1,0 +1,29 @@
+From c5d7dc5c92dd0a48a8dce5738bd5c0a68ce08d81 Mon Sep 17 00:00:00 2001
+From: John <326213404+jedeyesniv-art@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:47:30 +0000
+Subject: [PATCH 10/11] Android x86_64 built on Windows: xxHash's dispatcher is
+ linked
+
+xxHash's CMakeLists asks what the building machine is, not the target.
+---
+ external/CMakeLists.txt | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/external/CMakeLists.txt b/external/CMakeLists.txt
+index c39cd77..31c4603 100644
+--- a/external/CMakeLists.txt
++++ b/external/CMakeLists.txt
+@@ -534,6 +534,10 @@ if((NOT APPLE) AND (ARCHITECTURE STREQUAL "x86_64"))
+ 	set(DISPATCH 1)
+ endif()
+ add_subdirectory(xxHash/cmake_unofficial EXCLUDE_FROM_ALL)
++# xxHash asks what the building machine is, not the target: cross-compiled from Windows it left its dispatcher out
++if(ANDROID AND ARCHITECTURE STREQUAL "x86_64")
++	target_sources(xxhash PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/xxHash/xxh_x86dispatch.c")
++endif()
+ if(XXH_X86DISPATCH_ALLOW_AVX)
+ 	target_compile_definitions(xxhash PRIVATE XXH_X86DISPATCH_ALLOW_AVX)
+ endif()
+-- 
+2.55.0.windows.5
+

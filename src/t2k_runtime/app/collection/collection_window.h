@@ -435,11 +435,12 @@ struct Collection : Window {
         if(!e || done || refreshes<uint64_t(SDL_atoi(e)))return false;done=true;return true;}
     // (tests) T2KN_PRESS=R:fn,... (fn = fire / jump / zap / option / pause / camera): that function held for 4
     // refreshes from refresh R, as a keyboard key would be; R-E:fn holds it from R to E. left / right: the stick
-    // pushed that way (bits 30 / 31, taken out before the controls see them); up / down: bits 28 / 29
+    // pushed that way (bits 30 / 31, taken out before the controls see them); up / down: bits 28 / 29;
+    // dleft / dright: the d-pad (bits 26 / 27)
     uint32_t press_test(){
         static const char* e=SDL_getenv("T2KN_PRESS");
         if(!e)return 0;
-        static const char* names[]={"","fire","jump","zap","option","pause","camera","left","right","up","down"};
+        static const char* names[]={"","fire","jump","zap","option","pause","camera","left","right","up","down","dleft","dright"};
         uint32_t bits=0;
         for(const char* p=e;*p;){
             const auto at=uint64_t(SDL_atoi(p));
@@ -448,8 +449,8 @@ struct Collection : Window {
             const auto until=dash && dash<colon?uint64_t(SDL_atoi(dash+1))+1:at+4;
             const char* end=SDL_strchr(colon,',');
             const std::string name(colon+1,end?end:colon+1+SDL_strlen(colon+1));
-            for(int f=1;f<11;++f)if(name==names[f] && refreshes>=at && refreshes<until)
-                bits|=f==7?1u<<30:f==8?1u<<31:f==9?1u<<28:f==10?1u<<29:1u<<(f+controls::kKeyBit);
+            for(int f=1;f<13;++f)if(name==names[f] && refreshes>=at && refreshes<until)
+                bits|=f==7?1u<<30:f==8?1u<<31:f==9?1u<<28:f==10?1u<<29:f==11?1u<<26:f==12?1u<<27:1u<<(f+controls::kKeyBit);
             if(!end)break;p=end+1;
         }
         return bits;
@@ -457,6 +458,7 @@ struct Collection : Window {
     // (collection) T2.5K: the claw's movement steers the light synth (vlm_layer.h steers_vertically). The claw's
     // lane position (16.16) is read each refresh; it moves at the game's rate, so a direction is held 100 ms after
     // the last step. Wraps on closed webs.
+    uint64_t last_mouse_test=0,last_claw_log=0;
     uint32_t stars_seen=0;
     int32_t last_claw_pos=0;GameAddress last_claw=0;int steer_dir=0;long long steer_ns=0;
     void steer_light_synth(GameMemory& memory){
@@ -504,7 +506,7 @@ struct Collection : Window {
             else multiplayer_primary=pad?SDL_GetGamepadID(pad):0;
         }else multiplayer_primary=0;
         const auto test=press_test();
-        const auto raw=controls::Held(pad)|(test&~(15u<<28));
+        const auto raw=controls::Held(pad)|(test&~(63u<<26));
         blocked&=raw;
         const auto held=raw&~blocked;
         const auto pressed=held&~previous;
@@ -538,6 +540,7 @@ struct Collection : Window {
         input.stick=read_pad(ports.pads[0],pad,in_menu?held&~2u:held,true,!bonus);
         if(test>>30&1)input.stick.lx=-1;
         if(test>>31&1)input.stick.lx=1;
+        if(test>>26&3){input.stick.digital=true;ports.pads[0].press(arrows[test>>26&1?0:1],true);}
         if(test>>28&1)ports.pads[0].press(arrows[2],true);   // (tests) up / down
         if(test>>29&1)ports.pads[0].press(arrows[3],true);
         auto* other=pads::Other(pad);
@@ -550,11 +553,23 @@ struct Collection : Window {
         }
         if(confirm)ports.pads[0].press(B::B,true);
         const bool gameplay=memory.read_long(0xe374)==0x80f05e && !memory.read_word(0xe9b6);
-        const bool mouse=settings::Num("t2k_mouse",1)>0 && SDL_GetKeyboardFocus()==window;
+        const bool mouse=settings::Num("t2k_mouse",1)>0 && (SDL_GetKeyboardFocus()==window || SDL_getenv("T2KN_MOUSE"));
         if(SDL_GetWindowRelativeMouseMode(window)!=(mouse && (gameplay || bonus)))
             SDL_SetWindowRelativeMouseMode(window,mouse && (gameplay || bonus));
         float dx=0;
         auto buttons=SDL_GetRelativeMouseState(&dx,nullptr);
+        // (tests) T2KN_MOUSE=R-E:N: N counts of a spinner each refresh from R to E; T2KN_CLAW_LOG=1: the claw's lane, logged
+        if(static const char* e=SDL_getenv("T2KN_MOUSE");e){
+            int from=0,to=0,n=0;
+            if(std::sscanf(e,"%d-%d:%d",&from,&to,&n)==3 && last_mouse_test!=refreshes && refreshes>=uint64_t(from) && refreshes<uint64_t(to))dx+=float(n);
+            last_mouse_test=refreshes;
+        }
+        if(static const bool log=SDL_getenv("T2KN_CLAW_LOG")!=nullptr;log && gameplay && last_claw_log!=refreshes){
+            last_claw_log=refreshes;
+            if(const auto claw=memory.read_long(0xcb08);claw && claw+64<GameMemory::ram_size)
+                std::fprintf(stderr,"claw %llu %llu %.4f of %d%s\n",(unsigned long long)refreshes,(unsigned long long)SDL_GetTicks(),
+                    int32_t(memory.read_long(claw+16))/65536.0,int(memory.read_word(0xc990)),memory.read_word(0xdb3e)?" closed":"");
+        }
         blocked_mouse&=buttons;buttons&=~blocked_mouse;
         if(mouse){
             if(buttons&SDL_BUTTON_LMASK)ports.pads[0].press(bonus?B::Down:B::B,true);

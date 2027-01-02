@@ -22,6 +22,11 @@ double Smoothstep(double x) {
   return x * x * (3 - 2 * x);
 }
 
+// (collection) "Controller sensitivity": every stick mode's speed, the d-pad's and the keys', times this (1 = as they are).
+// No faster than a lane a tick, all told: the web is walked lane by lane.
+static constexpr double kFastest=0.95;
+static double Speed(){return std::clamp(settings::Num("t2k_pad_speed",1),0.25,2.0);}
+
 double LrVelocity(const Stick& p,double elapsed) {
   double dz = settings::Num("lr_deadzone", 0.2);
   double d = (std::fabs(p.lx) - dz) / (1 - dz);
@@ -108,8 +113,8 @@ double AimVelocity(const GameMemory& memory,const Stick& p, uint32_t claw) {
     while (diff < -n / 2.0) diff += n;
   }
   if (std::fabs(diff) < 0.02) return 0;
-  double vmax = settings::Num("aim_max_speed", 0.6);
-  double v = std::min(vmax, std::fabs(diff) * settings::Num("aim_gain", 0.45));
+  double vmax = std::min(kFastest, settings::Num("aim_max_speed", 0.6) * Speed());
+  double v = std::min(vmax, std::fabs(diff) * settings::Num("aim_gain", 0.45) * Speed());
   v = std::min(std::fabs(diff), std::max(v, 0.06));
   return diff < 0 ? -v : v;
 }
@@ -123,7 +128,7 @@ public:
         pending_mouse=0;
     }
     void mouse(float dx){
-        const auto gain=std::clamp(settings::Num("t2k_mouse",1),0.0,5.0);
+        const auto gain=std::clamp(settings::Num("t2k_mouse",1),0.0,10.0);
         if(gain==0)pending_mouse=0;
         else pending_mouse=std::clamp(pending_mouse+dx*gain/64*(settings::Num("t2k_mouse_reverse",0)?-1:1),-3.0,3.0);
     }
@@ -142,9 +147,10 @@ public:
         // (half the top speed by default, "t2k_bonus_steer"): a light touch jumped the claw, and on pads whose d-pad
         // reports as the stick (8BitDo M30) a tap went far (issue #41, owner 2026-12-13: "too sensitive, a kind of
         // acceleration"). "Bonus round steering" now scales the push: 100% = the Jaguar's.
-        const double push=std::clamp(settings::Num("t2k_bonus_push",100),10.,100.)/100;
+        const double push=std::clamp(settings::Num("t2k_bonus_push",100),10.,200.)/100;
         return {axis(stick.lx)*push,axis(stick.ly)*push,steps,true};
     }
+    double digital_speed() const override{return Speed();}
     std::optional<int32_t> velocity(const GameMemory& memory,GameAddress claw) override{
         return velocity_over(memory,claw,1.0);
     }
@@ -158,6 +164,7 @@ public:
             speed=std::copysign(.375*std::pow(travel,curve),stick.lx);
         }else if(mode=="aim")speed=AimVelocity(memory,stick,claw);
         else speed=LrVelocity(stick,elapsed);
+        if(mode!="aim")speed=std::clamp(speed*Speed(),-kFastest,kFastest);   // (aim: in AimVelocity, which must not overshoot)
         if(pending_mouse!=0){
             const double distance=std::clamp(pending_mouse,-0.75*elapsed,0.75*elapsed);
             speed=elapsed>0?distance/elapsed:0;

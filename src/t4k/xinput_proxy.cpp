@@ -681,6 +681,9 @@ const char* const kActionNames[] = {"none", "fire", "jump", "zap", "pause", "men
 const char* const kButtonKeys[] = {"mouse_left", "mouse_right", "mouse_middle", "mouse_x1", "mouse_x2"};
 int g_mouse_action[5] = {kFire, kJump, kZap, kNone, kNone};
 bool g_skip_intro = false;         // skip_intro = 1: no Atari video at the start
+bool g_music_wav = true;           // music_wav = 0: the music as the game picks it (xWMA); see THE MUSIC
+int g_soundtrack = 0;              // soundtrack = t4k / mod / txk: the one a game starts with (Y swaps them on the level select)
+constexpr const char* kSoundtracks[3] = {"t4k", "mod", "txk"};
 bool g_close_camera = true;        // camera = 1: as close as TxK's, following the claw; 0: the game's own; RB swaps (PatchCamera)
 volatile LONG g_mouse_dx = 0;      // counts since the last claw update
 volatile LONG g_mouse_buttons = 0; // 1 left, 2 right, 4 middle
@@ -816,6 +819,10 @@ void ReadHelperSettings() {
             if (std::strcmp(text, kActionNames[a]) == 0) g_mouse_action[b] = a;
       if (std::strcmp(key, "skip_intro") == 0) g_skip_intro = v != 0;
       if (std::strcmp(key, "camera") == 0) g_close_camera = v != 0;
+      if (std::strcmp(key, "music_wav") == 0) g_music_wav = v != 0;
+      if (std::strcmp(key, "soundtrack") == 0)
+        for (int t = 0; t < 3; ++t)
+          if (std::strcmp(text, kSoundtracks[t]) == 0) g_soundtrack = t;
       if (std::strcmp(key, "mouse") == 0) g_mouse_rate = std::max(0.0, std::min(5.0, v));
       if (std::strcmp(key, "mouse_reverse") == 0) g_mouse_reverse = v != 0;
       if (std::strcmp(key, "mouse_top_speed") == 0) g_mouse_top_speed = std::max(0.0, std::min(1000.0, v));
@@ -830,6 +837,266 @@ void ReadHelperSettings() {
   Log("mouse buttons: left %s, right %s, middle %s, side %s / %s; Atari video %s\n", kActionNames[g_mouse_action[0]],
       kActionNames[g_mouse_action[1]], kActionNames[g_mouse_action[2]], kActionNames[g_mouse_action[3]],
       kActionNames[g_mouse_action[4]], g_skip_intro ? "skipped" : "shown");
+}
+
+// ---- THE MUSIC (2027-01-01, the museum's issue #35: "lower quality"). The game has every track twice: xWMA at 48
+// kbit/s (Assets\\Sounds\\Tracks_xwma, both builds: nothing above 13 kHz, little of the stereo above 4) and ADPCM WAVs at
+// 385 (Tracks_adpcm, the Win7-8 build's folder alone). Both builds can play both: at the start (0x4835d4) the first
+// track is tried as xWMA, and when that can't be opened or played all of them are read as WAVs. So its opens are
+// answered: xWMA "not there", the WAVs from whichever build has them. Nothing on the disk changes. Only when every xWMA
+// track has its WAV.
+// THE SOUNDTRACKS: the game has three, and a switch nothing tells of: Y on the level select (0x43d548; not in play) steps [game + 0x20ec] through
+// 0 its own, 1 the MOD versions, 2 TxK's (11 of its tracks in turn, a new one every 8 levels). It is 0 at every start:
+// the constructor's number is ours instead (PatchSoundtrack).
+std::wstring g_wav_dir;   // (with a \\ at its end; empty: the game's own way)
+using CreateFile2Fn = HANDLE(WINAPI*)(LPCWSTR, DWORD, DWORD, DWORD, void*);
+decltype(&CreateFileW) g_real_create_file = nullptr;
+CreateFile2Fn g_real_create_file2 = nullptr;
+
+// A track's file: what to open instead (false: not there).
+bool MusicPath(LPCWSTR& path, std::wstring& ours) {
+  static const wchar_t kXwma[] = L"assets\\sounds\\tracks_xwma\\", kWav[] = L"assets\\sounds\\tracks_adpcm\\";
+  if (!path || g_wav_dir.empty()) return true;
+  if (_wcsnicmp(path, kXwma, std::size(kXwma) - 1) == 0) return false;
+  if (_wcsnicmp(path, kWav, std::size(kWav) - 1) == 0) {
+    ours = g_wav_dir + (path + std::size(kWav) - 1);
+    path = ours.c_str();
+  }
+  return true;
+}
+HANDLE WINAPI HookCreateFileW(LPCWSTR path, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD how, DWORD flags,
+                              HANDLE like) {
+  std::wstring ours;
+  if (!MusicPath(path, ours)) { SetLastError(ERROR_FILE_NOT_FOUND); return INVALID_HANDLE_VALUE; }
+  return g_real_create_file(path, access, share, sa, how, flags, like);
+}
+HANDLE WINAPI HookCreateFile2(LPCWSTR path, DWORD access, DWORD share, DWORD how, void* ex) {
+  std::wstring ours;
+  if (!MusicPath(path, ours)) { SetLastError(ERROR_FILE_NOT_FOUND); return INVALID_HANDLE_VALUE; }
+  return g_real_create_file2(path, access, share, how, ex);
+}
+
+void HookMusic() {
+  if (!g_music_wav) { Log("music: as the game picks it\n"); return; }
+  wchar_t exe[MAX_PATH] = {};
+  GetModuleFileNameW(nullptr, exe, MAX_PATH);
+  if (wchar_t* slash = wcsrchr(exe, L'\\')) slash[1] = 0;
+  const std::wstring here = std::wstring(exe) + L"Assets\\Sounds\\";
+  for (const std::wstring& dir : {here + L"Tracks_adpcm\\", std::wstring(exe) + L"..\\Win7-8\\Assets\\Sounds\\Tracks_adpcm\\"}) {
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((here + L"Tracks_xwma\\*.xwma").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return;   // (none: the game plays its WAVs by itself)
+    int tracks = 0, missing = 0;
+    do {
+      std::wstring name = fd.cFileName;
+      name.replace(name.size() - 5, 5, L".wav");
+      ++tracks;
+      if (GetFileAttributesW((dir + name).c_str()) == INVALID_FILE_ATTRIBUTES) ++missing;
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    if (missing) continue;
+    g_wav_dir = dir;
+    Log("music: %d tracks as WAVs (%ls)\n", tracks, dir.c_str());
+    break;
+  }
+  if (g_wav_dir.empty()) { Log("music: no full set of WAVs - as the game picks it\n"); return; }
+  auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+  auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+  const auto& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+  for (auto* imp = reinterpret_cast<IMAGE_IMPORT_DESCRIPTOR*>(base + dir.VirtualAddress); imp->Name; ++imp) {
+    if (!imp->OriginalFirstThunk) continue;
+    auto* names = reinterpret_cast<IMAGE_THUNK_DATA*>(base + imp->OriginalFirstThunk);
+    auto* slots = reinterpret_cast<IMAGE_THUNK_DATA*>(base + imp->FirstThunk);
+    for (; names->u1.AddressOfData; ++names, ++slots) {
+      if (IMAGE_SNAP_BY_ORDINAL(names->u1.Ordinal)) continue;
+      const char* fn = reinterpret_cast<IMAGE_IMPORT_BY_NAME*>(base + names->u1.AddressOfData)->Name;
+      ULONG_PTR hook = 0;
+      if (std::strcmp(fn, "CreateFileW") == 0) {
+        g_real_create_file = reinterpret_cast<decltype(&CreateFileW)>(slots->u1.Function);
+        hook = reinterpret_cast<ULONG_PTR>(&HookCreateFileW);
+      } else if (std::strcmp(fn, "CreateFile2") == 0) {
+        g_real_create_file2 = reinterpret_cast<CreateFile2Fn>(slots->u1.Function);
+        hook = reinterpret_cast<ULONG_PTR>(&HookCreateFile2);
+      } else {
+        continue;
+      }
+      DWORD old = 0;
+      VirtualProtect(&slots->u1.Function, sizeof(slots->u1.Function), PAGE_READWRITE, &old);
+      slots->u1.Function = hook;
+      VirtualProtect(&slots->u1.Function, sizeof(slots->u1.Function), old, &old);
+    }
+  }
+}
+
+DWORD g_track_at = 0;   // the game's track playing (0x5e04 in Win10; not the same in Win7-8): read from its code
+
+void PatchSoundtrack() {
+  auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+  auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+  auto* text = base + IMAGE_FIRST_SECTION(nt)->VirtualAddress;
+  const size_t size = IMAGE_FIRST_SECTION(nt)->Misc.VirtualSize;
+  static const BYTE kSet[10] = {0xC7, 0x86, 0xEC, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};   // mov [esi+0x20ec],0
+  BYTE* site = nullptr;
+  int sites = 0;
+  for (size_t i = 0; i + 13 <= size; ++i) {
+    const BYTE* p = text + i;
+    if (std::memcmp(p, kSet, sizeof(kSet)) == 0) { site = text + i; ++sites; }
+    // add edi,[edx*4+table] ; cmp [esi+track],edi (0x43c42e)
+    if (p[0] == 0x03 && p[1] == 0x3C && p[2] == 0x95 && p[7] == 0x39 && p[8] == 0xBE) std::memcpy(&g_track_at, p + 9, 4);
+  }
+  if (sites != 1) { Log("soundtrack: %d places found - not patched\n", sites); return; }
+  DWORD old = 0;
+  VirtualProtect(site, sizeof(kSet), PAGE_EXECUTE_READWRITE, &old);
+  std::memcpy(site + 6, &g_soundtrack, 4);
+  VirtualProtect(site, sizeof(kSet), old, &old);
+  FlushInstructionCache(GetCurrentProcess(), site, sizeof(kSet));
+  Log("soundtrack: %s, Y swaps on the level select\n", kSoundtracks[g_soundtrack]);
+}
+
+// ---- THE LEVEL SELECT'S LINE FOR Y (owner 2027-01-01: "Change Music on Y ... the game's font"). The game tells of its
+// Y nowhere. Its level select is drawn by one call (0x442553); ours is drawn right after it by the game's own text
+// routine, set up as its "PRESS X TO CHANGE MODE" (0x442dd7): place, size and colour are fields of its text object,
+// '=' is its X button's glyph and '>' its Y's, a translation is narrowed to the English line's width, [game + 0x10] = the language.
+// The three routines are read from the calls that line makes (the same block three times in the level select's code).
+constexpr int kGameText = 0x7bc0, kTextX = 0x3ee8, kTextY = 0x3ef0, kTextW = 0x3f00, kTextH = 0x3f04, kTextColour = 0x3f38;
+constexpr int kTextEnd = 0x3f48;
+uintptr_t g_select_draw = 0, g_text_convert = 0, g_text_width = 0, g_text_draw = 0;
+
+// (the game's calling conventions: the object in ecx, unused places on the stack, the width back in xmm0)
+__declspec(noinline) void GameTextConvert(const char* utf8, char* to) {
+  __asm {
+    push to
+    push 0
+    push utf8
+    call dword ptr [g_text_convert]
+  }
+}
+__declspec(noinline) float GameTextWidth(void* text, const char* s) {
+  float w = 0;
+  __asm {
+    push 0
+    push s
+    mov ecx, text
+    call dword ptr [g_text_width]
+    movss w, xmm0
+  }
+  return w;
+}
+__declspec(noinline) void GameTextDraw(void* text, const char* s) {
+  __asm {
+    push 0
+    push 0
+    push s
+    mov ecx, text
+    call dword ptr [g_text_draw]
+  }
+}
+
+extern "C" void __cdecl SelectLineC(BYTE* game) {
+  // (the game's six languages, in its order, worded as its own line)
+  static const char* const kLine[6] = {
+      "~9999PRESS ~9909>~9999 TO CHANGE MUSIC",
+      "~9999APPUYER SUR ~9909>~9999 POUR CHANGER LA MUSIQUE",
+      "~9999PREMI ~9909>~9999 PER CAMBIARE MUSICA",
+      "~9999ZUM \xC3\x84NDERN DER MUSIK AUF ~9909>~9999 DR\xC3\x9C" "CKEN",
+      "~9999PULSA ~9909>~9999 PARA CAMBIAR M\xC3\x9ASICA",
+      "~9999DRUK OP ~9909>~9999 OM MUZIEK TE WIJZIGEN"};
+  BYTE* text = game + kGameText;
+  BYTE was[kTextEnd - kTextX];
+  std::memcpy(was, text + kTextX, sizeof(was));
+  int language;
+  std::memcpy(&language, game + 0x10, 4);
+  if (language < 0 || language > 5) language = 0;
+  const double x = -0.1, y = 1.9;   // (the bottom row, between its two: free on every level)
+  float w = 0.26f;
+  const float h = 0.34f;
+  DWORD colour;
+  std::memcpy(&colour, game + 0x10428, 4);
+  colour |= 0xff;
+  std::memcpy(text + kTextX, &x, 8);
+  std::memcpy(text + kTextY, &y, 8);
+  std::memcpy(text + kTextW, &w, 4);
+  std::memcpy(text + kTextH, &h, 4);
+  std::memcpy(text + kTextColour, &colour, 4);
+  char ours[256] = {};
+  GameTextConvert(kLine[language], ours);
+  char english[256] = {};
+  GameTextConvert(kLine[0], english);
+  const float full = GameTextWidth(text, english), now = GameTextWidth(text, ours);
+  if (now > 0) w *= full / now;
+  std::memcpy(text + kTextW, &w, 4);
+  GameTextDraw(text, ours);
+  std::memcpy(text + kTextX, was, sizeof(was));
+}
+
+// In place of the game's call of its level select's drawing (ecx = game, nothing on the stack).
+__declspec(naked) void SelectStub() {
+  __asm {
+    push ecx
+    call dword ptr [g_select_draw]
+    call SelectLineC
+    add esp, 4
+    ret
+  }
+}
+
+void PatchSelectLine() {
+  auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
+  auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+  auto* text = base + IMAGE_FIRST_SECTION(nt)->VirtualAddress;
+  const size_t size = IMAGE_FIRST_SECTION(nt)->Misc.VirtualSize;
+  // test byte [edi+0x212c],8 ; je +7 ; mov ecx,edi ; call the level select's drawing
+  static const BYTE kCall[12] = {0xF6, 0x87, 0x2C, 0x21, 0x00, 0x00, 0x08, 0x74, 0x07, 0x8B, 0xCF, 0xE8};
+  // one line of it: convert, the English width, its own, narrowed, drawn (-1: any byte; the calls at 18, 43, 61 and the end)
+  static const int kLineCode[] = {
+      0x8D, 0x85, -1, -1, -1, -1, 0x50, 0x8B, 0x43, 0x10, 0x51, 0xFF, 0x34, 0x85, -1, -1, -1, -1, 0xE8, -1, -1, -1, -1,
+      0xF3, 0x0F, 0x10, 0x87, 0x00, 0x3F, 0x00, 0x00, 0x51, 0x56, 0x8B, 0xCF, 0xF3, 0x0F, 0x11, 0x85, -1, -1, -1, -1,
+      0xE8, -1, -1, -1, -1, 0x51, 0x8D, 0x85, -1, -1, -1, -1, 0x8B, 0xCF, 0x50, 0x0F, 0x28, 0xF8, 0xE8, -1, -1, -1, -1,
+      0xF3, 0x0F, 0x5E, 0xF8, 0x83, 0xEC, 0x08, 0x8D, 0x85, -1, -1, -1, -1, 0x8B, 0xCF, 0x50, 0xF3, 0x0F, 0x59, 0xBD,
+      -1, -1, -1, -1, 0xF3, 0x0F, 0x11, 0xBF, 0x00, 0x3F, 0x00, 0x00, 0xE8, -1, -1, -1, -1};
+  constexpr size_t kLen = sizeof(kLineCode) / sizeof(kLineCode[0]);
+  const auto target = [](const BYTE* call) {
+    int32_t rel;
+    std::memcpy(&rel, call + 1, 4);
+    return uintptr_t(call + 5) + rel;
+  };
+  BYTE* site = nullptr;
+  int sites = 0, lines = 0;
+  bool same = true;
+  for (size_t i = 0; i + kLen + 16 <= size; ++i) {
+    const BYTE* p = text + i;
+    if (std::memcmp(p, kCall, sizeof(kCall)) == 0) { site = text + i + 11; ++sites; }
+    size_t k = 0;
+    while (k < kLen && (kLineCode[k] < 0 || p[k] == BYTE(kLineCode[k]))) ++k;
+    if (k < kLen) continue;
+    const uintptr_t convert = target(p + 18), width = target(p + 43), width2 = target(p + 61), draw = target(p + kLen - 5);
+    if (lines++ && (convert != g_text_convert || width != g_text_width || draw != g_text_draw)) same = false;
+    if (width != width2) same = false;
+    g_text_convert = convert, g_text_width = width, g_text_draw = draw;
+  }
+  if (sites != 1 || lines == 0 || !same) {
+    Log("the level select's line: %d calls, %d lines found - not drawn\n", sites, lines);
+    return;
+  }
+  g_select_draw = target(site);
+  const int32_t rel = int32_t(reinterpret_cast<uintptr_t>(&SelectStub) - uintptr_t(site + 5));
+  DWORD old = 0;
+  VirtualProtect(site + 1, 4, PAGE_EXECUTE_READWRITE, &old);
+  std::memcpy(site + 1, &rel, 4);
+  VirtualProtect(site + 1, 4, old, &old);
+  FlushInstructionCache(GetCurrentProcess(), site + 1, 4);
+  Log("the level select's line: on\n");
+}
+
+// (the log: the soundtrack and the track playing, once a frame of play)
+void LogMusic(const BYTE* game) {
+  static int was_set = -1, was_track = -1;
+  int set, track = -1;
+  std::memcpy(&set, game + 0x20ec, 4);
+  if (g_track_at > 0 && g_track_at < 0x10000) std::memcpy(&track, game + g_track_at, 4);
+  if (set == was_set && track == was_track) return;
+  was_set = set, was_track = track;
+  Log("music: %s, track %d (%.1f s)\n", set >= 0 && set < 3 ? kSoundtracks[set] : "?", track + 1, Seconds());
 }
 
 // ---- The camera (2026-12-31; owner: "pulled too far back in this game compared to the other Tempests ... TxK has a
@@ -1021,6 +1288,7 @@ extern "C" void __cdecl KeepClawC(BYTE* game) {
       g_cam_glide[k] += (want[k] - g_cam_glide[k]) * blend;
       if (g_cam_mix > 0) eye[k] = float(bx[k] + g_cam_glide[k] * std::min(1.0, g_cam_mix));
     }
+    LogMusic(game);
     CameraSwap(game, dt);   // (last: this frame's eye was made with the numbers as they were)
   } __except (EXCEPTION_EXECUTE_HANDLER) {
   }
@@ -1804,6 +2072,9 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
     if (g_mouse_route == kRouteThread && g_mouse_rate > 0)
       CloseHandle(CreateThread(nullptr, 0, MouseThread, nullptr, 0, nullptr));
     HookImport();
+    HookMusic();
+    PatchSoundtrack();
+    PatchSelectLine();
     if (std::getenv("T4K_TEST_ENDING")) TestNoSteam();
     if (std::getenv("T4K_TEST_STEAM_DETOUR")) {   // (tests: see SteamLikeGetState)
       if (std::getenv("T4K_TEST_OLD_IMPORT") && g_xi_slot) {

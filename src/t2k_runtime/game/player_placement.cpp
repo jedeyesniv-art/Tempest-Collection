@@ -149,6 +149,13 @@ ConditionCodes update_claw_movement(GameMemory& memory, GameAddress object, uint
             if (std::bit_cast<int32_t>(next) >= -0x6000) memory.write_long(object + 20, next);
         }
     }
+    if (input && !memory.read_word(demo_mode) && input->digital_speed() != 1.) {   // (collection) moved by so much; the
+        const auto built = memory.read_long(object + 20);                          // game's own speed builds as ever
+        memory.write_long(object + 20, uint32_t(int32_t(double(std::bit_cast<int32_t>(built)) * input->digital_speed())));
+        const auto flags = move_claw_on_web(memory, object);
+        memory.write_long(object + 20, built);
+        return flags;
+    }
     return move_claw_on_web(memory, object);
 }
 }

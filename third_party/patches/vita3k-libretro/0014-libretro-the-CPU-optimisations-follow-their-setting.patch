@@ -1,0 +1,30 @@
+From e4d31e4768f8a3f4b5774203ed583964036becf9 Mon Sep 17 00:00:00 2001
+From: John <326213404+jedeyesniv-art@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 16:20:20 +0000
+Subject: [PATCH 14/14] libretro: the CPU optimisations follow their setting
+
+libretro_load_app handed kernel.init its own cpu_opt, which that call is there to set: an
+uninitialised value, so the JIT ran with no block linking, no fast dispatch and every guest
+memory access through a callback in most starts (16 of 18 measured), and at full speed in
+the others, while the log said enabled. The setting, as load_app_impl passes it.
+---
+ vita3k/libretro/libretro_game_loader.cpp | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/vita3k/libretro/libretro_game_loader.cpp b/vita3k/libretro/libretro_game_loader.cpp
+index cb136ba..36acff7 100644
+--- a/vita3k/libretro/libretro_game_loader.cpp
++++ b/vita3k/libretro/libretro_game_loader.cpp
+@@ -152,7 +152,8 @@ ExitCode libretro_load_app(int32_t &main_module_id, EmuEnvState &emuenv) {
+     const auto call_import = [&emuenv](CPUState &cpu, uint32_t nid, SceUID thread_id) {
+         ::call_import(emuenv, cpu, nid, thread_id);
+     };
+-    if (!emuenv.kernel.init(emuenv.mem, call_import, emuenv.kernel.cpu_opt)) {
++    // The setting, as load_app_impl has it: kernel.cpu_opt is what this call sets, and was handed back unset = off.
++    if (!emuenv.kernel.init(emuenv.mem, call_import, emuenv.cfg.current_config.cpu_opt)) {
+         LOG_ERROR("Failed to init kernel!");
+         return KernelInitFailed;
+     }
+-- 
+2.55.0.windows.5
+

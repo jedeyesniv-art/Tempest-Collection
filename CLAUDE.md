@@ -82,6 +82,11 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   -Release -> dist\release + dist\TempestCollection-<date>.zip (no game files; ends with a check that refuses them).
 
 ## Where we are (2026-12-11)
+- 2027-01-02, UNRELEASED: the Llamasoft Museum's (C:\therest) fixes since 12-29 brought over: TxK Vita core 0010 - 0014 (CPU
+  optimisations really on, web shatter, file locks; core rebuilt), lane clicks with a mouse, warp drift; T4K's better music +
+  soundtrack choice; native T2K sensitivity; SG DualSense; PC beta VR on SteamVR's runtime; the Mac's Vulkan copy. NOTES.md
+  "Fixes brought over ... second time". Smoke 13/13, ctest 6/6. Play folder NOT refreshed. Not tried: a Mac, a headset, a
+  DualSense in SG, by hand.
 - 2026-12-31, UNRELEASED: T4K's camera as close as TxK's + following the claw, kept on screen (helper PatchCamera /
   KeepClawC; launcher TEMPEST 4000 > Camera, default Close; RB swaps close / original in play). The game's own code held it back, not us. NOTES.md "T4K's
   camera". Owner to try by hand; play folder refreshed (launcher + T4K helper, .2026-12-31.bak); to be merged into the Museum (xinput_proxy.cpp + the

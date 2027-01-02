@@ -1,0 +1,219 @@
+From 7094d23ae25aba760fa2a8d341538e36edfb5dce Mon Sep 17 00:00:00 2001
+From: John <326213404+jedeyesniv-art@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:47:30 +0000
+Subject: [PATCH 11/11] Open files: the tables are locked
+
+The game's threads open, read and close files at the same time, and the tables
+of open files (std::map) and the next number were changed without a lock: now
+and then one of two opens at the same moment was lost, and its reads failed with
+EBADFD. TxK then ran without any sound (seen on Android; the code is shared).
+---
+ vita3k/io/include/io/state.h |  3 ++
+ vita3k/io/src/io.cpp         | 58 +++++++++++++++++++++++++-----------
+ 2 files changed, 43 insertions(+), 18 deletions(-)
+
+diff --git a/vita3k/io/include/io/state.h b/vita3k/io/include/io/state.h
+index 14b85e8..b13c11f 100644
+--- a/vita3k/io/include/io/state.h
++++ b/vita3k/io/include/io/state.h
+@@ -128,6 +128,9 @@ struct IOState {
+ 
+     bool redirect_stdio;
+ 
++    // The game's threads open, read and close files at the same time: held for each look into the tables below
++    // (an entry found stays where it is while others come and go)
++    mutable std::mutex files_mutex;
+     SceUID next_fd = 0;
+     TtyFiles tty_files;
+     StdFiles std_files;
+diff --git a/vita3k/io/src/io.cpp b/vita3k/io/src/io.cpp
+index f38079a..830fd91 100644
+--- a/vita3k/io/src/io.cpp
++++ b/vita3k/io/src/io.cpp
+@@ -64,6 +64,22 @@ constexpr bool log_file_stat = false;
+ 
+ std::shared_ptr<ServedFile> (*open_file_hook)(const fs::path &path, int open_mode) = nullptr;
+ 
++// The tables of open files, shared by the game's threads (IOState::files_mutex): two opens at the same moment once lost
++// one of them, or gave both the same number - TxK's sounds then ended unread and the game ran silent
++template <typename Files>
++static auto find_open(const IOState &io, Files &files, const SceUID fd) {
++    const std::lock_guard<std::mutex> lock(io.files_mutex);
++    return files.find(fd);
++}
++
++template <typename Files, typename File>
++static SceUID add_open(IOState &io, Files &files, const File &file) {
++    const std::lock_guard<std::mutex> lock(io.files_mutex);
++    const auto fd = io.next_fd++;
++    files.emplace(fd, file);
++    return fd;
++}
++
+ namespace vfs {
+ 
+ std::function<void(const fs::path &)> host_file_hook;
+@@ -239,6 +255,7 @@ bool find_case_isens_path(IOState &io, VitaIoDevice &device, const fs::path &tra
+     if (!fs::exists(final_path))
+         return false;
+ 
++    const std::lock_guard<std::mutex> lock(io.files_mutex);
+     for (const auto &file : fs::recursive_directory_iterator(final_path)) {
+         io.cachemap.emplace(string_utils::tolower(file.path().string()), file.path().string());
+     }
+@@ -247,6 +264,7 @@ bool find_case_isens_path(IOState &io, VitaIoDevice &device, const fs::path &tra
+ }
+ 
+ fs::path find_in_cache(IOState &io, const std::string &system_path) {
++    const std::lock_guard<std::mutex> lock(io.files_mutex);
+     const auto find_path = io.cachemap.find(system_path);
+ 
+     if (find_path != io.cachemap.end()) {
+@@ -370,8 +388,7 @@ SceUID open_file(IOState &io, const char *path, const int flags, const fs::path
+         if (flags & SCE_O_WRONLY)
+             tty_type |= TTY_OUT;
+ 
+-        const auto fd = io.next_fd++;
+-        io.tty_files.emplace(fd, tty_type);
++        const auto fd = add_open(io, io.tty_files, tty_type);
+ 
+         LOG_TRACE_IF(log_file_op, "{}: Opening terminal {}:", export_name, device);
+         return fd;
+@@ -427,8 +444,7 @@ SceUID open_file(IOState &io, const char *path, const int flags, const fs::path
+         vfs::host_open_hook(system_path, flags);
+ 
+     FileStats f{ path, normalized_path, system_path, flags };
+-    const auto fd = io.next_fd++;
+-    io.std_files.emplace(fd, f);
++    const auto fd = add_open(io, io.std_files, f);
+ 
+     LOG_TRACE_IF(log_file_op, "{}: Opening file {} ({}), fd: {}", export_name, path, normalized_path, log_hex(fd));
+     return fd;
+@@ -438,14 +454,14 @@ int read_file(void *data, IOState &io, const SceUID fd, const SceSize size, cons
+     assert(data != nullptr);
+     assert(size >= 0);
+ 
+-    const auto file = io.std_files.find(fd);
++    const auto file = find_open(io, io.std_files, fd);
+     if (file != io.std_files.end()) {
+         const auto read = file->second.read(data, 1, size);
+         LOG_TRACE_IF(log_file_op && log_file_read, "{}: Reading {} bytes of fd {}", export_name, read, log_hex(fd));
+         return static_cast<int>(read);
+     }
+ 
+-    const auto tty_file = io.tty_files.find(fd);
++    const auto tty_file = find_open(io, io.tty_files, fd);
+     if (tty_file != io.tty_files.end()) {
+         if (tty_file->second == TTY_IN) {
+             std::cin.read(static_cast<char *>(data), size);
+@@ -467,7 +483,7 @@ int write_file(SceUID fd, const void *data, const SceSize size, const IOState &i
+         return IO_ERROR(SCE_ERROR_ERRNO_EBADFD);
+     }
+ 
+-    const auto tty_file = io.tty_files.find(fd);
++    const auto tty_file = find_open(io, io.tty_files, fd);
+     if (tty_file != io.tty_files.end()) {
+         if (tty_file->second & TTY_OUT) {
+             std::string s(static_cast<char const *>(data), size);
+@@ -486,7 +502,7 @@ int write_file(SceUID fd, const void *data, const SceSize size, const IOState &i
+         return IO_ERROR_UNK();
+     }
+ 
+-    const auto file = io.std_files.find(fd);
++    const auto file = find_open(io, io.std_files, fd);
+     if (file == io.std_files.end())
+         return IO_ERROR(SCE_ERROR_ERRNO_EBADFD);
+ 
+@@ -507,7 +523,7 @@ int truncate_file(const SceUID fd, unsigned long long length, const IOState &io,
+     if (fd < 0)
+         return IO_ERROR(SCE_ERROR_ERRNO_EBADFD);
+ 
+-    const auto file = io.std_files.find(fd);
++    const auto file = find_open(io, io.std_files, fd);
+     if (file == io.std_files.end())
+         return IO_ERROR(SCE_ERROR_ERRNO_EBADFD);
+     auto trunc = file->second.truncate(length);
+@@ -522,7 +538,7 @@ SceOff seek_file(const SceUID fd, const SceOff offset, const SceIoSeekMode whenc
+     if (fd < 0)
+         return IO_ERROR(SCE_ERROR_ERRNO_EBADFD);
+ 
+-    const auto file = io.std_files.find(fd);
++    const auto file = find_open(io, io.std_files, fd);
+     if (file == io.std_files.end())
+         return IO_ERROR(SCE_ERROR_ERRNO_EBADFD);
+     if (!file->second.seek(offset, whence))
+@@ -546,7 +562,7 @@ SceOff tell_file(IOState &io, const SceUID fd, const char *export_name) {
+     if (fd < 0)
+         return IO_ERROR(SCE_ERROR_ERRNO_EMFILE);
+ 
+-    const auto std_file = io.std_files.find(fd);
++    const auto std_file = find_open(io, io.std_files, fd);
+ 
+     if (std_file == io.std_files.end()) {
+         return IO_ERROR(SCE_ERROR_ERRNO_EBADFD);
+@@ -597,7 +613,7 @@ int stat_file(IOState &io, const char *file, SceIoStat *statp, const fs::path &v
+         }
+         LOG_TRACE_IF(log_file_op && log_file_stat, "{}: Statting file: {} ({})", export_name, file, device::construct_normalized_path(device, translated_path));
+     } else { // We have previously opened and defined the location
+-        const auto fd_file = io.std_files.find(fd);
++        const auto fd_file = find_open(io, io.std_files, fd);
+         if (fd_file == io.std_files.end())
+             return IO_ERROR(SCE_ERROR_ERRNO_EBADFD);
+ 
+@@ -655,7 +671,7 @@ int stat_file_by_fd(IOState &io, const SceUID fd, SceIoStat *statp, const fs::pa
+     assert(statp != nullptr);
+     memset(statp, '\0', sizeof(SceIoStat));
+ 
+-    const auto std_file = io.std_files.find(fd);
++    const auto std_file = find_open(io, io.std_files, fd);
+     if (std_file == io.std_files.end()) {
+         return IO_ERROR(SCE_ERROR_ERRNO_EBADFD);
+     }
+@@ -669,8 +685,13 @@ int close_file(IOState &io, const SceUID fd, const char *export_name) {
+ 
+     LOG_TRACE_IF(log_file_op, "{}: Closing file fd: {}", export_name, log_hex(fd));
+ 
+-    io.tty_files.erase(fd);
+-    io.std_files.erase(fd);
++    {
++        // (what goes is closed after the lock)
++        std::unique_lock<std::mutex> lock(io.files_mutex);
++        const auto closing = io.std_files.extract(fd);
++        io.tty_files.erase(fd);
++        lock.unlock();
++    }
+ 
+     return 0;
+ }
+@@ -788,8 +809,7 @@ SceUID open_dir(IOState &io, const char *path, const fs::path &vita_fs_path, con
+     DirStats d{ path, normalized, dir_path, opened };
+     if (vfs::host_dir_hook)
+         d.extra_names = vfs::host_dir_hook(dir_path);
+-    const auto fd = io.next_fd++;
+-    io.dir_entries.emplace(fd, d);
++    const auto fd = add_open(io, io.dir_entries, d);
+ 
+     LOG_TRACE_IF(log_file_op, "{}: Opening dir {} ({}), fd: {}", export_name, path, normalized, log_hex(fd));
+ 
+@@ -801,7 +821,7 @@ SceUID read_dir(IOState &io, const SceUID fd, SceIoDirent *dent, const fs::path
+ 
+     memset(dent->d_name, '\0', sizeof(dent->d_name));
+ 
+-    const auto dir = io.dir_entries.find(fd);
++    const auto dir = find_open(io, io.dir_entries, fd);
+ 
+     if (dir != io.dir_entries.end()) {
+         // Refuse any fd that is not explicitly a directory
+@@ -889,7 +909,9 @@ int close_dir(IOState &io, const SceUID fd, const char *export_name) {
+     if (fd < 0)
+         return IO_ERROR(SCE_ERROR_ERRNO_EMFILE);
+ 
++    std::unique_lock<std::mutex> files_lock(io.files_mutex);
+     const auto erased_entries = io.dir_entries.erase(fd);
++    files_lock.unlock();
+ 
+     LOG_TRACE_IF(log_file_op, "{}: Closing dir fd: {}", export_name, log_hex(fd));
+ 
+-- 
+2.55.0.windows.5
+

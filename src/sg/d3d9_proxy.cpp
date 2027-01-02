@@ -29,6 +29,8 @@
 #include <cwchar>
 #include <string>
 
+#include "ps_dinput.h"   // (a PlayStation pad, from HID)
+
 namespace {
 
 HMODULE g_real = nullptr;
@@ -319,6 +321,8 @@ HRESULT STDMETHODCALLTYPE HookCreateDevice(IDirect3D9* d3d, UINT adapter, D3DDEV
 // GetDeviceData 10, SetDataFormat 11, Poll 25.
 
 void* g_joy = nullptr;   // the game's joystick device (not keyboard / mouse)
+bool g_joy_sony = false;   // (a PlayStation pad: read from HID, as an Xbox pad - ps_dinput.h)
+LONG g_range_lo = 0, g_range_hi = 65535;   // the joystick's axis range (DIPROP_RANGE; the game sets -1000..1000)
 using CreateDevFn = HRESULT(STDMETHODCALLTYPE*)(void*, REFGUID, void**, void*);
 using SetPropFn = HRESULT(STDMETHODCALLTYPE*)(void*, REFGUID, const void*);
 using GetStateFn = HRESULT(STDMETHODCALLTYPE*)(void*, DWORD, void*);
@@ -338,6 +342,7 @@ HRESULT STDMETHODCALLTYPE HookSetProp(void* dev, REFGUID prop, const void* hdr) 
   const uintptr_t id = reinterpret_cast<uintptr_t>(&prop);
   Log("SetProperty dev %p prop %u obj %lu how %lu data %ld %ld\n", dev, unsigned(id < 0x10000 ? id : 0), h[2], h[3],
       long(h[4]), long(h[0] > 20 ? h[5] : 0));
+  if (dev == g_joy && id == 4 && h[0] >= 24) g_range_lo = LONG(h[4]), g_range_hi = LONG(h[5]);   // (DIPROP_RANGE)
   return g_di_setprop(dev, prop, hdr);
 }
 
@@ -356,7 +361,12 @@ HRESULT STDMETHODCALLTYPE HookSetFmt(void* dev, const void* fmt) {
 }
 
 HRESULT STDMETHODCALLTYPE HookGetState(void* dev, DWORD size, void* data) {
-  const HRESULT hr = g_di_getstate(dev, size, data);
+  HRESULT hr = g_di_getstate(dev, size, data);
+  if (dev == g_joy && ps_dinput::State(g_joy_sony, SUCCEEDED(hr), data, size, g_range_lo, g_range_hi, g_deadzone)) {
+    hr = S_OK;
+    static bool said = false;
+    if (!said) said = true, Log("the PlayStation pad: read from HID\n");
+  }
   if (g_input_log && dev != g_joy && SUCCEEDED(hr) && size >= 12) {   // mouse (shares the vtable): log any movement / button
     const auto* l = static_cast<const LONG*>(data);
     const BYTE* b = static_cast<const BYTE*>(data) + 12;
@@ -406,6 +416,9 @@ HRESULT STDMETHODCALLTYPE HookCreateDev(void* di, REFGUID guid, void** out, void
       out ? *out : nullptr);
   if (SUCCEEDED(hr) && out && *out && !kb && !mouse && !g_joy) {   // the first joystick only (one saved original)
     g_joy = *out;
+    char name[260];
+    g_joy_sony = ps_dinput::IsSony(*out, name);
+    Log("  the pad: \"%s\"%s\n", name, g_joy_sony ? " - a PlayStation pad, read as an Xbox pad" : "");
     PatchVtbl(*out, 6, reinterpret_cast<void*>(&HookSetProp), reinterpret_cast<void**>(&g_di_setprop));
     PatchVtbl(*out, 9, reinterpret_cast<void*>(&HookGetState), reinterpret_cast<void**>(&g_di_getstate));
     PatchVtbl(*out, 10, reinterpret_cast<void*>(&HookGetData), reinterpret_cast<void**>(&g_di_getdata));

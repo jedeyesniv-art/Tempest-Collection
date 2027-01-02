@@ -2372,6 +2372,37 @@ classifier (downloaded code) - ask the owner before trying again.
   recovers. T2KN_HANG_TEST=S fakes one (checked: stack ends in SDL_main = main.cpp's test line). No false report on a
   normal start; smoke t2kn + ctest t2kn_state pass. The exe + pdb given out for this: logs\deck_watchdog.
 
+## Fixes brought over from the Llamasoft Museum, second time (2027-01-02; UNRELEASED)
+From C:\therest (its copy of these programs, src/tempest; synced to our 2ef0e79), without its museum / Android code. Details
+of each: its NOTES.md and docs/tempest/NOTES.md.
+- TxK (PS VITA) CORE, patches 0010 - 0014, core rebuilt (0010 = Android's build only, kept so both sets are the same):
+  - 0014 THE CPU EMULATION RAN UNOPTIMISED in most starts (16 of 18 measured there): libretro_load_app gave kernel.init the
+    kernel's own unset cpu_opt, not the setting; the log said "enabled" always. Owner's Deck (the Museum): the game's thread
+    12.1 -> 1.7 ms a tick. Here, level 30, headless, old and new at the same moment: 2.0 -> 1.1 (coarse: 15.6 ms steps).
+  - 0013 THE WEB'S SHATTER: VTST with its write bit keeps the value it tested; the pieces now fly, turn and change colour.
+    Shader cache version 17: every cache is made again once (a slower first run).
+  - 0011 the tables of open files are locked (two opens at once could lose one: TxK silent; seen on Android).
+  - 0012 + lr_vulkan.cpp (the Mac only): the queue lock is taken whatever the handle; a picture copy is never waited for
+    without an end (1 s, asked again, 3 s, then a message and the end; --lose=F, --gpudead=F test it). Only syntax-checked
+    here: NOT RUN on a Mac.
+- TxK LANE CLICKS WITH A MOUSE / SPINNER: MouseClaw gives the game's own step a speed (claw+0x38) for one frame, no longer a
+  position, so the game plays tik.wav itself. Checked: 12-20 kHz folded over the lane changes, peak 32x the median (the
+  old build: none).
+- TxK WARP DRIFT (WarpLean, warp_drift, default 1): the warp pushes you off its middle through the accelerometer. Off = as
+  before. TXK_WARPLOG=1. --poke=F:810EC748:01 ends a level at once.
+- T4K MUSIC (xinput_proxy.cpp THE MUSIC; launcher t4k_music_wav / t4k_soundtrack -> music_wav / soundtrack): the ADPCM WAVs
+  in place of the 48 kbit/s xWMA, from the Win7-8 folder, no file moved (760 MB of memory for 360); [game + 0x20ec] = the
+  soundtrack, Y steps it on the level select, where a line now says so. Both builds run from copies (logs\t4k_music_run.py).
+- NATIVE T2K / T2500: Controller sensitivity (t2k_pad_speed 0.25 - 2), spinner up to 10x, bonus steering up to 200%.
+  tools/t2kn_speed_check.py: lanes at 0.5x / 1x / 2x = 17 / 34 / 69 (stick), 15 / 30 / 59 (d-pad), 4.7 / 9.4 / 18.8.
+- SPACE GIRAFFE: a PlayStation pad is read from HID (src/sg/ps_dinput.h, pshid.h): a Bluetooth DualSense in its full report
+  mode gave DirectInput nothing. Built and loaded here; NOT TRIED here with the game or a pad.
+- TxK PC BETA VR: the launcher gives it SteamVR's OpenXR runtime (XR_RUNTIME_JSON, that start only) when SteamVR runs or the
+  PC names none (VrRuntimeForStart; "VR runtime:" in txk_pc_start.log; LAUNCHER_FAKE_STEAMVR=<dir>). Dry runs only.
+- NOT brought over: the menus' look, the museum and Android code, its launcher staying in Steam (its own launcher; whether
+  ours has the same trouble was not looked at).
+Smoke 13/13, ctest 6/6.
+
 ## Fixes brought over from the Llamasoft Museum (2026-12-25; UNRELEASED)
 The Llamasoft Museum has a copy of these programs; what was fixed there since v2.0.8, without its museum code:
 - TxK (PS VITA) SLOW IN BUSY LEVELS ON THE DECK: at 90 Hz our 60 ticks a second fell on the screen's refreshes, 11 and 22

@@ -1,0 +1,32 @@
+From a69de6ee9710c3f1c0b7ffdf0e3c7de52fc281ba Mon Sep 17 00:00:00 2001
+From: John <326213404+jedeyesniv-art@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 15:44:07 +0000
+Subject: [PATCH] Vulkan: the frontend's queue is locked whatever its handle
+
+locked_queue_submit took the frontend's queue lock only when the interface's
+handle was not null. The handle is opaque and may be null: with such a frontend
+the render thread and retro_run submitted to the same queue at the same time
+(validation: UNASSIGNED-Threading-MultipleThreads-Write). On a Galaxy S24
+(Xclipse 940) a submission was then lost now and then, and its fence never
+signalled.
+---
+ vita3k/renderer/src/vulkan/renderer.cpp | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/vita3k/renderer/src/vulkan/renderer.cpp b/vita3k/renderer/src/vulkan/renderer.cpp
+index ba31b43..73ea229 100644
+--- a/vita3k/renderer/src/vulkan/renderer.cpp
++++ b/vita3k/renderer/src/vulkan/renderer.cpp
+@@ -568,7 +568,8 @@ namespace renderer::vulkan {
+ // RetroArch's queue is shared with the frontend, which must be told around
+ // every submission (retro_hw_render_interface_vulkan::lock_queue)
+ void VKState::locked_queue_submit(vk::Queue queue, const vk::SubmitInfo &submit_info, vk::Fence fence) {
+-    if (libretro_lock_queue && libretro_queue_handle) {
++    // (the handle is the frontend's own business, and may be null)
++    if (libretro_lock_queue && libretro_unlock_queue) {
+         libretro_lock_queue(libretro_queue_handle);
+         try {
+             queue.submit(submit_info, fence);
+-- 
+2.55.0.windows.5
+
