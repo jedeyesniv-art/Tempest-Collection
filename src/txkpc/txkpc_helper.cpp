@@ -2108,6 +2108,14 @@ int WINAPI MusicSetVolume(void* ch, float v) {
   return (*g_sfx_iat)(ch, g_music_muted ? 0.f : v);
 }
 void* g_music_set_volume = reinterpret_cast<void*>(&MusicSetVolume);
+// Save states (arena.h): the volume the game gave the channel, not the 0 FMOD has while it is silenced; and a load's new
+// channel set as the game would.
+bool MusicGameVolume(void* ch, float* v) {
+  if (ch != g_music_ch || g_music_muted < 0) return false;
+  *v = g_music_v;
+  return true;
+}
+int MusicApplyVolume(void* ch, float v) { return MusicSetVolume(ch, v); }
 void ApplyMusicMute() {
   const int muted = MusicMuted() ? 1 : 0;
   if (!g_sfx_iat || !g_music_ch || g_music_muted < 0 || muted == g_music_muted) return;
@@ -2137,6 +2145,8 @@ void PatchMusicVolume() {
     ++patched;
   }
   Log("music volume: %d of 4 music calls can be silenced for the jukebox\n", patched);
+  arena::g_music_game_volume = &MusicGameVolume;
+  arena::g_music_apply_volume = &MusicApplyVolume;
 }
 void PatchSfxVolume() {
   auto* base = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));

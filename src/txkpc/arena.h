@@ -667,6 +667,10 @@ const FmodCalls& Fm() {
   static const FmodCalls f;
   return f;
 }
+// The helper's "Jukebox plays during gameplay" (txkpc_helper.cpp MusicSetVolume) silences the music channel: a state
+// keeps the game's own volume, and a load gives the new channel back through it. Null = the channel's volume as it is.
+bool (*g_music_game_volume)(void* ch, float* v) = nullptr;
+int (*g_music_apply_volume)(void* ch, float v) = nullptr;
 MusicRec CurrentMusic() {
   MusicRec m;
   const FmodCalls& f = Fm();
@@ -677,7 +681,7 @@ MusicRec CurrentMusic() {
   unsigned pos = 0;
   float vol = 1;
   f.get_position(g_cur_ch, &pos, 1 /* FMOD_TIMEUNIT_MS */);
-  f.get_volume(g_cur_ch, &vol);
+  if (!g_music_game_volume || !g_music_game_volume(g_cur_ch, &vol)) f.get_volume(g_cur_ch, &vol);
   f.get_paused(g_cur_ch, &paused);
   m.ch = uint32_t(uintptr_t(g_cur_ch));
   m.snd = uint32_t(uintptr_t(snd));
@@ -1411,7 +1415,8 @@ bool LoadFile(const char* path) {
         how = "could not play it";
       else {
         fm.set_position(ch, music.pos_ms, 1 /* FMOD_TIMEUNIT_MS */);
-        fm.set_volume(ch, music.vol);
+        if (g_music_apply_volume) g_music_apply_volume(ch, music.vol);
+        else fm.set_volume(ch, music.vol);
         fm.set_paused(ch, music.paused != 0);
         g_music_ch.insert(ch);
         g_cur_ch = ch;
