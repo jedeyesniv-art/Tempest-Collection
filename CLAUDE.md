@@ -87,7 +87,7 @@ next", "Collection status and open items", "Ideas from Frogacuda's native T3K").
   our fix: a PC beta save state keeps the music's own volume (it stored the muted 0; a load un-muted it). Tested: smoke
   13/13, ctest 6/6, the switch's sound measured in the launcher (stub game), native T2K, the PC beta; page keys scripted.
   Not tried: a pad on the page, T3K's muting here. Known: a game started WITHOUT the launcher with the switch on has no
-  music. Play folder NOT refreshed with these.
+  music. Play folder refreshed (launcher, t2k_native, t3k, t81, txkpc helper; .2027-01-02b.bak).
 - 2027-01-02, UNRELEASED: the Llamasoft Museum's (C:\therest) fixes since 12-29 brought over: TxK Vita core 0010 - 0014 (CPU
   optimisations really on, web shatter, file locks; core rebuilt), lane clicks with a mouse, warp drift; T4K's better music +
   soundtrack choice; native T2K sensitivity; SG DualSense; PC beta VR on SteamVR's runtime; the Mac's Vulkan copy. NOTES.md
